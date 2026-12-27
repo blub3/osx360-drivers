@@ -8,23 +8,23 @@ texel words the GPU path already uploads.
 
 ## Next step
 
-(18:43) The decoder, its reference, its cases and frames with a compressed texture through the GPU model are in and
-pushed (the code's tip b67efba, then this log; state of 18:45). test-texture passes on the host and on the G5 at the tip. **Not done: the whole
-`make-gld.sh` on the G5** (the brief's "39 PASS"): see the entry of 18:36 to 18:42 below. Next, in this order:
+(18:47) The lead's order after the first report (the owner at 18:45: finished threads work on). Host and G5 only. In
+this order:
 
-1. `make-gld.sh` on the G5 from clean at the branch's tip, when no other thread's test runs there (two processors):
-   `git archive` of the tip into `~/osx360-build/dxt/<name>-src`, then
-   `sh <name>-src/XenosGLD/make-gld.sh ~/osx360-build/dxt/<name>-src ~/osx360-build/dxt/<name>-out > <name>-build.log 2>&1`.
-   Expected: 39 PASS lines and no FAIL line, as `gpu`'s r50m build; test-texture 916,388 checks; test-raster's three
-   counts as on the host (423,534, 423,554, 423,329).
-2. `gpu`'s answers to the four points in `coordination/notes/gpu.md` ("gpu-dxt, 2026-12-27"): above all what GLEngine
-   writes into a compressed level's container words (the guess in the first entry). Until that is read, nothing here
-   is known to meet a real compressed texture.
-3. If the internal word turns out to be the compressed code: the four case labels in `xenos_fragment.c`'s `glBase`
-   (`gpu`'s or Brief 2's file), then test-texture's compressed frames with the code as the internal format
-   (`frame()`, where `gFrameDxt` sets `t.internal`), and a compressed case in test-raster.
-4. For a sitting (`gpu`'s): the brief's DXT1 quad through the GPU path by the check program, and a Quake demo run on
-   the merged tip for no regression.
+1. `make-gld.sh` on the G5 from clean at the branch's tip, started only when the G5's load is at most 1.5 (read every
+   2 minutes, at most 20 minutes: other threads' tests run there). Report its PASS and FAIL lines. Expected: 39 PASS
+   lines, no FAIL line; test-texture 916,388 checks; test-raster 423,534, 423,554 and 423,329.
+2. The rounding chosen here against the G5's own renderer: a check program in `~/osx360-build/dxt/` on the G5 (not in
+   the repository) that uploads the 11 hand-worked blocks and a few hundred random ones as DXT1, DXT3 and DXT5
+   textures, draws them 1:1 with nearest filtering and reads the pixels back; then: how many texels differ from this
+   decoder, by how much at most, and whether one rounding rule fits all. If SSH gives no GL context on the G5, that
+   is said and the part ends. The decoder's rounding changes only if the G5 shows one clear rule.
+3. A compressed case for test-raster as a proposal in `coordination/notes/gpu.md` (the file `test-raster.c` and the
+   raster are `gpu`'s).
+
+Still open from before: `gpu`'s answers to the four points in `coordination/notes/gpu.md` ("gpu-dxt, 2026-12-27"),
+above all what GLEngine writes into a compressed level's container words; the four case labels in
+`xenos_fragment.c`'s `glBase`; a sitting of `gpu`'s for the DXT1 quad on the GPU path.
 
 ## Entries
 
