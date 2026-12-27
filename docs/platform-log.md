@@ -4,6 +4,11 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**14:33 (2026-12-27): B measured where it can be, XenonPlatform 0.0.5d32 built, `XL3Q.MKE` composed, queue row 232 written** (entry "B, 0.0.5d32 and the l3q row"). Next:
+- Tiger's checks of `XL3Q.MKE` on the Xbox (`session-baseline/2026-12-27-l3q/l3q-tiger-check.sh`, under platform's claim when the desk is free; gpu and firmware held it this afternoon);
+- `L3Q.ELF` comes from `firmware` (ordered by the lead at 13:41); altivec fits `v2-xbox.sh` to `l3q` for Q2;
+- then the lead's staging and the owner's words for the start; Q1 to Q5 as row 232 says.
+
 **13:37 (2026-12-27): A answered from Tiger's source: yes, it splits at the processor table** (entry "A, AltiVec usable but not advertised"). The two halves are separate words of the table entry:
 - `ptFeatures` with `pfAltivec`: the kernel's vector support and `hw.vectorunit`;
 - `ptCPUCap` with `kHasAltivec`: the commpage, its bcopy and memset, and `hw.optional.altivec`.
@@ -688,6 +693,65 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-27: B, 0.0.5d32 and the l3q row (host, the G5 and one look; 13:37 to 14:33 by `date`; the lead's job of 13:26)
+
+**B: where the 5.2 µs of a trapped word go.** Each number is labelled: measured, inferred, or estimated.
+- *Measured* (row 225 on `l3v`, avcost 11:34:20 to 11:34:24): 600,000 words emulated, 146,271 of them cold (24.4 %). HookTicks rose by 73,758,095 at 49,875,000 Hz: **2,464.8 ns a word inside the hook** (its own timebase reads, from its entry to its return). The whole trapped word costs **5,231.9 ns** more than a native one (avcost rounds 2 and 3; round 1 5,861.2).
+- *Inferred by difference:* **about 2,767 ns a word in Tiger's path**: the program interrupt's entry, the save area, `trap()` and its call of `perfTrapHook`, and the way back to `rfi`. Not measured by itself.
+- *Measured, another window* (11:34:24 to 11:36:09: cgbench, the launches, idle): 9,147,424 words, 2,408 ns a word in the hook.
+- *Inferred:* cgbench's text drawing costs about 2,750 ms a round more on `l3v`, which is about **526,000 trapped words a round** at 5.23 µs.
+- *Measured earlier* (2026-11-23, `pmapfast`, one processor, pfAltivec off): an instruction that Tiger's own `Emulate64` emulates before `trap()` costs 1,365.9 ns (dcbz) and 1,405.5 ns (dcbzl) for the whole word. That is the floor of any path through Tiger's first-level program interrupt.
+- *Not measured yet:* how the hook's 2.46 µs divide. The warm path decides (`av_emu_name`), turns the vector unit on (`mtmsr`, `isync`), stores the up to four named registers (`stvx`), decodes and computes in C (`av_emu`), loads them back, and turns the unit off again. The cold path takes the owner's save area under its lock. 0.0.5d32 measures these parts behind the key `XenonAltiVecStageTicks`: decide, save, emu and back warm, take and emu cold. The parts add up to HookTicks exactly: every refusal returns before the first stamp, and a cold area once taken always ends emulated.
+- *Estimated, not measured:* what a lean path could reach.
+  - (a) A hook diet might bring the hook's share toward 0.5 µs; that is unknown until the parts are measured.
+  - (b) The 22 forms handled in `Emulate64`'s place would cost at least about 1.4 to 1.7 µs a word: the dcbz floor plus the decode.
+  - (c) An own first-level handler might cost about 0.2 to 0.5 µs; that is unknown, and the risk is the highest (the vector table).
+  - Even at 1.6 µs a word, the text drawing would take about 0.84 s a round against `l3t`'s 29 ms. No lean path reaches `l3t`'s numbers while CoreGraphics executes about half a million of the 22 forms a round. A, where a program that asks takes the scalar path, is the way, if row 232's Q3 shows it.
+
+**XenonPlatform 0.0.5d32** (`platform/l3q-avd32`; from `platform/l3v-avhook` `f11ee32`, which is the default's source `bdee019` plus the hook):
+- The commits:
+  - `a43f771`: per-form counters, HookTicksCold, the stage ticks and the `hw.vectorunit` patch;
+  - `759a7c3`: the sysctl request mirrored, not included. The SDK's `sys/sysctl.h` needs `sys/proc.h`, which does not build here, and the first G5 build stopped there. `oldfunc` is at +0x18, checked at compile time; that is the offset Tiger's own `sysctl_handle_int` calls (`lwz r12,0x18(r30)` at 0x00279db8);
+  - `dda0bed`: XenonAltiVecFeatureWord (SPRG2) and XenonAltiVecUnitOn, so a script can tell `l3q` from `l3t` with `hw.vectorunit` hidden;
+  - `c3e1ebc`: a comment, `l3q` for `l3a`. Rebuilt: the executable is unchanged, `708f1c4c…`;
+  - `da250eb`: the number was published under the key's own name, `XenonAltiVecHideVectorUnit`, so the registry held 1 in place of the key's Boolean after the start. It is now `XenonAltiVecHideVectorUnitEnabled`; a script found no other published name equal to a key.
+- The per-form counters: `XenonAltiVecForms` is a dictionary of name and count (up to 32 names, then `XenonAltiVecFormOther`), keyed by the pointer `av_emu_name()` returns. `av_emu.c` is unchanged; the Makefile checks its MD5.
+- The patch: the handler word (+0x1C) of `_sysctl__hw_vectorunit` at 0x00382c60 points at a function that answers 0. It is written only after the words are checked: number 13, kind 0x84000002, arg1 0, arg2 13, the name "vectorunit" byte for byte, and the handler equal to hw.ncpu's (0x0027aa88, `sysctl_hw_generic`). It is found at run time, nothing is imported, and the store is one aligned word between `sync` and `sync; isync`.
+- `main` is **not** merged into this branch: `main`'s `1e24d06` (XenonFBSwitchFirst, off by default) is not in the default's XenonPlatform, so merging it would make `l3q` differ from `l3t` in more than the AltiVec work. It is merged before this work goes to `main` (rule 7). `platform/sc1-sensors` has `main` `9dfe51b` merged (`cde3311`, no conflict).
+- The checks:
+  - host test XAV PASS, 0 failures, 3 of 3 on this PC and 3 of 3 on the G5. The new test 10 checks the forms merged across processors and the parts adding up to the ticks, warm and cold. Three broken copies of the hook fail it (60, 20 and 232 failures);
+  - two clean G5 builds of `da250eb` give **`700d9673…`** byte for byte, 183,412 bytes, 0 warnings;
+  - `nm -u`: 503 imports, the 501 of d31 plus `OSDictionary::withCapacity` and `OSNumber::withNumber(unsigned long long, unsigned)`. Both are imported by IOGraphicsFamily in the booting archive, `withCapacity` also by XenonEthernet and XenosAccel. No 64-bit division.
+
+**`XL3Q.MKE` `f72fc80b…`** (508,256 bytes; `session-baseline/2026-12-27-l3q/` and the G5's `~/osx360-build/platform/l3q-out/`, both with `MD5SUMS`; never committed, since it holds Apple's IOGraphicsFamily):
+- `XL3S.MKE` (`e50f827d…`) with only XenonPlatform replaced, by `mkext_edit.py` (the frozen copy of K4): 9 kexts byte-identical. The G5's `mkextunpack` agrees: 9 executables equal to `XL3S.MKE`'s, XenonPlatform equal to the build.
+- The plist is the default's (`d4c5bd18…`) plus the four keys true: Emulate, ColdEmulate, HideVectorUnit, StageTicks (`a376367f…`). `plist-keys.py` names exactly these 4 differences (decision 34).
+- The base is `XL3S.MKE`, so that `l3q` and the `l3t` it is compared with differ only in XenonPlatform's AltiVec parts and the firmware's one bit.
+- Tiger's checks on the Xbox are still to run: `l3q-tiger-check.sh`, K4's script with the names and MD5s of `l3q`. Its dry run behind K4's fakes went as designed: pass 5 of 5, one spoiled byte fails only check 2, and without the claim it refuses.
+
+**One look** at 13:54:58, on the boot of 13:45:59: gpu's claim with quiet=no, three processors, kboot.conf default l3t. The claim does not name the started entry. What a program can ask there:
+- `hw.vectorunit` 0;
+- `hw.optional.altivec` absent ("second level name optional in hw.optional.altivec is invalid");
+- the commpage word at 0xFFFF8020 0x00030812, read by Perl's `P` unpack: three processors, 64-bit, kCache128, no kHasAltivec;
+- the byte at 0xFFFF8024 0x00;
+- Gestalt `ppcf` 0x00000141, read by Tiger's Python gestalt module. What Gestalt reads is closed source; the vector bit is 0x10 if Gestalt.h is as I remember it, which is not checked.
+
+Row 232's Q1j holds `l3q` to these values, and its Q3 holds it to the `l3t` half's values.
+
+**The scripts** (`platform/sc1-sensors` `83c16a7`):
+- `avspeed/asked.pl` (new) prints these answers on one line;
+- `av-speed.sh` records it and runs avcost where pfAltivec is on;
+- `av-speed-compare.py` has an l3q mode (RESULT Q3: C0 by pfAltivec, C1 recorded only, C4 the asked answers);
+- the probe has ASKED and FORMS lines; the judge has `q1` (Q1c, Q1e, Q1i, Q1j) and V3i.
+
+Two faults of my own found on the way:
+- (1) `av-speed.sh`'s `x()` dropped a last line without its newline. So the counters after each step and at the end were never kept: row 225's records hold one counter line per step and no `[end]` line. B's deltas above come from the first counter lines of consecutive steps.
+- (2) The fake recorder of the soak's dry run wrote a temperature line only when the second it woke in ended in 0. Under this PC's load (22 to 58) it missed that second: the dry run failed 3 of 3 times, one different case each time. It now keeps its own 10 s clock and passes 16 of 16.
+
+Dry runs: `run-dry.sh` PASS (with 17 l3q cases), `run-dry-avspeed.sh` 25 of 25 (11 l3q), `run-dry-soak.sh` 16 of 16.
+
+**For altivec** (notes): Q2 needs `v2-xbox.sh` fitted to `l3q`, which is altivec's to do. It refuses unless `hw.vectorunit` reads 1, and `avmig` needs `-f` where it reads 0. `XenonAltiVecUnitOn` 1 is the l3q test.
 
 ## 2026-12-27: A, "AltiVec usable but not advertised", read in Tiger's source (host and the G5 only; 13:26 to 13:37 by `date`; the lead's job of 13:26)
 
