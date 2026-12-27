@@ -149,6 +149,8 @@ Newest first.
 - Row 231: the G5's make-gld at the tip exit 0, 42 PASS, 0 FAIL; AppG 08bbc71d, desktop GLDriverXenos-direct
   c461193c; scenes-mrg.sh (24d3b70) and the demo script frozen in gpu-work/frozen/d231, dry runs 0 ssh calls; the lead
   told 17:33. Its mf2 boot comes after 19:00.
+- Burst piece 1 (the lead 17:35, host and G5 only, until 18:58): (1) why the GLD submits 7,680 of the kernel's
+  15,360 words, from the source; (2) the glue's per-call cost by call kind; (3) the split below. Report at 18:58.
 - Next step: split "triangles put" further (the vertex writes, the level choice per triangle, the batch) on the
   host and the G5; if the level choice is the bulk, choose it once a drawing where the texture is not mipmapped or
   gpulod holds; then (a), the vertex work into a shader, by those numbers. Then merge the parallel sessions'
