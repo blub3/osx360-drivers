@@ -924,6 +924,23 @@ static void bandOpen(XenosCmd *cmd, const XenosBands *plan, uint32_t band, float
   xenos_draw(cmd, XENOS_PRIM_TRILIST, 6);
 }
 
+/* r50f: a split band's later piece: as bandOpen without the clear quad (the EDRAM holds what the piece before drew); the kernel
+   set its own state and zeroed the fetch constants in between, so everything the band relies on is set again here or by the
+   batches (a fresh band state). */
+static void bandResume(XenosCmd *cmd, const XenosBands *plan, uint32_t band, float p, const XenosState *clearing) {
+  xenos_vertex_color_shaders(cmd);
+  xenos_reg(cmd, XENOS_REG_RB_COPY_CONTROL, 0);
+  xenos_reg(cmd, kHiZReg, 0);
+  xenos_state_emit(cmd, clearing);
+  bandBegin(cmd, plan, band, p);
+}
+
+/* r50f: a piece's end without a resolve: the GPU idle, and the offset 0 as every band's close leaves it. */
+static void pieceEnd(XenosCmd *cmd) {
+  xenos_wait_idle(cmd);
+  if (xenos_raster_shared_streams) xenos_reg(cmd, kRegIndexOffset, 0);
+}
+
 /* A band's end: the resolve into the picture, and after the last band the picture made visible. */
 static void bandClose(XenosCmd *cmd, const XenosBands *plan, uint32_t band, const XenosState *base, const XenosState *previous,
                       uint32_t rect, uint32_t pictureGpu) {
@@ -1085,7 +1102,10 @@ static void convertLevel(const XenosTextureLevel *l, XenosTextureBase base, cons
   xenos_raster_texels += l->width * l->height;
 }
 
-static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *bandAt, int whole) {
+uint32_t xenos_raster_split_words, xenos_raster_split_pieces;   /* r50f */
+
+static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *bandAt, int whole,
+                          uint32_t *batchAt) {
   static const float quad[] = {-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0}, uv[] = {0, 1, 1, 1, 0, 0, 1, 0};
   const float p = (float)power(r->width > r->height ? r->width : r->height);
   const uint32_t rectOffset = xenos_raster_vertex_bytes(r) - kRectBytes, rect = m->vertexGpu + rectOffset;
@@ -1103,8 +1123,9 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   if (r->reason != XR_OK || !r->cleared || m->vertexBytes < xenos_raster_vertex_bytes(r)) BUILD_FAIL(XR_BUILD_FRAME);
   if (r->textures && (m->textureBytes < r->textureBytes || m->memory == NULL || m->textureCpu == NULL)) BUILD_FAIL(XR_BUILD_TEXTURE_ROOM);
   if (!xenos_raster_plan(r, &plan) || *bandAt >= plan.bands) BUILD_FAIL(XR_BUILD_PLAN);
+  if (batchAt && *batchAt > r->batches) BUILD_FAIL(XR_BUILD_PLAN);
   bandStates(r, &plan, &base, &clearing);
-  if (*bandAt == 0) {
+  if (*bandAt == 0 && !(batchAt && *batchAt)) {   /* r50f: a resumed band 0 has had its uploads */
     uint32_t t0 = xenos_raster_clock ? xenos_raster_clock() : 0, t1;
     /* The textures: each level the frame uses, if it is still what it was at its drawing (its revision in the container); r46:
        converted only if this frame has not written them already (m->uploaded) */
@@ -1157,6 +1178,9 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
   for (band = *bandAt; band < plan.bands; band++) {
     const uint32_t mark = cmd->count, counted = band == 0 ? 0 : mark;   /* r46: band 0 counted with the uploads before it */
     const uint32_t top = xenos_band_top(&plan, band), rows = xenos_band_height(&plan, band);
+    const uint32_t resume = batchAt && band == *bandAt ? *batchAt : 0;  /* r50f: the batch a split band goes on at */
+    const int splitting = batchAt != NULL && xenos_raster_split_words != 0;
+    uint32_t closeMost = 0, drawn = 0;
     XenosRasterBandState st;
     uint32_t firstOver = r->batches;          /* r44: the first batch whose words did not fit */
     st.loaded = NULL;                         /* the shaders loaded: NULL the vertex-colour pair, else the batch whose key and env */
@@ -1166,12 +1190,46 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
     st.streams = 0;                           /* r50d: bandOpen sets its own group; the offset as the band before left it is 0, */
     st.offsetKnown = 0;                       /* but another client's is not known */
     st.indexOffset = 0;
-    bandOpen(cmd, &plan, band, p, &clearing, m->vertexGpu, rect);
-    for (b = 0; b < r->batches; b++) {
+    if (splitting) {
+      /* r50f: the most the band's close can take (every register group, as with no state before) and a piece's end */
+      uint32_t buf[512];
+      XenosCmd c;
+      xenos_cmd_init(&c, buf, 512);
+      bandClose(&c, &plan, band, &base, NULL, rect, m->pictureGpu);
+      pieceEnd(&c);
+      closeMost = c.overflow ? 512 : c.count;
+    }
+    if (resume) bandResume(cmd, &plan, band, p, &clearing);
+    else bandOpen(cmd, &plan, band, p, &clearing, m->vertexGpu, rect);
+    for (b = resume; b < r->batches; b++) {
       const XenosRasterBatch *batch = &r->batch[b];
+      const uint32_t before = cmd->count;
       uint32_t bt = 0, bb = r->height;
+      int got;
       if (plan.bands > 1) batchRows(r, batch, &bt, &bb);
-      if (emitBatch(r, m, cmd, &st, batch, top, rows, plan.bands > 1, bt, bb) < 0) BUILD_FAIL(XR_BUILD_SHADERS);
+      got = emitBatch(r, m, cmd, &st, batch, top, rows, plan.bands > 1, bt, bb);
+      if (got < 0) BUILD_FAIL(XR_BUILD_SHADERS);
+      if (splitting && got > 0) {
+        const int roomOut = cmd->overflow || cmd->count + closeMost > cmd->capacity;
+        if (drawn > 0 && (roomOut || cmd->count - mark + closeMost > xenos_raster_split_words)) {
+          /* r50f: the piece ends before this batch, with no resolve; the next part goes on at it */
+          if (roomOut && !resume && band != *bandAt) {
+            cmd->count = mark;                   /* a fresh band after others with no room left: it starts the next part whole */
+            cmd->overflow = 0;
+            goto next_part;
+          }
+          cmd->count = before;
+          cmd->overflow = 0;
+          pieceEnd(cmd);
+          if (band < XR_MAX_STRIPS) xenos_raster_band_words[band] = cmd->count - counted;
+          xenos_raster_split_pieces++;
+          if (xenos_raster_clock) xenos_raster_spent[2] += xenos_raster_clock() - tc;
+          *bandAt = band;
+          *batchAt = b;
+          return cmd->count;
+        }
+        drawn++;
+      }
       if (cmd->overflow && firstOver == r->batches) firstOver = b;
     }
     bandClose(cmd, &plan, band, &base, &st.previous, rect, m->pictureGpu);
@@ -1188,7 +1246,9 @@ static uint32_t buildPart(const XenosRaster *r, const XenosRasterMemory *m, Xeno
       break;
     }
   }
+next_part:
   if (xenos_raster_clock) xenos_raster_spent[2] += xenos_raster_clock() - tc;
+  if (batchAt && band != *bandAt) *batchAt = 0;   /* r50f: the next part starts a band from its first batch */
   *bandAt = band;
   return cmd->count;
 }
@@ -1357,9 +1417,13 @@ uint32_t xenos_raster_fullest_strip(const XenosRaster *r) {
 
 uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd) {
   uint32_t band = 0;
-  return buildPart(r, m, cmd, &band, 1);
+  return buildPart(r, m, cmd, &band, 1, NULL);
 }
 
 uint32_t xenos_raster_build_part(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *band) {
-  return buildPart(r, m, cmd, band, 0);
+  return buildPart(r, m, cmd, band, 0, NULL);
+}
+
+uint32_t xenos_raster_build_split(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *band, uint32_t *batch) {
+  return buildPart(r, m, cmd, band, 0, batch);
 }

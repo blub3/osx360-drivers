@@ -87,6 +87,9 @@ typedef struct {
   int beginDraw;                     /* r49: "begin draw|clear" (default clear): with background, a frame begins at its first drawing too */
   uint32_t acceleratedBit;           /* r50e: "accelerated 0x2|0x100|0x2000|off" (default off): AGL_ACCELERATED (73) dropped from the
                                         chooser's list and this bit ORed into the renderer's and the formats' flags (the bit search) */
+  uint32_t splitWords;               /* r50f: "split N|off" (default off; N at least 500): a band whose words pass N (or one submission)
+                                        is cut between two batches; the next submission sets the band again and draws on in the EDRAM
+                                        the first left (rows 216/221: kept on 0.0.6d8 under the full screen), then resolves */
   int sharedStreams;                 /* r50d: "streams shared|own" (default own): one stream group per band, VGT_INDX_OFFSET per batch */
   int depthPart;                     /* r49: "depth part on|off" (default off): a frame's first depth clear may be of a part (xenos_raster_depth_part) */
   int hideWindow;                    /* r47a: "hide window" (default off): the program's windows ordered out while shown on the whole screen */

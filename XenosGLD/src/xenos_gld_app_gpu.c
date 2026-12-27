@@ -326,7 +326,7 @@ static int ready(uint32_t pictureBytes) {
     note("app client", clientState == 1, 0);
     if (clientState == 1 && conf.submitKernel) {      /* r46p (A2): the kernel's XenosGPUSubmitWords, 4,096 without it */
       partWords = xenos_submit_words(&client);
-      if (!conf.count) xenos_raster_strip_limit = partWords;
+      if (!conf.count && !conf.splitWords) xenos_raster_strip_limit = partWords;   /* r50f: under `split` C does not refuse */
       note("app submit words", partWords, xenos_raster_strip_limit);
     }
   }
@@ -596,6 +596,7 @@ static int draw(uint32_t context, XenosRaster *r) {
   XenosRasterMemory m;
   Drawable d;
   uint32_t band = 0, sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
+  uint32_t batchAt = 0, pieceSequence = 0;          /* r50f: a split band's next batch; the fence of the piece before (0: none) */
   int result = -1, handOver = 0;
   pthread_mutex_lock(&lock);
   presentIdle();                                     /* r46z: the last frame's copy and Present done */
@@ -619,7 +620,11 @@ static int draw(uint32_t context, XenosRaster *r) {
       const uint32_t w[7] = {context, countFrames++, most, at, r->strips, r->batches, most > partWords};
       if (say) say('D', "app count", w, 7);
     }
-    if (most > partWords) {
+    if (most > partWords && conf.splitWords) {
+      /* r50f: such a frame is drawn with its band split over submissions: counted and noted as the frames over were */
+      static uint32_t overSplit;
+      if (overSplit++ % 60 == 0) note("app frame over a submission split", overSplit, most | at << 24);
+    } else if (most > partWords) {
       /* r50 (row 201: 1,246 frames of Q3DM0's start dropped so in 113 s, strip 7 at about 8,060 words): counted, noted at the
          first and every 60th: the frames so dropped, the fullest strip's words, its strip */
       static uint32_t over;
@@ -668,15 +673,16 @@ static int draw(uint32_t context, XenosRaster *r) {
     last.valid = 0;                                  /* until this frame's picture is in the drawable */
   }
   while (band < plan.bands) {
-    const uint32_t from = band;
+    const uint32_t from = band, fromBatch = batchAt;
     XenosCmd cmd;
     uint32_t words;
     xenos_cmd_init(&cmd, (uint32_t *)work.cpu, partWords);   /* r46p */
     if (conf.times) t0 = nowMicroseconds();
-    words = xenos_raster_build_part(r, &m, &cmd, &band);
+    words = conf.splitWords ? xenos_raster_build_split(r, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(r, &m, &cmd, &band);
     written |= (int)xenos_raster_build_uploaded;
     if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
-    if ((words == 0 || band <= from) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(r) &&
+    const int moved = band > from || (band == from && batchAt > fromBatch);   /* r50f */
+    if ((words == 0 || !moved) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(r) &&
         xenos_raster_plan(r, &plan) && ready(plan.destBytes)) {      /* the picture's memory for the new plan too */
       /* r45: a band longer than one submission: the whole frame again with more, smaller bands (the parts already done wrote
          the picture in the old plan's layout; every band of the new plan writes it again) */
@@ -688,15 +694,30 @@ static int draw(uint32_t context, XenosRaster *r) {
       if (conf.uploadsOnce && (xenos_raster_build_uploaded || m.uploaded)) m.uploaded = 1;   /* r46 */
       m.pictureGpu = picture.gpu;                          /* ready may have given the picture new memory */
       band = 0;
+      batchAt = 0;
+      pieceSequence = 0;
       continue;
     }
-    if (words == 0 || band <= from) {
+    if (words == 0 || !moved) {
       /* r44: the band, the bands, why (XR_BUILD_*), the first batch that did not fit, the batches, the textures */
       const uint32_t w[6] = {from, plan.bands, xenos_raster_build_why, xenos_raster_build_batch, r->batches, r->textures};
       if (say) say('D', "app build failed", w, 6);
       goto done;
     }
     if (xenos_submit(&client, &work, 0, words, &sequence, &reason, &word) != KERN_SUCCESS) { note("app submit refused", reason, word); goto done; }
+    if (pieceSequence) {
+      /* r50f: the part after a piece of a split band: another client's submission between the two (a gap in the fence
+         sequence, which counts every client's submissions) may have drawn over the band's EDRAM; counted and noted, the frame
+         kept [what to do then: for later] */
+      static uint32_t gaps;
+      if (sequence != pieceSequence + 1) note("app split fence gap", ++gaps, sequence - pieceSequence);
+    }
+    pieceSequence = 0;
+    if (batchAt) {
+      static uint32_t pieces;
+      pieceSequence = sequence;
+      if (pieces++ % 600 == 0) note("app split piece", pieces, words | band << 24);
+    }
     if (band >= plan.bands && conf.presentThread && conf.fullScreen && conf.rowsTop && conf.backgroundLast && fsState == 1 && presentStart()) {
       handOver = 1;                                  /* r46z: the last part's wait is the presenter's */
       parts++;
@@ -852,7 +873,8 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   xenos_raster_keep_constants = conf.keepConstants;
   xenos_raster_convert_blocks = conf.convertTile;
   xenos_raster_strip_margin = conf.margin;   /* r46 */
-  xenos_raster_strip_limit = conf.count ? kCountLimit : XR_PART_WORDS;   /* r46n */
+  xenos_raster_strip_limit = conf.count || conf.splitWords ? kCountLimit : XR_PART_WORDS;   /* r46n; r50f */
+  xenos_raster_split_words = conf.splitWords;        /* r50f */
   xenos_raster_clock = conf.times ? nowMicroseconds : NULL;
   xenos_texture_border_black = conf.border == 2 ? 0xFF000000u : 0;
   xenos_gld_app_census_frame = conf.census;

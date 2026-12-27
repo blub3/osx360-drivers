@@ -123,6 +123,14 @@ int main(void) {
          "r50d: streams shared", (long)c.sharedStreams, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nstreams many\n", P, &c) == XAC_BAD_LINE,
          "r50d: streams many refused", 0, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.splitWords == 0,
+         "r50f: split off by default", (long)c.splitWords, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nsplit 1500\n", P, &c) == XAC_OK && c.splitWords == 1500,
+         "r50f: split 1500", (long)c.splitWords, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nsplit 1500\nsplit off\n", P, &c) == XAC_OK && c.splitWords == 0,
+         "r50f: split off", (long)c.splitWords, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nsplit 100\n", P, &c) == XAC_BAD_LINE,
+         "r50f: split under 500 refused", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.acceleratedBit == 0,
          "r50e: accelerated off by default", (long)c.acceleratedBit, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\naccelerated 0x100\n", P, &c) == XAC_OK && c.acceleratedBit == 0x100,

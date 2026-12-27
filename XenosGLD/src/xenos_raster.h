@@ -277,4 +277,14 @@ uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, Xe
    plan's band count (the last part makes the picture visible). Returns the part's words; 0 if not even one band fits, or as above.
    [guess, not seen on hardware: memory written and synced in an earlier submission stays valid for the later ones] */
 uint32_t xenos_raster_build_part(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *band);
+/* r50f (conf `split N`): as xenos_raster_build_part, and with xenos_raster_split_words not 0 a band may also be split between two
+   of its batches: when its piece in this part would pass xenos_raster_split_words words (its close counted) or the part's room, the
+   part ends after the batch before, with no resolve, and *batch names the batch it stopped at; the next part (call with the same
+   *band and *batch) sets the band's surface, viewport, scissor, shaders and state again (HiZ off, as every band), draws the rest
+   in the EDRAM the piece before left and resolves. A piece holds at least one batch. Start a frame with *band and *batch 0.
+   [rows 216 and 221, 0.0.6d8 under the full screen: EDRAM kept its colour and depth between two submissions, 600 of 600 frames;
+   another client's submission in between is not guarded against: the GLD counts the gaps in the fence sequence] */
+extern uint32_t xenos_raster_split_words;
+extern uint32_t xenos_raster_split_pieces;   /* pieces ended without a resolve, since the caller last zeroed it */
+uint32_t xenos_raster_build_split(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *band, uint32_t *batch);
 #endif

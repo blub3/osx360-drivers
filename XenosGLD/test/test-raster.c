@@ -628,7 +628,7 @@ enum { kVertexOffset = 0x10000, kCommandOffset = 0x10000 + (XR_MAX_VERTICES + 64
 static uint32_t *gMemory, gMemoryWords, gPictureOffset, gTextureOffset;
 static int gTexturing;                     /* frames with textures */
 static unsigned gTexFrames, gTexDrawings, gTexRefused[XT_REASONS], gTexBatches, gTexModes[5], gTexBases[XT_BASES], gTexFilters[2],
-    gTexLevels[XT_MAX_LEVELS], gTexClamps[5], gTexMixed, gTexUnusable, gTexSplit, gTexBandTooLong, gTexWords, gTexTrilinear, gForcedSplit, gMostParts;
+    gTexLevels[XT_MAX_LEVELS], gTexClamps[5], gTexMixed, gTexUnusable, gTexSplit, gTexBandTooLong, gTexWords, gTexTrilinear, gForcedSplit, gMostParts, gSplitPieces, gSplitMostWords;
 static XenosRaster gRaster;
 static Model gModel;
 static uint32_t (*gEdram)[kTilePixels];
@@ -1012,7 +1012,8 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   int split = words == 0;
   uint32_t firstCapacity = gPartWords;
   if (split) gTexSplit++;
-  else if (plan.bands > 1 && seed % 2 == 0) {
+  if (xenos_raster_split_words) split = 1;        /* r50f (XR_SPLIT=N): every frame through the split build, each part as the GLD's */
+  else if (!split && plan.bands > 1 && seed % 2 == 0) {
     /* The first part's room: halfway between the least that holds one band and the least that holds them all, so it holds
        fewer bands than all and the band that does not fit is cut off partway (both found by search with build_part). */
     uint32_t least[2];
@@ -1065,12 +1066,13 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     }
     gTexMixed += textured && plain;
   }
-  uint32_t band = 0, parts = 0, resolves = 0;
+  uint32_t band = 0, parts = 0, resolves = 0, batchAt = 0, wasPiece = 0;
   while (band < plan.bands) {
-    const uint32_t from = band;
+    const uint32_t from = band, fromBatch = batchAt;
     if (split) {
       xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, parts ? gPartWords : firstCapacity);
-      words = xenos_raster_build_part(&gRaster, &m, &cmd, &band);
+      words = xenos_raster_split_words ? xenos_raster_build_split(&gRaster, &m, &cmd, &band, &batchAt)
+                                       : xenos_raster_build_part(&gRaster, &m, &cmd, &band);
       if (words == 0 && cmd.overflow && (gTexturing || gBackground)) {    /* one band longer than a submission */
         gTexBandTooLong++;
         /* r44: the build says so, and names the first batch that did not fit */
@@ -1083,6 +1085,8 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
           if (gUploadsOnce && (xenos_raster_build_uploaded || m.uploaded)) { m.uploaded = 1; gUploadsKept++; }   /* r46 */
           if (plan.bands > gMostBands) gMostBands = plan.bands;
           band = 0;
+          batchAt = 0;
+          wasPiece = 0;
           parts = 0;
           resolves = 0;
           firstCapacity = gPartWords;
@@ -1092,7 +1096,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
         gStillTooLong++;
         return NULL;
       }
-      if (words == 0 || band <= from) return "build part";
+      if (words == 0 || (band <= from && !(band == from && batchAt > fromBatch))) return "build part";
       if (gTexturing && words > gTexWords) gTexWords = words;
     } else {
       band = plan.bands;
@@ -1104,14 +1108,21 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
     if (check.resolves != band - from) return "resolves";
     resolves += check.resolves;
     if (parts) {
-      /* A later part inherits nothing but memory: the registers, texture constants and EDRAM as another client may leave them. */
+      /* A later part inherits nothing but memory: the registers, texture constants and EDRAM as another client may leave them.
+         r50f: after a piece of a split band the EDRAM (colour, depth, stencil) is kept, as rows 216 and 221 measured; the
+         registers and fetch constants are not. */
       memset(gModel.regs, 0, sizeof gModel.regs);
       memset(gModel.fetch, 0, sizeof gModel.fetch);
-      memset(gEdram, 0x5A, XENOS_EDRAM_TILES * sizeof *gEdram);
-      if (gStencil) memset(gStencilMemory, 0x5A, XENOS_EDRAM_TILES * kTilePixels);
+      if (!wasPiece) {
+        memset(gEdram, 0x5A, XENOS_EDRAM_TILES * sizeof *gEdram);
+        if (gStencil) memset(gStencilMemory, 0x5A, XENOS_EDRAM_TILES * kTilePixels);
+      }
     }
+    if (split && xenos_raster_split_words && words > gSplitMostWords) gSplitMostWords = words;
     runModel(&gModel, gMemory + kCommandOffset / 4, words);
     if (gModel.error) return gModel.error;
+    wasPiece = split && batchAt != 0;
+    if (wasPiece) gSplitPieces++;
     parts++;
   }
   if (resolves != plan.bands) return "resolves";
@@ -1398,6 +1409,7 @@ int main(void) {
   static const uint32_t sizes[][2] = {{64, 64}, {100, 90}, {160, 200}, {320, 240}, {333, 271}, {640, 480}};
   if (getenv("XR_MARGIN")) xenos_raster_strip_margin = (uint32_t)atoi(getenv("XR_MARGIN"));   /* r46: a run with another margin */
   if (getenv("XR_STREAMS")) xenos_raster_shared_streams = atoi(getenv("XR_STREAMS")) != 0;   /* r50d: conf `streams shared` */
+  if (getenv("XR_SPLIT")) xenos_raster_split_words = (uint32_t)atoi(getenv("XR_SPLIT"));   /* r50f: conf `split N` */
   gPictureOffset = kCommandOffset + kMaxWords * 4;
   gPictureOffset = (gPictureOffset + 4095) / 4096 * 4096;
   gTextureOffset = gPictureOffset + 4 * 1920 * 1088;
@@ -1428,7 +1440,11 @@ int main(void) {
          "not compared (depth too close) %u\n", gFrames, gTaken, gDepthFrames, gBands2, gTriangles, gOffsets, gPixels, gUnsure);
   expect(gOffsets >= 100, "enough offsets", gOffsets, 0);
   printf("frames built in parts on purpose %u (most parts in one frame %u)\n", gForcedSplit, gMostParts);
-  expect(gForcedSplit >= 3 && gMostParts == 2, "frames built in two parts", gForcedSplit, gMostParts);
+  if (xenos_raster_split_words) {                /* r50f */
+    printf("r50f split at %u words: %u pieces ended without a resolve, the longest part %u words\n", xenos_raster_split_words,
+           gSplitPieces, gSplitMostWords);
+    expect(gSplitPieces >= 10, "r50f: bands split over submissions", gSplitPieces, 0);
+  } else expect(gForcedSplit >= 3 && gMostParts == 2, "frames built in two parts", gForcedSplit, gMostParts);
   expect(gUnsure * 1000 < gPixels, "few pixels too close to call", gUnsure, gPixels);
   printf("alpha test: drawings %u, pixels tested %u, of them failing it %u, ties not compared %u\n", gAlphaDrawings, gAlphaPixels,
          gAlphaKilled, gAlphaTies);
@@ -1769,7 +1785,8 @@ int main(void) {
              gPlaceFrames, gPlacedTextures, gPlaceState.resets);
       expect(gPlacedTextures > 0, "r46: textures were found in the area", gPlacedTextures, 0);
       printf("r46: restarts that kept the first attempt's textures and vertices (uploads once) %u\n", gUploadsKept);
-      expect(gUploadsKept > 0, "r46: uploads once was used by a restart", gUploadsKept, 0);
+      if (!xenos_raster_split_words)   /* r50f: a split band is never planned again, so no restart under XR_SPLIT */
+        expect(gUploadsKept > 0, "r46: uploads once was used by a restart", gUploadsKept, 0);
       printf("a game's frame (r45): frames compared %u of 24, planned again with more bands %u times, still too long %u; "
              "refused at record time as too long (C) %u, drawings taken before them %u, the most words a band wanted %u; "
              "the fullest band taken %u words; extra bands batches reach (a batch in k bands counts k - 1) %u, batches %u (all phases); "
@@ -1778,7 +1795,8 @@ int main(void) {
              gFloatEdges);
       printf("r46 C's count against the words built, the finest plan, all phases so far: bands %u, count less margin less built: least %d, most %d\n",
              gSlackBands, gSlackLeast, gSlackMost);
-      expect(gSlackBands > 0 && gSlackLeast >= 0, "r46: C never counts a band below its built words", gSlackLeast, 0);
+      if (!xenos_raster_split_words)   /* r50f: no finest plan without restarts; a split band's words are its last piece's */
+        expect(gSlackBands > 0 && gSlackLeast >= 0, "r46: C never counts a band below its built words", gSlackLeast, 0);
       expect(gFrames - framesBefore45 == 24, "r45: every game frame compared (whole, or C's part)", gFrames - framesBefore45, 24);
       expect(gStillTooLong - stillBefore == 0, "r45 C: no game frame too long at build", gStillTooLong - stillBefore, 0);
       {

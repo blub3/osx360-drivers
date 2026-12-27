@@ -122,7 +122,7 @@ static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
   XenosRaster *const R = arg != NULL ? (XenosRaster *)arg : &raster;   /* r48f: mode 3, the play's own frame */
   XenosBands plan;
   XenosRasterMemory m;
-  uint32_t band = 0;
+  uint32_t band = 0, batchAt = 0;
   double t1, t2;
   (void)unused2;
   xenos_raster_end(R);
@@ -145,18 +145,21 @@ static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
   if (R->textureBytes) { m.textureGpu = 0x20000000; m.textureCpu = textureMemory; m.textureBytes = R->textureBytes + (4u << 20); }
   if (play == 0) words = parts = again = 0;
   while (band < plan.bands) {
-    const uint32_t from = band;
+    const uint32_t from = band, fromBatch = batchAt;
     XenosCmd cmd;
     uint32_t n;
+    int moved;
     xenos_cmd_init(&cmd, commands, partWords);
-    n = xenos_raster_build_part(R, &m, &cmd, &band);
-    if ((n == 0 || band <= from) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(R) &&
+    n = xenos_raster_split_words ? xenos_raster_build_split(R, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(R, &m, &cmd, &band);
+    moved = band > from || (band == from && batchAt > fromBatch);   /* r50f: a piece of a split band moves on too */
+    if ((n == 0 || !moved) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(R) &&
         xenos_raster_plan(R, &plan)) {
       if (play == 0) { again++; hashWords = 2166136261u; words = parts = 0; }   /* r50: the hashes of the plan built only */
       band = 0;
+      batchAt = 0;
       continue;
     }
-    if (n == 0 || band <= from) {
+    if (n == 0 || !moved) {
       if (play == 0) printf("build failed at band %u of %u: why %u batch %u\n", from, plan.bands, xenos_raster_build_why, xenos_raster_build_batch);
       break;
     }
@@ -229,6 +232,7 @@ int main(int argc, char **argv) {
   uint32_t version;
   partWords = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 7680;
   xenos_raster_shared_streams = getenv("RASTER_REPLAY_STREAMS") != NULL && atoi(getenv("RASTER_REPLAY_STREAMS")) != 0;   /* r50d */
+  if (getenv("RASTER_REPLAY_SPLIT")) xenos_raster_split_words = (uint32_t)atoi(getenv("RASTER_REPLAY_SPLIT"));   /* r50f: conf `split N` */
   startCounted = getenv("RASTER_REPLAY_START") != NULL ? atoi(getenv("RASTER_REPLAY_START")) : 0;
   callsOnly = getenv("RASTER_REPLAY_CALLS_ONLY") != NULL && atoi(getenv("RASTER_REPLAY_CALLS_ONLY")) != 0;   /* G5 against Xbox */
   /* r49: RASTER_REPLAY_DEPTH_PART=1, the GLD's `depth part` (a frame's first depth clear of a part taken) */
