@@ -152,8 +152,17 @@ Newest first.
   mostly fit (the fullest strip -22 %: 7,680 / 0.78 = 9,850 before, against row 201's maximum of 9,956).
 - **Builds:** r50c (53e2dec + gpusys's 97851b0, test-raster skipped) PASS, 39 PASS lines, AppG c56c5ae4; r50 (a45fda8,
   with test-raster) running; r50d (dc18e91 + 97851b0, test-raster only with `streams shared`) started 04:08.
-- **Next step:** r50's G5 result; row 206 (r50, the demo, criteria first); row 207 (the menu with r50c); then a row for
-  r50d with `streams shared` (pictures 20, 50, 80 equal to row 206's, the frames over a submission fewer).
+- **A 15,360-word submission (decision 73, the lead's question of 04:06):** the GLD's buffers follow the checker header's
+  `kXenosCheckLimitWords` (7,680 now): libxenos's `xenos_submit_words_for` clamps the kernel's XenosGPUSubmitWords to
+  it, and the command buffer is `kXenosCheckLimitWords * 4` bytes (xenos_gld_app_gpu.c `kCommandBytes`). A kernel that
+  publishes 15,360 is read as 7,680 by today's GLD (safe, no gain); with the header at 15,360 (gpusys's file) a rebuilt
+  GLD takes it (61,440 bytes). The full-screen 2D buffer holds 16,384 words (`kFsCommands`). The raster's own 512- and
+  1,024-word buffers count one strip's close or one batch, not a submission. raster-replay builds row 181's frame at
+  15,360 in 1 band (6,396 words). One flaw for then: C's "does not fit" sentinel is `XR_PART_WORDS` (4,096), below the
+  limit, so an overflowing strip estimate can count as fitting; the build's own overflow still adds bands (safe, slower).
+- **Rows:** 206 to 211 are other threads'; mine are 212 (r50), 213 (the menu with r50c), 214 (r50d, off then on).
+- **Next step:** r50's G5 result; row 212; row 213; then row 214 (r50d: the demo with the word off, then on; pictures 20,
+  50, 80 equal between the two, the first criterion; any difference FAIL and the word stays off).
 
 ### 2026-12-27 03:29–03:45: r50, r50b, r50c on the host; row 205 (the base demo as the login user)
 

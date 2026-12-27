@@ -33,6 +33,8 @@ CFG='$HOME/Library/Application Support/Quake3/baseq3/q3config.cfg'
 CONF="depth gpu;rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep;uploads once;convert tile;copy block;cache 32;margin 8;copiers 3;submit kernel;count on;lod gpu;present thread;raster pair;begin draw;depth part;hide window;fullscreen 30;capture 20;capture 50;capture 80"
 # the menu row: a fourth picture at frame 1400 (the demo ends near frame 1300; the menu draws about 4 frames a second)
 if [ "$MENU" != 0 ]; then CONF="$CONF;capture 1400"; fi
+# Q3_DEMO_STREAMS=1: the conf word `streams shared` (App GLD r50d; off by default). Only this word can be added.
+case ${Q3_DEMO_STREAMS:-0} in 0) ;; 1) CONF="$CONF;streams shared";; *) echo "Q3_DEMO_STREAMS 0 or 1"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
 OWNER=${Q3_MENU_OWNER:-}
