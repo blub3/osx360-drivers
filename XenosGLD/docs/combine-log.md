@@ -53,11 +53,29 @@ sessions", brief 2.
 - The note for gpu with five questions is in `coordination/notes/gpu.md` under "gpu-combine, 2026-12-27".
 - The G5's load was 2.39 at 18:38 and 2.86 at 18:39 (another thread's work): the two-unit frames were not run there.
 
+## 2026-12-27 18:47: the state at the end of the burst
+
+- Commits on `gpu/combine` after the base 8b1a4f0: 21257c5 (this log), 45f1a36 (the key and the shader building),
+  b2cfd82 (two-unit frames), 663266a (the optional run of every word), f0a730b (a rename), 22cd7b5
+  (`xenos_fragment_load` sends COMBINE's constants for a one-unit COMBINE key).
+- Host, 22cd7b5: test-fragment PASS, 16,929 checks, 0 failures. With `XF_COMBINE_ALL=1` (at 663266a): PASS, 87,873
+  checks, 0 failures.
+- Host, f0a730b: test-raster (the plain run) PASS, 423,534 checks, 0 failures, the base's count (2 min 47 s). 22cd7b5
+  differs from it only in `xenos_fragment_load`, which the raster does not call.
+- G5, 22cd7b5 (gcc 4.0.1, -O2; the load 1.30 before, another thread's test-raster running beside it): test-fragment
+  PASS, 16,929 checks, 0 failures, 2 min 10 s; the two-unit frames included (63,516 channels 1 off, the host 63,515).
+- Not run: make-gld's 39 on the G5, test-raster on the G5, the XR_STREAMS and XR_SPLIT runs of test-raster,
+  `XF_COMBINE_ALL=1` on the G5. Nothing ran on the Xbox; no COMBINE shader has run on the hardware.
+- Not done of the brief: the raster's block (no COMBINE key reaches the raster; it refuses COMBINE as before), so
+  no COMBINE case in test-raster. It waits for gpu's answers (below).
+
 ## Next step
 
-(18:38) The two-unit test-fragment on the G5 (if its load is below 1.5), then make-gld's 39 on the G5 (not run by
-this session: test-raster alone takes 4 minutes on the host). Then the raster's block: unit 0's COMBINE from `env[]`
-by `xenos_fragment_combine_part`; it waits for gpu's answers in `coordination/notes/gpu.md` ("gpu-combine,
-2026-12-27"): the constants in `sendConstants`, unit 1's nine other environment words in `XenosGLDState`, the
-model's program length, a clamp bit in the encoder. Not done at all: trilinear with COMBINE, the sources TEXTUREn
-(crossbar), DOT3.
+(18:47) 1. gpu's answers to the five questions in `coordination/notes/gpu.md` ("gpu-combine, 2026-12-27"): the
+constants 3 to 6 in the raster's `sendConstants`, unit 1's nine other environment words in `XenosGLDState`, the
+model's program length (96 words; 5 of 1,200 two-unit shaders are longer and only checked), a clamp in the encoder,
+the new instruction shapes. 2. Then the raster's block: where `env[0] >> 16` is 0x8570, the key's two words by
+`xenos_fragment_combine_part` from `env[1]` to `env[9]` (scales 1.0, 2.0, 4.0), a refusal where a part gives 0; the
+same for unit 1; COMBINE cases in test-raster against the CPU path. 3. make-gld's 39 on the G5 (load below 1.5) and
+`XF_COMBINE_ALL=1` there. 4. Not started: trilinear with COMBINE, the sources TEXTUREn (crossbar), DOT3. 5. On the
+Xbox (gpu's sitting): a COMBINE quad by a check program, before anything depends on the shapes of question 5.
