@@ -31,11 +31,14 @@ avtadd|avtest:2:vaddubm||1|33130 of 33131 lines equal; later
 avmigcrc|avmig:3:crc||1|32 of 33 lines equal
 avmig5|avmig:1:exit5||1|exit 5;
 crash|avtest:2:crash||1|FAIL avtest: a crash report
-ill|yield:1:ill||1|FAIL yield: a crash report, an Illegal
+ill|yield:1:ill||1|FAIL yield: a crash report, an Illegal-instruction line, a mismatch
 hot|avtest:1:hot||1|FAIL avtest stopped: SC-1: CPU 81.00 C reached
 down|cold:1:down||1|FAIL cold: SSH did not answer
 avmigonly|none|only-avmig|0|PASS V2 out-avmigonly: avmig, 3 of 3
 avmigonlycrc|avmig:2:crc|only-avmig|1|32 of 33 lines equal
+avmigmism|avmig:1:mismatch|only-avmig|1|a mismatch or refusal counter
+avmigcoldref|avmig:2:coldref|only-avmig|1|a mismatch or refusal counter
+coldmism|cold:1:mismatch||1|FAIL cold: a crash report
 CASES
 echo "DRY $ok of $n as designed (outputs in $S)"
 [ $ok = $n ]

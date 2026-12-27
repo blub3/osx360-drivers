@@ -25,6 +25,8 @@ if mine; then
     ill)     echo "Dec 27 10:50:00 xbox kernel[0]: $prog: Illegal instruction" >> "$DRY_HOME/system.log" ;;
     hot)     echo "8100 5000 4800 3600" > "$DRY_HOME/temps"; sleep 3 ;;
     down)    touch "$DRY_HOME/DOWN" ;;
+    mismatch) echo 1 > "$DRY_HOME/cnt-Mismatch" ;;
+    coldref)  echo 2 > "$DRY_HOME/cnt-ColdRefusedLevel" ;;
   esac
 fi
 cat $DRY_HOME/o.$$.o; rm -f $DRY_HOME/o.$$.o

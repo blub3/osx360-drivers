@@ -110,7 +110,11 @@ print("CRASHES new or grown %d, of these programs %d, new EXC_BAD_INSTRUCTION %d
 ill = (int(i1) - int(i0)) if (i0 or "").isdigit() and (i1 or "").isdigit() else None
 print("ILLEGAL " + ("+%d" % ill if ill is not None else "not readable (%s, %s)" % (i0, i1)))
 print("SAMEBOOT " + ("yes" if h0 == h1 and h0 else "NO (%s, %s)" % (h0, h1)))
-sys.exit(1 if (mine or bad > 0 or (ill or 0) > 0 or h0 != h1 or not h0) else 0)' "$1" "$2"; }
+guard = ["XenonAltiVecMismatch", "XenonAltiVecRefusedNoVec", "XenonAltiVecRefusedIntsOn"] + sorted(k for k in d if k.startswith("XenonAltiVecColdRefused"))
+risen = [k.replace("XenonAltiVec", "") for k in guard if d.get(k, 0) != 0]
+cnt_ok = bool(c0) and bool(c1) and not risen
+print("GUARD " + ("the mismatch and refusal counters +0 (%d read)" % len(guard) if cnt_ok else "FAIL: " + (", ".join(risen) + " rose" if risen else "the counters could not be read")))
+sys.exit(1 if (mine or bad > 0 or (ill or 0) > 0 or h0 != h1 or not h0 or not cnt_ok) else 0)' "$1" "$2"; }
 ssh_ok() {  # after a step: SSH back within 5 min, else nothing more on the Xbox
   local n=0
   until X 15 true > /dev/null 2>&1; do
@@ -175,7 +179,7 @@ for step in ${V2_STEPS:-cold yield avtest avmig}; do
   for k in 1 2 3; do [ -s "$out/$step/$step-$k.err" ] && say "  copy $k stderr: $(head -c 300 "$out/$step/$step-$k.err" | tr '\n' ' ')"; done
   stopped && { res "FAIL $step stopped: $(tail -1 "$out/STOP")"; exit 1; }
   [ $j = 0 ] || { res "FAIL $step: $(grep "^$step FAIL" "$L" | tail -1 | cut -d' ' -f3-); later programs not run"; exit 1; }
-  [ $c = 0 ] || { res "FAIL $step: a crash report, an Illegal-instruction line or another boot (above); later programs not run"; exit 1; }
+  [ $c = 0 ] || { res "FAIL $step: a crash report, an Illegal-instruction line, a mismatch or refusal counter, or another boot (above); later programs not run"; exit 1; }
   steps=$((steps + 1))
 done
 bash "$DESK" state altivec > "$out/state-after.txt" 2>&1

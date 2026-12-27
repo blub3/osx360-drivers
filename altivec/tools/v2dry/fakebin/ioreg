@@ -1,7 +1,7 @@
 #!/bin/bash
 case "$2" in
   XenonPE) n=$(flock "$DRY_HOME/lock" bash -c "n=\$(cat '$DRY_HOME/emu' 2>/dev/null || echo 1000); echo \$((n+517)) > '$DRY_HOME/emu'; echo \$n")
-    for c in Mismatch RefusedIntsOn RefusedNoVec ColdRefusedLiveHere ColdRefusedLevel; do echo "  | |   \"XenonAltiVec$c\" = 0"; done
+    for c in Mismatch RefusedIntsOn RefusedNoVec ColdRefusedLiveHere ColdRefusedLevel; do echo "  | |   \"XenonAltiVec$c\" = $(cat "$DRY_HOME/cnt-$c" 2>/dev/null || echo 0)"; done
     echo "  | |   \"XenonAltiVecEmulatedUser\" = $n"; echo "  | |   \"XenonAltiVecColdClaimed\" = $((n / 100))" ;;
   XenonSMC) set -- $(cat "$DRY_HOME/temps" 2>/dev/null || echo "5200 4900 4700 3500")
     echo "  | |   \"SMCTempCPU\" = $1"; echo "  | |   \"SMCTempGPU\" = $2"; echo "  | |   \"SMCTempEDRAM\" = $3"; echo "  | |   \"SMCTempChassis\" = $4" ;;
