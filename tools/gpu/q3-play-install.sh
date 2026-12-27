@@ -32,6 +32,9 @@ case $ROOT in 0|1) ;; *) echo "Q3_PLAY_ROOT 0 or 1"; exit 2;; esac
 # Q3_PLAY_STREAMS=1 (r50d, 2026-12-27): both confs get `streams shared` (row 214: pictures equal on the hardware)
 STREAMS=${Q3_PLAY_STREAMS:-0}
 case $STREAMS in 0) XTRA=;; 1) XTRA=";streams shared";; *) echo "Q3_PLAY_STREAMS 0 or 1"; exit 2;; esac
+# Q3_PLAY_SPLIT=N (r50f, 2026-12-27): both confs get `split N` (row 222: the demo's pictures equal with bands split at 1,500)
+SPLIT=${Q3_PLAY_SPLIT:-0}
+case $SPLIT in 0) ;; [5-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) XTRA="$XTRA;split $SPLIT";; *) echo "Q3_PLAY_SPLIT 0, or 500 to 99999"; exit 2;; esac
 if [ "${1:-}" = remove ]; then
   rm -f "$HOME/Desktop/Quake 3 (Xenos GPU).command" "$HOME/Desktop/Quake 3 demo (fastest).command"
   rm -rf "$P"; rmdir /tmp/q3play.lock 2>/dev/null
