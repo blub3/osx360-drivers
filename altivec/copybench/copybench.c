@@ -16,10 +16,13 @@
  *   F kind name size soff doff what     the first failures (at most 20)
  *   R kind name align size MB/s         the table: best of the trials, MB = 10^6 bytes
  *   P kind name pf size MB/s            the touch-distance sweep
+ *   S deadline ...                      the deadline was reached
  *   E rc seconds
  *
  * Options: -q quick (sizes 4 KiB and 1 MiB, one trial, 4 MiB a trial: for a dry run), -b MiB a trial
- * (default 32), -n trials (default 3), -V no vector candidates even where the processor has a vector unit.
+ * (default 32; a trial is also cut to about 0.15 s by one warm call's time), -n trials (default 3),
+ * -V no vector candidates even where the processor has a vector unit, -T the checker's self test,
+ * -D seconds: nothing more is timed after this (default 360; those lines show -1, and the exit is 3).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -338,15 +341,37 @@ struct align { const char *name; unsigned so, dof; };
 static const struct align caligns[] = { { "A", 0, 0 }, { "W4", 4, 0 }, { "B3", 3, 0 } };
 static const struct align faligns[] = { { "A", 0, 0 }, { "B3", 0, 3 } };
 
+/* Repetitions per trial: trial_bytes worth, but no more than about TRIAL_NS by one warm call's time, so that a
+   slow case (a misaligned access that traps, say) stays short. After the deadline (-D) nothing more is timed. */
+#define TRIAL_NS 150e6
+static double t_start, deadline_s = 360;
+static int deadline_hit;
+
+static long reps_for(double one_ns, size_t n)
+{
+    double rb = trial_bytes / (double)n, rt = TRIAL_NS / (one_ns > 1 ? one_ns : 1);
+    long r = (long)(rb < rt ? rb : rt);
+    return r < 1 ? 1 : r;
+}
+
+static int past_deadline(void)
+{
+    if (!deadline_hit && (now_ns() - t_start) / 1e9 > deadline_s) deadline_hit = 1;
+    return deadline_hit;
+}
+
 static double time_copy(const struct cand *c, size_t n, unsigned so, unsigned dof)
 {
     char *s = sbuf + GUARD + so, *d = dbuf + GUARD + dof;
-    long reps = (long)(trial_bytes / (double)n), r;
-    double best = 1e30;
+    long reps, r;
+    double best = 1e30, t0;
     int t;
-    if (reps < 1) reps = 1;
+    if (past_deadline()) return -1;
+    t0 = now_ns(); gcopy(c, d, s, n);
+    reps = reps_for(now_ns() - t0, n);
     for (t = 0; t < trials; t++) {
-        double t0 = now_ns(), dt;
+        double dt;
+        t0 = now_ns();
         for (r = 0; r < reps; r++) gcopy(c, d, s, n);
         dt = now_ns() - t0;
         if (dt < best) best = dt;
@@ -357,12 +382,15 @@ static double time_copy(const struct cand *c, size_t n, unsigned so, unsigned do
 static double time_fill(const struct fcand *f, int v, size_t n, unsigned dof)
 {
     char *d = dbuf + GUARD + dof;
-    long reps = (long)(trial_bytes / (double)n), r;
-    double best = 1e30;
+    long reps, r;
+    double best = 1e30, t0;
     int t;
-    if (reps < 1) reps = 1;
+    if (past_deadline()) return -1;
+    t0 = now_ns(); gfill(f, d, v, n);
+    reps = reps_for(now_ns() - t0, n);
     for (t = 0; t < trials; t++) {
-        double t0 = now_ns(), dt;
+        double dt;
+        t0 = now_ns();
         for (r = 0; r < reps; r++) gfill(f, d, v, n);
         dt = now_ns() - t0;
         if (dt < best) best = dt;
@@ -387,20 +415,20 @@ int main(int argc, char **argv)
                                    "hw.l1dcachesize", "hw.l2cachesize", "hw.vectorunit", "hw.physmem",
                                    "kern.osrelease" };
     mach_timebase_info_data_t tb;
-    double t_start;
     int i, j, a, ch, novec = 0;
     unsigned char *p;
     uint32_t crc0, crc1;
     int vu = 0, selftest = 0;
     size_t len = sizeof vu;
 
-    while ((ch = getopt(argc, argv, "qb:n:VT")) != -1) {
+    while ((ch = getopt(argc, argv, "qb:n:VTD:")) != -1) {
         if (ch == 'q') quick = 1;
         else if (ch == 'T') selftest = 1;
         else if (ch == 'b') trial_bytes = atof(optarg) * 1048576;
         else if (ch == 'n') trials = atoi(optarg);
+        else if (ch == 'D') deadline_s = atof(optarg);
         else if (ch == 'V') novec = 1;
-        else { fprintf(stderr, "usage: copybench [-q] [-b MiB] [-n trials] [-V]\n"); return 2; }
+        else { fprintf(stderr, "usage: copybench [-q] [-b MiB] [-n trials] [-V] [-T] [-D seconds]\n"); return 2; }
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
     mach_timebase_info(&tb);
@@ -521,6 +549,11 @@ int main(int argc, char **argv)
             printf("P\tfill0\ts64t\t%u\t%lu\t%.1f\n", pf, (unsigned long)n, time_fill(&fills[4], 0, n, 0));
         }
         pf = keep;
+    }
+    if (deadline_hit) {
+        printf("S\tdeadline\t%.0f s: the lines with -1 were not timed\n", deadline_s);
+        printf("E\t3\t%.1f\n", (now_ns() - t_start) / 1e9);
+        return 3;
     }
     printf("E\t0\t%.1f\n", (now_ns() - t_start) / 1e9);
     return 0;
