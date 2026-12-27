@@ -1379,6 +1379,10 @@ Released 21:22:02.
 
 ## Next step
 
+**Now (2026-12-27 18:48, the burst; the lead's message of 18:46, host only):** the hand-over's first part: read
+`handleRxInterrupt` and the ring set-up in `XenonEthernet_TransmitReceive.cpp` for a fixed number of
+clusters 0.0.6d10 keeps after a flood (item 1's HAND-OVER below). `main` `38a5f09` merged (`2068d2f`).
+
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
    hand-load try, given to the lead at 22:27 with both bundles from `XLAP.MKE`.
    Its pass criteria are in its head. Install is only after a pass and on the
