@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 10:30 to 10:50: row 227, the off-screen control, r50l and r50m, merge of main
+
+- The control (G5, then the Xbox through the App GLD, no screen change): Apple's renderer attaches an off-screen
+  buffer only to a single-buffered format; the game's list with AGL_OFFSCREEN fails (AGL 10005) only for its double
+  buffer. Xbox 10:36: PASS, red read back.
+- r50l (750aea8): AGL_FULLSCREEN and AGL_DOUBLEBUFFER dropped, AGL_OFFSCREEN put in. (b) on the Xbox 10:37: FAIL
+  before the screen: CGL dropped all three single-buffered formats for the list's double buffer.
+- r50m (edf0e34): the formats marked double-buffered (mode 8) for CGL's test, the mark off during gldCreateContext.
+  G5 39 PASS, AppG a27d367f. Not run: for the next `r64` boot, check programs only.
+- The split band's G5 runs: split600 and plain PASS (423,329 and 423,534 checks, 0 failures); streams running.
+- main 9dfe51b merged (e7f50f2); one comment conflict, main's text taken.
+- Next step: the merged tree's G5 build; then on the next `r64` boot (the lead asks the owner): the control, the
+  search with r50m (no screen change), then (b) announced. If it fails: way (A) of row 227 (Apple's renderer on a
+  buffer of the GLD's own, copied to the screen at each swap). Then row 217 step 2 and the demo row for r50g.
+
 ### 2026-12-27 10:08–10:17: r50k, the full-screen drawable on the display's own framebuffer (row 227 X1c written)
 
 - **r50k** (c0f5842): with `fsformat`, gldAttachDrawable's full-screen drawable (kind 0x36, refused by Apple's renderer in
