@@ -2696,3 +2696,11 @@ option, the scanner behaves as before.
 - **Next step** (18:47): the 18:58 report. Then, on the lead's word, reword the successor's two documents and
   rename its files by role. The watcher script and copybench's pattern need the game's process name from outside
   the repository (an environment variable or a file outside git); that is the lead's call.
+- **2026-12-27 18:48, the owner's words of 18:45:31** (desk log; the lead, 18:46): "If a thread has finished he can
+  continue to work, The tokens can be burned for progress." The 55 % stop is lifted. Host and G5 work goes on until
+  the 5-hour window passes 65 %; the rest is for tonight's boots (row 232's Q2). The 18:58 report was sent at 18:48.
+- **Next step** (18:48): (c), what opening XenonPE's grader to `ppc7400` would need, using the one G4-only program on
+  the Xbox. On the G5, from the copies in `vecscan/x27/x4/cand/`: the slices of each Toast file, and in their
+  `ppc7400` code the count of every vector form, plus `dcba`, `dcbz`, `dcbzl`, the `dst` family and VRSAVE.
+  Match these against the census's forms (150 work, 22 trap, 3 differ). Write it as section 11 of
+  ALTIVEC-TO-DEFAULT.md, commit, and send the lead one line. Then (b).
