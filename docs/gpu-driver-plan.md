@@ -133,6 +133,30 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 05:35–06:00: the morning's play row; why the demo saves 5.5 %; the texture group; the second game
+
+- **Row 217 (written, nothing staged):** the morning's play with r50d AppG 7773c39c and `streams shared`, staged by
+  `q3-play-stage.sh ... 0 1` (c4a361e: a fourth argument STREAMS puts the word into both confs; dry run 0 ssh calls). The
+  owner's steps (about 10 min) and criteria P1 to P6 are in the row: the mirror at least 8 shown frames a second (4.0) and
+  built once, frames over a submission at most 10 % a map (34 %), no stretch over 5 s without a shown frame (114 s), the
+  menus' depth lines, q3config and health. The owner types the CD key if the game asks; nobody else.
+- **Correction:** row 181's recorded frame (record-50.bin) is frame 50 of `demo four`, not a play-map frame as r50d's commit
+  and the 05:17 entry say.
+- **Why the demo saves 5.5 % where the host's replay saved 22 %:** the recording is of 12-15 (r46x, before `lod gpu`).
+  Replayed with `lod gpu` (today's conf) the same frame has 49 batches instead of 262 (texture levels no longer split
+  batches), 2,658 words, and `streams shared` saves 11 % of them (2,370), the fullest strip 7 % (1,216 to 1,130): about the
+  Xbox's 5 % on that frame (2,265 to 2,149, 87 batches by the count line). With few large batches the 6 words saved a batch
+  are a small share. Words a draw at lod gpu: 36.9 (32.3 with the word): texture fetch group 9.3 (changed in 47 of 51
+  draws: 45 textures), shader loads 24 %, the draw 3, the wait 2, the offset 2.
+- **The texture fetch group (the lead's question):** no saving of r50d's kind. The slot a batch's texture is read from is in
+  the pixel shader's code (the fetch instruction's constant index); no register moves it as VGT_INDX_OFFSET moves the
+  vertex index, so per-texture slots would mean a shader load per change (22 words, more than the 9 saved). Writing only the
+  changed words of the group is not known to work (the vertex group's note: the SQ takes six-word groups whole). No build.
+- **The second game:** `agl-accel-check` built for Tiger (md5 82498f28); row 218 PROPOSED (reads only, on the lead's word);
+  the plan of 03:46 in notes/lead.md brought up to date (the accelerated bit can be found only on Tiger).
+- **Next step:** rows 217 (the owner's morning) and 218 (the lead's word); for more savings in a play, the frames over a
+  submission need the 15,360-word kernel (decision 73) rather than fewer words; stop by 07:30 at a clean step.
+
 ### 2026-12-27 05:17–05:30: row 214, r50d's shared streams off and on: the pictures equal
 
 - **Build:** r50d AppG 7773c39c (dc18e91 + gpusys's 97851b0), G5: test-raster with `streams shared` PASS (423,554
