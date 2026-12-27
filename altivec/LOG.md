@@ -2217,6 +2217,45 @@ there, nothing run there for this).
   `avtest` line; an `avmig` CRC; exit 5; a crash report; an "Illegal instruction" line; SC-1 at 81.00 C (killall
   sent); SSH gone. Nothing ran on the Xbox.
 
+### V2 on `l3v`, 11:02:30 to 11:03:21 on 2026-12-27: FAIL at `avtest` by the written criteria; `avmig` not run
+
+- **The state:** the `l3v` boot of 10:58:57 by eject (XenonPlatform 0.0.5d31, `XenonAltiVecEmulate` and
+  `XenonAltiVecColdEmulate` on, three processors PIR 0, 2, 4, a cache boot, nothing loaded by hand), after
+  `platform`'s V1 PASS (8 of 8 + HEALTH, released 11:01). The owner's go for S1: "Yes, one more colour test first,
+  then the AltiVec sitting" (10:47, the lead's claim of 10:56 in the desk log). My claim 11:02:19, released
+  11:05:01. `tools/v2-xbox.sh run out/v2/l3v-1` from `altivec/to-default` `30d0d58`, frozen copy `75052ff7`.
+- **Before:** `hw.vectorunit` 1, `hw.ncpu` 3; CPU 71.72, GPU 68.21, eDRAM 63.19, chassis 41.80 C. SC-1 never
+  came near its limits (CPU at most 72.22).
+
+| Step | Result | Counters (delta) |
+|---|---|---|
+| `b2b -cold` ×3, 11:02:40 | PASS: 61 of 61 lines, exit 0, in each copy | `EmulatedUser` +2,802, `ColdClaimed` +8 |
+| `b2b -yield` ×3, 11:02:54 | PASS: 61 of 61 lines, exit 0, in each copy | `EmulatedUser` +3,360, `ColdClaimed` +7 |
+| `avtest` ×3, 11:03:07 | **FAIL**: 33,075 of 33,131 lines, exit 0, in each copy; 3 new EXC_BAD_INSTRUCTION | `EmulatedUser` +10,758, `ColdClaimed` +0 |
+| `avmig` ×3 | not run (the stop rule) | |
+
+- Over all three steps: `Mismatch`, `RefusedNoVec`, `RefusedIntsOn` and every `ColdRefused*` +0; 0 "Illegal
+  instruction" lines; the same boot.
+- **What failed, read after the run:**
+  - **The 56 lines:** the three copies are byte-identical (`5e9aae5f`). All 56 differing lines are estimate
+    instructions on the Xenon's own unit, which never reach the emulator: `vexptefp` 52 (27 with NJ 0, 25 with
+    NJ 1), `vrefp` 2 and `vrsqrtefp` 2 (NJ 0). Every line of the 22 emulated forms and of every exact
+    instruction equals the G5's. The census of 12-07 (its own inputs) had found `vexptefp`, `vrefp` and
+    `vrsqrtefp` equal, so my criterion set only `vlogefp` aside. `avtest`'s inputs show the Xenon's estimates
+    differ there too. The manual's bound (`avcompare.py --table`) holds for all but 4 lines: 2 `vexptefp`, and 2
+    `vrefp` 1 apart in the last bit of a denormal result. I have not read those 4 further.
+  - **The 3 EXC_BAD_INSTRUCTION entries** (`~/Library/Logs/CrashReporter/avtest.crash.log`, 11:03:08, PIDs 2517
+    to 2519): each at `av_self_illegal + 0` (0x00005ab8 in `avtest` itself, no library), avtest's deliberate
+    self-test ("selftest illegal > TRAP ILL" in the G5's reference too). Each copy also wrote its EXC_BAD_ACCESS
+    self-test at 0x100 (`av_stubs + 256`). My criterion did not set the self-test aside.
+- **So:** V2 fails as written. The emulator showed no fault in what ran: 0 mismatches, 0 refusals, the 22 equal
+  to the G5 in `avtest` and in `b2b` (cold and yield), `ColdClaimed` +15. The migration load (`avmig`) did not
+  run, so the criterion of V3 that needs it (`ColdClaimed` after `avmig`) has nothing to measure.
+- **Records:** `altivec/to-default` `be59664`: `results/v2-xbox-2026-12-27-l3v/` (the log, the `avtest` diff and
+  bound table, the MD5s, the temperatures). On the Xbox: `~/osx360-altivec/v2/l3v-1` (6,852 KiB).
+- Told `platform` (V3 is theirs) and the lead at 11:05. The choice I put to the lead: `avmig` alone now on this
+  boot (`V2_STEPS=avmig`, dry run 15 of 15), its criterion amended before the run, or V2 left as failed.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2336,3 +2375,7 @@ there, nothing run there for this).
 - **2026-12-27 10:47, V2 of row 224** (the lead, about 10:38): `tools/v2-xbox.sh run out/v2/l3v-1` from
   `altivec/to-default` `30d0d58`, under my claim after `platform`'s V1 and release; about 4 min, at most about 19.
   The criteria above ("V2 of queue row 224"), the `I hw.model` amendment told to the lead.
+- **2026-12-27 11:05, V2 FAILED at `avtest`** (estimates `vexptefp`, `vrefp`, `vrsqrtefp`, and the self-test's
+  crash entries; my criteria, not the emulator); `avmig` not run. Waiting for the lead: `avmig` alone on this boot
+  (`V2_STEPS=avmig`), or V2 left failed. For any later V2: the criterion sets aside the four estimates by the
+  manual's bound and `avtest`'s self-test entries, written before that run.
