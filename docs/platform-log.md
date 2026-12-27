@@ -702,6 +702,19 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-27: row 232 (l3q) checked for tonight (host and G5 only; 18:46 to 18:48 by `date`; the lead's pick (2) after the owner's words of 18:45)
+
+The row's new paragraph "Checked for tonight" holds the details. In short:
+- **The parts:** `L3Q.ELF` `af473a6e` and `XL3Q.MKE` `f72fc80b`.
+- **The scripts:** `tools/host/l3v` and `tools/host/avspeed` are unchanged since `83c16a7`.
+- **The health check:** set to the frozen copy (`HEALTH=`), because `main` may change tonight.
+- **The G5's binaries:** `avcost` `0f7bea76` and `cgbench` `b5d3107c`. Nothing rebuilds them until both halves of Q3 are measured.
+- **Decision 86 is in the row:**
+  - avmig's `hw.vectorunit` line reads 0 and is set aside;
+  - `RefusedNotMine` is recorded only. `l3v-judge.py` already has it in RECORD.
+- **Proposed to the lead:** Q3's `l3t` half on the `l3t` boot before `l3q`'s shutdown, if the boot kinds match. Then `l3q` goes straight to `i2`, which saves one start.
+- **The stall beacon:** the same state on both halves.
+
 ## 2026-12-27: ondisk.pl's criterion, written before its run (18:37 by `date`; the lead's word of 18:37)
 
 **When:** in platform's short claim on `l3t` before I2's shutdown (row 202's look at the two Xbox-side files). It reads only and takes under 2 minutes, by the lead's word.
