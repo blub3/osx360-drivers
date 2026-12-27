@@ -1418,7 +1418,7 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-**Stopped (12-27 10:25) on the lead's word until it writes again.** The usage window is at 52 %, and the owner's
+**Stopped (12-27 10:22) on the lead's word until it writes again.** The usage window is at 52 %, and the owner's
 sittings come first. The next sitting is `r64` again for gpu's row 227; nothing of mine runs there unless gpu asks.
 
 Where things stand:
