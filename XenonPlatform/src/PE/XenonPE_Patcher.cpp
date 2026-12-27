@@ -7,7 +7,6 @@
 
 #include <mach-o/nlist.h>
 #include <ppc/proc_reg.h>
-#include <sys/sysctl.h>
 
 #include "XenonPE.hpp"
 
@@ -505,13 +504,29 @@ static UInt32 sVectorUnitHandlerBefore = 0;
 static bool   sVectorUnitHideEnabled   = false;
 static bool   sVectorUnitHidden        = false;
 
-static int xenonVectorUnitZero(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req) {
+//
+// The request a handler answers through, up to oldfunc: xnu-792.24.17 bsd/sys/sysctl.h:141-147 (the
+// SDK's sys/sysctl.h is not included: it needs sys/proc.h, which this tree does not build). oldfunc
+// at +0x18 is what Tiger's own sysctl_handle_int calls (lwz r12,0x18(r30) at 0x00279db8, the G5's
+// mach_kernel.tiger def99c6e), with the value's address and 4.
+//
+struct XenonSysctlReq {
+  void    *p;
+  int      lock;
+  UInt64   oldptr;                  // user_addr_t
+  UInt32   oldlen;                  // size_t
+  UInt32   oldidx;
+  int    (*oldfunc)(struct XenonSysctlReq *req, const void *value, UInt32 length);
+};
+typedef char XenonSysctlReqOldfuncAt0x18[(__builtin_offsetof(XenonSysctlReq, oldfunc) == 0x18) ? 1 : -1];
+
+static int xenonVectorUnitZero(void *oidp, void *arg1, int arg2, XenonSysctlReq *req) {
   int zero = 0;
 
   (void) oidp;
   (void) arg1;
   (void) arg2;
-  return SYSCTL_OUT(req, &zero, sizeof (zero));   // as sysctl_hw_generic's SYSCTL_RETURN: 4 bytes
+  return req->oldfunc(req, &zero, sizeof (zero));   // SYSCTL_OUT; 4 bytes, as sysctl_hw_generic's answer
 }
 
 static bool vectorUnitNameIs(UInt32 addr) {
