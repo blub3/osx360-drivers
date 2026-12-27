@@ -2,6 +2,7 @@
  * fastcopy.h: memory copy and fill for the Xenon under Tiger (altivec/copybench, AV-8 / CP-7).
  * User space; Tiger itself is not changed. Two files with it: fastcopy.c and fastcopy-ppc.s (assemble with
  * -force_cpusubtype_ALL). Measured and checked by copybench on the G5 and the Xbox (RESULTS.md).
+ * For the Xenon only: on a processor with a vector unit (the G5) the system's memcpy and memset are faster.
  *
  * fastcopy:     memcpy's meaning (no overlap). It touches only the source (dcbt) and never clears or touches
  *               a destination line, so the destination may be cached or write-combined (picture memory).

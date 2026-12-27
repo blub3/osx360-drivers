@@ -111,8 +111,8 @@ in a 32-bit process, as Tiger's own commpage does here). The choices come from t
 - 18 odd medium sizes up to 4,194,307;
 - every timed case.
 
-On the Xbox (row 211) that was 134,754 cases for `fastcopy` and 67,566 for each fill, with 0 failures. On the G5 the
-quick mode gave 0 failures too; the G5's full run is below once it has run.
+On the Xbox (row 211) that was 134,754 cases for `fastcopy` and 67,566 for each fill, with 0 failures. On the G5 (05:32)
+the same full run gave the same counts with 0 failures, the vector candidates included.
 
 ## Results on the Xbox (rows 207, 210, 211; the last is the final binary)
 
@@ -168,6 +168,38 @@ kFastThreadLocalStorage, 3 processors); time base 49,875,000 Hz.
 `memcpy` about 16.5 ms, `fastcopy` about 5.1 ms. Row 176's 35.17 ms went to picture memory, which these tables do not
 cover (below).
 
+## Results on the G5 (05:32 on 12-27, the final binary `76f4b094`)
+
+The state: `PowerMac11,2`, 2.0 GHz, two processors, Leopard (Darwin 9.8.0), `hw.vectorunit` 1, commpage
+capabilities `0x38020f13`. Load before the run 0.00 and nothing above 5 %; the run took 26.6 s. Same binary, same
+arguments (`-b 16 -D 330`) and same checks as row 211: `C all checks - 0`, `source_crc32` `84b4d5bd`. The full table
+is at the end.
+
+| Size | Alignment | `memcpy` (`bcopy_970`) | `fastcopy` | best vector candidate |
+| --- | --- | ---: | ---: | ---: |
+| 64 KiB | A | 10,998 | 7,145 (0.65) | `vx` 10,991 |
+| 64 KiB | W4 | 11,491 | 3,870 (0.34) | `vx` 11,506 |
+| 16 MiB | A | 1,764 | 1,292 (0.73) | `vxz` 1,531 |
+| 16 MiB | B3 | 1,751 | 1,291 (0.74) | `vxz` 1,463 |
+
+| Size | Value | `memset` / `bzero` | `fastfill` |
+| --- | --- | ---: | ---: |
+| 16 MiB | 0 | 3,197 (`bzero`) | 3,164 (0.99) |
+| 1 MiB | 0x5A | 10,043 | 6,283 (0.63) |
+| 16 MiB | 0x5A | 2,625 | 2,413 (0.92) |
+
+**What it shows:**
+1. **On the G5 the system's own routines are the best of all candidates.** Its `memcpy` is `bcopy_970` with
+   AltiVec, and no candidate here beats it, the vector ones included. `fastcopy` and `fastfill` are for the Xenon
+   only; on a processor with a vector unit, keep the system's.
+2. **The touch distance does not matter on the G5.** From 128 to 4,096 bytes, `d64r` stays between 1,257 and
+   1,308 MB/s at 16 MiB. On the Xenon the same sweep goes from 868 to 1,612. That the G5's own hardware prefetch
+   does the work is **[inferred]**; it is not measured here.
+3. **Between the machines:**
+   - At 16 MiB, `fastcopy` on the Xbox (1,624 MB/s) reaches 92 % of the G5's `memcpy` (1,764). Tiger's `memcpy`
+     on the Xbox reaches 29 % (503).
+   - In the caches the G5's vector copy stays ahead: 10,998 against 8,142 at 64 KiB.
+
 ## Where a copy to picture memory may differ (for `gpu` and `gpusys` to measure)
 
 - The destination there is write-combined or not cached **[records: the lead's order]**. Then no line of it is
@@ -186,7 +218,7 @@ cover (below).
 - The measurement that decides it is `gpu`'s and `gpusys`': the row 176 copy with `memcpy` and with `fastcopy`, the
   same source and destination, the median of many frames.
 
-## The full tables (Xbox, row 211)
+## The full tables (Xbox, row 211; the G5's follow)
 
 
 **Copy** (MB/s)
@@ -275,3 +307,104 @@ cover (below).
 | copy d64r | 874 | 1217 | 1534 | 1612 | 1602 | 868 |
 | fill0 s64t | 1379 | 1737 | 2141 | 2731 | 2799 | 958 |
 
+## The full tables (G5, 05:32)
+
+
+**Copy** (MB/s)
+
+| Candidate | Alignment | 4 KiB | 16 KiB | 64 KiB | 256 KiB | 1 MiB | 4 MiB | 16 MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| sys-memcpy | A | 13561 | 14050 | 10998 | 7764 | 1900 | 1754 | 1764 |
+| sys-memcpy | W4 | 13562 | 13928 | 11491 | 7293 | 1917 | 1769 | 1756 |
+| sys-memcpy | B3 | 13561 | 13874 | 11510 | 7670 | 1915 | 1769 | 1751 |
+| w32 | A | 3688 | 3745 | 3803 | 3712 | 1278 | 1151 | 1170 |
+| w32 | W4 | 3676 | 3742 | 3852 | 3861 | 1298 | 1177 | 1195 |
+| w32 | B3 | 1670 | 1680 | 1681 | 1665 | 1240 | 1120 | 1140 |
+| w32t | A | 3687 | 3692 | 3674 | 3687 | 1317 | 1231 | 1252 |
+| w32t | W4 | 3642 | 3752 | 3642 | 3677 | 1316 | 1237 | 1243 |
+| w32t | B3 | 2408 | 2450 | 2454 | 2457 | 1329 | 1259 | 1260 |
+| w32z | A | 3484 | 3501 | 3458 | 3469 | 1628 | 1458 | 1414 |
+| w32z | W4 | 3478 | 3465 | 3431 | 3444 | 1620 | 1447 | 1415 |
+| w32z | B3 | 1607 | 1612 | 1614 | 1615 | 1146 | 1058 | 1034 |
+| d64 | A | 7312 | 7539 | 7240 | 7247 | 1342 | 1220 | 1228 |
+| d64 | W4 | 1867 | 1872 | 1880 | 1866 | 1323 | 1245 | 1242 |
+| d64 | B3 | 1862 | 1877 | 1874 | 1854 | 1326 | 1246 | 1239 |
+| d64t | A | 7313 | 6974 | 6540 | 6551 | 1326 | 1260 | 1270 |
+| d64t | W4 | 2742 | 2807 | 2817 | 2795 | 1348 | 1292 | 1307 |
+| d64t | B3 | 2766 | 2810 | 2834 | 2840 | 1376 | 1268 | 1295 |
+| d64z | A | 6136 | 6238 | 5742 | 5732 | 1681 | 1512 | 1470 |
+| d64z | W4 | 1774 | 1806 | 1804 | 1809 | 1244 | 1139 | 1109 |
+| d64z | B3 | 1795 | 1800 | 1803 | 1804 | 1238 | 1146 | 1109 |
+| d64zt | A | 5507 | 5241 | 5246 | 5261 | 1567 | 1376 | 1352 |
+| d64zt | W4 | 2591 | 2588 | 2604 | 2614 | 1388 | 1337 | 1320 |
+| d64zt | B3 | 2595 | 2593 | 2602 | 2607 | 1399 | 1333 | 1307 |
+| d64s | W4 | 5736 | 5948 | 5975 | 5970 | 1322 | 1212 | 1203 |
+| d64s | B3 | 5698 | 5911 | 6056 | 5766 | 1325 | 1208 | 1205 |
+| d64st | W4 | 5646 | 5702 | 5639 | 5700 | 1359 | 1282 | 1306 |
+| d64st | B3 | 5487 | 5720 | 5586 | 5649 | 1369 | 1288 | 1307 |
+| d64sz | W4 | 5073 | 5101 | 5030 | 5059 | 1610 | 1419 | 1399 |
+| d64sz | B3 | 5083 | 5126 | 5072 | 5091 | 1610 | 1435 | 1399 |
+| vx | A | 13057 | 13918 | 10991 | 10978 | 1400 | 1303 | 1312 |
+| vx | W4 | 13126 | 13900 | 11506 | 11488 | 1425 | 1334 | 1332 |
+| vx | B3 | 13019 | 13901 | 11503 | 11551 | 1447 | 1325 | 1347 |
+| vxt | A | 13048 | 11769 | 9387 | 9568 | 1553 | 1448 | 1441 |
+| vxt | W4 | 12838 | 11784 | 9490 | 9454 | 1474 | 1371 | 1384 |
+| vxt | B3 | 12838 | 11763 | 9497 | 9424 | 1488 | 1388 | 1381 |
+| vxz | A | 9708 | 9950 | 7838 | 7835 | 1743 | 1561 | 1531 |
+| vxz | W4 | 9688 | 9917 | 8154 | 8100 | 1702 | 1505 | 1469 |
+| vxz | B3 | 9681 | 9941 | 8159 | 8136 | 1702 | 1501 | 1463 |
+| w32r | A | 3685 | 3723 | 3876 | 3882 | 1333 | 1268 | 1264 |
+| w32r | W4 | 3676 | 3730 | 3871 | 3804 | 1328 | 1241 | 1277 |
+| w32r | B3 | 2411 | 2511 | 2485 | 2526 | 1313 | 1246 | 1264 |
+| d64r | A | 7292 | 7542 | 7124 | 7172 | 1363 | 1276 | 1291 |
+| d64r | W4 | 2769 | 2810 | 2816 | 2838 | 1358 | 1291 | 1291 |
+| d64r | B3 | 2749 | 2802 | 2810 | 2844 | 1358 | 1289 | 1283 |
+| fastcopy | A | 7285 | 7542 | 7145 | 7192 | 1341 | 1291 | 1292 |
+| fastcopy | W4 | 3820 | 3874 | 3870 | 3891 | 1325 | 1258 | 1257 |
+| fastcopy | B3 | 1880 | 2825 | 2811 | 2840 | 1343 | 1277 | 1291 |
+
+**Fill with 0** (MB/s)
+
+| Candidate | Alignment | 4 KiB | 16 KiB | 64 KiB | 256 KiB | 1 MiB | 4 MiB | 16 MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| sys-bzero | A | 30116 | 31507 | 31874 | 31965 | 31616 | 3253 | 3197 |
+| sys-bzero | B3 | 28054 | 30910 | 31722 | 31926 | 31419 | 3210 | 3235 |
+| sys-memset | A | 30113 | 31507 | 31874 | 31968 | 31598 | 3210 | 3244 |
+| sys-memset | B3 | 28044 | 30912 | 31718 | 31930 | 31410 | 3243 | 3241 |
+| s32 | A | 3766 | 3863 | 3891 | 3890 | 3789 | 1433 | 1458 |
+| s32 | B3 | 3007 | 3569 | 3739 | 3785 | 3668 | 1476 | 1448 |
+| s64 | A | 7155 | 7500 | 7583 | 7603 | 6999 | 1552 | 1550 |
+| s64 | B3 | 4928 | 6672 | 7356 | 7499 | 7215 | 1448 | 1391 |
+| s64t | A | 7168 | 7404 | 7087 | 7161 | 6793 | 2573 | 2496 |
+| s64t | B3 | 4890 | 6688 | 7003 | 7194 | 5959 | 2621 | 2421 |
+| vs | A | 12655 | 13794 | 14111 | 14192 | 12981 | 1530 | 1500 |
+| vs | B3 | 6929 | 11258 | 13342 | 13990 | 12798 | 1505 | 1511 |
+| vst | A | 12884 | 13861 | 11480 | 11485 | 10344 | 2683 | 2579 |
+| vst | B3 | 7006 | 11308 | 10939 | 11403 | 10582 | 2635 | 2534 |
+| fastfill | A | 28440 | 31026 | 31751 | 31936 | 31620 | 3255 | 3164 |
+| fastfill | B3 | 26259 | 30445 | 31475 | 31894 | 31357 | 3328 | 3197 |
+| fastfill_nc | A | 7340 | 7549 | 7576 | 7606 | 7137 | 1563 | 1560 |
+| fastfill_nc | B3 | 5595 | 6986 | 7444 | 7568 | 7159 | 1489 | 1389 |
+
+**Fill with 0x5A** (MB/s)
+
+| Candidate | Alignment | 4 KiB | 16 KiB | 64 KiB | 256 KiB | 1 MiB | 4 MiB | 16 MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| sys-memset | A | 9471 | 10088 | 10204 | 10229 | 10043 | 2680 | 2625 |
+| sys-memset | B3 | 9797 | 10075 | 10166 | 10228 | 9737 | 2656 | 2664 |
+| s64 | A | 6950 | 7455 | 7387 | 7601 | 7238 | 1541 | 1553 |
+| s64 | B3 | 4841 | 6662 | 7344 | 7542 | 7036 | 1457 | 1390 |
+| zs64 | A | 5931 | 6191 | 6287 | 6200 | 6268 | 2568 | 2392 |
+| zs64 | B3 | 4315 | 5632 | 6121 | 6267 | 6268 | 2549 | 2520 |
+| fastfill | A | 9798 | 10125 | 10209 | 10229 | 6283 | 2540 | 2413 |
+| fastfill | B3 | 9465 | 9990 | 10178 | 10229 | 6283 | 2633 | 2526 |
+| fastfill_nc | A | 7339 | 7549 | 7407 | 7605 | 7384 | 1531 | 1514 |
+| fastfill_nc | B3 | 5602 | 6986 | 7444 | 7568 | 6901 | 1476 | 1391 |
+
+**Touch distance** (aligned, 16 MiB; MB/s)
+
+| Candidate | 128 | 256 | 512 | 1024 | 2048 | 4096 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| copy d64t | 1251 | 1268 | 1272 | 1282 | 1267 | 1280 |
+| copy d64r | 1257 | 1284 | 1274 | 1290 | 1308 | 1271 |
+| fill0 s64t | 2437 | 2492 | 2506 | 2499 | 2467 | 2490 |
