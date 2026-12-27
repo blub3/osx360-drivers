@@ -149,7 +149,7 @@ Newest first.
 - Row 231: the G5's make-gld at the tip exit 0, 42 PASS, 0 FAIL; AppG 08bbc71d, desktop GLDriverXenos-direct
   c461193c; scenes-mrg.sh (24d3b70) and the demo script frozen in gpu-work/frozen/d231, dry runs 0 ssh calls; the lead
   told 17:33. Its mf2 boot comes after 19:00.
-- **Why 7,680 of 15,360 (read from the source and the records, 17:45):** `xenos_submit_words_for`
+- **Why 7,680 of 15,360 (read from the source and the records, 17:41):** `xenos_submit_words_for`
   (libxenos/xenos_client.c) clamps the kernel's XenosGPUSubmitWords to kXenosCheckLimitWords of the header the GLD
   is built with. In gpu/xenos-driver and main that header says 7,680; gpusys's `shared:` 90b4aba (decision 73,
   15,360) is on gpusys/a1-submit-words and gpusys/main-d11 only. r50h (row 223) was built in a trial tree with that

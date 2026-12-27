@@ -138,7 +138,7 @@ static int startCounted;                               /* r50 */
    the split's shares count, not its sum; without threads only. */
 static int slotTimes;
 #ifdef XR_STAGE_TIMES
-extern double xenos_raster_stage_ticks[4];
+extern double xenos_raster_stage_ticks[6];
 #endif
 static double slotSeconds[64];
 static uint32_t slotCalls[64], slotRefused[64];
@@ -443,10 +443,10 @@ int main(int argc, char **argv) {
              slotSeconds[k2] * 1e3, sum > 0 ? 100.0 * slotSeconds[k2] / sum : 0.0, slotSeconds[k2] * 1e6 / slotCalls[k2]);
     printf("slots: %u drawings, %.2f ms timed one by one (the clock's own cost included)\n", all, sum * 1e3);
 #ifdef XR_STAGE_TIMES
-    { double t = 0; int q; for (q = 0; q < 4; q++) t += xenos_raster_stage_ticks[q];
-      printf("stages (all plays, ticks): checks %.1f %%, textures %.1f %%, vertices read %.1f %%, triangles put %.1f %%\n",
-             100 * xenos_raster_stage_ticks[0] / t, 100 * xenos_raster_stage_ticks[1] / t, 100 * xenos_raster_stage_ticks[2] / t,
-             100 * xenos_raster_stage_ticks[3] / t); }
+    { double t = 0, x[6]; int q; for (q = 0; q < 6; q++) t += xenos_raster_stage_ticks[q];
+      for (q = 0; q < 6; q++) x[q] = 100 * xenos_raster_stage_ticks[q] / t;
+      printf("stages (all plays, ticks): checks %.1f %%, textures %.1f %%, vertices read %.1f %%, per triangle: vertex writes "
+             "%.1f %%, level choice %.1f %%, addBatch %.1f %%\n", x[0], x[1], x[2], x[3], x[4], x[5]); }
 #endif
   }
   return differ != 0;

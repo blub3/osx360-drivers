@@ -489,10 +489,10 @@ static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t 
 
 /* Row 230 (2026-12-27), a measuring build only (-DXR_STAGE_TIMES, raster-replay): drawOne's time in four stages, summed in the
    processor's tick counter (PowerPC's time base, x86's TSC): 0 the checks and stateOf, 1 the textures, 2 the vertices read,
-   3 the triangles put. Refused drawings leave their stage unsummed. Nothing of it in the GLD. The asm takes one instruction a
+   and per triangle 3 its vertex writes (with the polygon offset), 4 its texture level choice, 5 addBatch. Refused drawings leave their stage unsummed. Nothing of it in the GLD. The asm takes one instruction a
    line: Apple's assembler reads `;` as a comment (the first G5 build read the time base once and never left the loop). */
 #ifdef XR_STAGE_TIMES
-double xenos_raster_stage_ticks[4];
+double xenos_raster_stage_ticks[6];
 static inline uint64_t xrTicks(void) {
 #if defined(__ppc__) || defined(__powerpc__)
   uint32_t hi, lo, again;
@@ -686,6 +686,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       out->t1 = two ? in->t1 : 0.0f;
       out->q1 = 1;
     }
+    XR_STAGE(3);
     if (textured) {
       /* GL's level and filter for this triangle, from the positions the GPU draws (the y flip leaves rho as it is). */
       const XenosRasterVertex *o = &r->vertex[r->vertices + t * 3];
@@ -761,9 +762,10 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
         batch.choice1.lambda = 0;
       }
     }
+    XR_STAGE(4);
     if ((why = addBatch(r, &batch, first + t * 3, 3)) != XR_OK) return why;
+    XR_STAGE(5);
   }
-  XR_STAGE(3);
   r->vertices += triangles * 3;
   return XR_OK;
 }
