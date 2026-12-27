@@ -85,6 +85,21 @@ static void keepContainer(uint32_t id, const uint8_t *bytes) {
     if (containerId[i] == id) { containerAt[i] = bytes; return; }
   if (containers < kMaxContainers) { containerId[containers] = id; containerAt[containers++] = bytes; }
 }
+/* r50n: RASTER_REPLAY_STABLE=1: a drawing's container whose texture and bytes equal an earlier drawing's gets that drawing's
+   pointer, as GLEngine hands over one container per texture object (the recording copies it for each drawing); a cache keyed by the
+   container's pointer then sees the game's hits. Bytes and so every answer and hash stay the same. */
+static int stableOn = -1;
+static uint32_t stableId[kMaxContainers], stables;
+static const uint8_t *stableAt[kMaxContainers];
+static const uint8_t *stable(uint32_t id, const uint8_t *bytes) {
+  uint32_t i;
+  if (stableOn < 0) { const char *e = getenv("RASTER_REPLAY_STABLE"); stableOn = e != NULL && *e == '1'; }
+  if (!stableOn) return bytes;
+  for (i = 0; i < stables; i++)
+    if (stableId[i] == id && !memcmp(stableAt[i], bytes, kContainerBytes)) return stableAt[i];
+  if (stables < kMaxContainers) { stableId[stables] = id; stableAt[stables++] = bytes; }
+  return bytes;
+}
 static const uint8_t *memoryAt(void *context, uint32_t address) {
   uint32_t i;
   (void)context;
@@ -305,8 +320,8 @@ int main(int argc, char **argv) {
         for (k = 0; k < 4; k++) c->unit.envColor[k] = getF();
         c->unit.id1 = get32(); c->unit.unitBias1 = getF();
         for (k = 0; k < 4; k++) c->unit.envColor1[k] = getF();
-        c->unit.container = getBytes(kContainerBytes);
-        if (get32()) c->unit.container1 = getBytes(kContainerBytes);
+        c->unit.container = stable(c->unit.id, getBytes(kContainerBytes));
+        if (get32()) c->unit.container1 = stable(c->unit.id1, getBytes(kContainerBytes));
       }
       c->list = malloc((c->arg ? c->arg : 1) * sizeof *c->list);
       for (k = 0; k < c->arg; k++) c->list[k] = getBytes(kVertexBytes);
