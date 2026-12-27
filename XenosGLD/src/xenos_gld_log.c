@@ -387,6 +387,9 @@ static uint32_t wrapChoose(ARGS) {
         list[n++] = 53;
         continue;
       }
+      if (at == 5 && dropFs == 54) { words[2] += 0x10000; continue; }   /* r50l: AGL_DOUBLEBUFFER (5) dropped too: Apple's
+                                        renderer attaches no off-screen drawable to a double-buffered format (G5, the control:
+                                        the game's list with AGL_OFFSCREEN attaches only without it); counted in the high half */
       list[n++] = at;
       if (value) list[n++] = attributes[i++];
     }
