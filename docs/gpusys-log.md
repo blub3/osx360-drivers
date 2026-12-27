@@ -10,6 +10,50 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 09:35 to 09:44: queue row 215 on r64: P1 to P5
+
+- **The order:** the lead's message of 09:35, information and not the owner's go: run row 215's readings on the r64
+  boot under my own claim, as short as the row allows. The boot was the eject start of 09:33:33: R64.ELF `d78cf037`
+  with XR64.MKE `2f095bc8`, XenosGPU 0.0.6d10, three processors, cache boot.
+- **The run:** claimed 09:36, with the picture changes named in the claim. `r64-steps.sh` `290623f`, run from a frozen
+  copy (md5 `df86963b`):
+  - `start` 09:36:18 to 09:36:26;
+  - `sizes` and `over` 09:37:01 to 09:37:38;
+  - `fs boot` to `fs end` 09:38:22 to 09:41:50, each step 5 s after the one before;
+  - released 09:42:05;
+  - `probe` under its own claim, 09:42:11 to 09:42:39.
+- **P1 PASS, judged by hand.**
+  - The script said FAIL twice, only because `fs-props --platform` found no IOPlatformExpert. Matching by that class
+    finds nothing on this boot, so the heap base was not read that way.
+  - The kept start lines came through the kernel's buffer (`sudo dmesg`), not system.log:
+    - the three marker lines PASS;
+    - "command processor PASS attempt 1";
+    - "ring: 65536 bytes at 0x08210000 (XenosGPURing64K)";
+    - "command submission: up to 15360 words (display state 165 ring words)";
+    - "GPU memory manager: 0x08220000", which makes the heap base 0x08200000 (the base + the 128 KiB reserved part),
+      XenonPlatform's constant.
+  - Registry: XenosGPUSubmitWords 15,360, XenosGPURing64K true.
+  - Registers: CP_RB_BASE 0x08210000, CP_RB_CNTL 0x0802000d (size field 13).
+  - Frames: 11,308 to 11,444 in 2 s.
+- **P2:**
+  - Every size from 1 to 15,360 words: 1,000 of 1,000 accepted and completed within 100 ms, lost 0.
+  - 15,361 words straight to the kernel: 0xe00002c2, LastRefusal 0/0/0, no "refused a batch" line.
+  - **FAIL by the letter: 2 "stall after" lines in the sizes window.** rptr = wptr at the dump, no reset, no hang.
+  - Frames a second during the sizes: 66.3, 64.6, 19.5, 18.8, 49.4 and **0.1** (1 frame in 6.9 s at 15,360 words).
+    Back-to-back submissions of the ring's full size starve the desktop's present. Why 10,000 words did better than
+    7,680 is not known; the present path's wait for room, logged per wait, would show it.
+- **P3:** the submit call's median a word was 0.408 us at 4,096 words (FAIL by 0.008), 0.391 at 7,680, 0.391 at 7,816,
+  0.388 at 10,000 and 0.382 at 15,360. The step seen on gs1 at 7,680 on 12-15 (0.525) is gone here.
+- **P4 PASS:** row 176's steps, 11 of 11, with every criterion. Row 209's P10 counts were not judged by the script.
+- **P5:** the time-base fix PASS: each wait of 10 ms and more lasted N to N x 1.01 + 20 ms (1,000 ms: 1,002.6 to
+  1,002.8 ms). "The two clocks agree" is NOT SHOWN: the kernel's elapsed time came back 0 on every timed-out wait,
+  while completed waits return it (1,011 us). Why is not known; a completed wait of 100 ms or more would show it.
+- **P7 so far:** no hang line, the 2 stall lines of P2, HEALTH PASS three times, WindowServer 75 throughout. Nothing
+  was loaded or unloaded, and the folders were removed.
+- **Open:** P6 (gpu's play, row 223), fs counters after it, P8 (XR32), and the way back.
+- **For later (not done):** `fs-props --platform` must find the platform expert another way (for example through
+  IOPlatformExpertDevice's child), and probe-run.sh's "two clocks" criterion needs a completed long wait.
+
 ## 2026-12-27, 08:48 to 08:59: row 215's readings as a script (`r64-steps.sh`) and the App GLD's limit on r64
 
 - **The order:** the lead's message of 08:48, which is information and not the owner's go. The lead quotes the owner
@@ -1329,9 +1373,8 @@ main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
    read: a variant of its own, only on the lead's word.
 7. Done (05:55): row 221, `depth`, on the lead's word of 05:47: EDRAM's depth kept, 600 of 600 frames, HiZ off. No
    further variant; stopped for the night.
-8. Row 215 on r64 (the owner's "1. your suggestion", quoted by the lead 08:48): `r64-steps.sh freeze` before the
-   sitting; on the r64 boot, under the claim: `start`, `sizes`, `over`, `fs boot` ... `fs end`; release; `probe`; after
-   gpu's play, `fs counters`. XR32 a boot later with `R64_KIND=xr32`.
+8. Row 215 on r64: P1 to P5 ran 09:36 to 09:42 (above). Still to do: after gpu's play (row 223), `fs counters` from
+   the frozen copy under a new claim; XR32 a boot later (`R64_KIND=xr32`; freeze again into a new folder).
 9. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
