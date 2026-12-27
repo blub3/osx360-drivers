@@ -2195,7 +2195,14 @@ The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:
     destination costs.
   - `RESULTS.md` (`fd55e9a`); notes in `coordination/notes/gpu.md` and `gpusys.md`.
 
-  Next:
-  - The G5's run of the final binary `76f4b094`: `gpu-work/copybench/g5-1227-0407`, waiting since 04:07 for load <= 0.30
-    (gpu's test-raster at 95 %). Its numbers go into `RESULTS.md`.
+  - The lead's message of 04:06 (it reached me at 04:10, after row 211 had run 04:06:01 to 04:07:03): stop until the
+    lead writes again after 08:20, with no G5 timing and no Xbox row tonight. I stopped the G5 waiter at 04:10; it had
+    timed nothing, and no copybench process is left on the G5.
+
+  Next (only after the lead writes again):
+  - The G5's run of the final binary `76f4b094` (on the G5 in `~/osx360-build/altivec/copybench/`), from a frozen copy
+    of `copybench-run.sh`: `CB_MD5=76f4b0941a3c563252bded3b12b5ee77 CB_ARGS="-b 16 -D 330" G5_WAIT=150 bash run-frozen.sh
+    g5 <new folder in gpu-work/copybench>`.
+  - Then the G5's table into `RESULTS.md` with `copybench-table.py`, beside row 211's
+    (`gpu-work/copybench/xbox-1227-0406/out.tsv`), and replace the sentence "the G5's full run is below once it has run".
   - Nothing more on the Xbox for this job.
