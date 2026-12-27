@@ -2582,3 +2582,20 @@ option, the scanner behaves as before.
     the Xbox, through `v2-judge.py crash`. The copy goes to the scratch folder only, never committed: it holds a
     host name and a path. An unreadable entry fails, so a wrong memory can cost a false FAIL, never a false PASS.
   - Together with X4's three looks, about 6 minutes on the Xbox.
+- **2026-12-27 15:19 to 15:21, X4 and the crash format** (the lead's word of 15:16; claim 15:19:17, release 15:21:26;
+  looks only on the TEST entry `ram1`, boot 14:15:30, three processors, `hw.vectorunit` 0; the screen saver ran, so
+  nothing was timed). Results in `results/tiger-xbox-vecscan-2026-12-27/README.md`, "X4".
+  - `hw.cpusubtype` 100, read myself.
+  - **The 3 differing libraries** count the same in the 22 forms as the G5's: 465, 0 and 0. They differ only in
+    `dcbz`/`dcbzl` words rewritten to primary 0: CoreGraphics 35, libGLImage 4, GLEngine 10.
+  - CoreGraphics' MD5 changed between 13:37 and 15:19 with the same time. Told `platform` (15:25), [i] on how.
+  - **The 2,921 candidates:** 81 are Mach-O. 47 are the project's own, with no vector words; 33 are Toast 8; 1 is
+    Roxio's kext. `Toast Video Player` has 1,793 words of the 22. Toast Titanium itself is `i386` + `ppc7400`
+    only: a real G4-only program on the disk.
+  - **`machoindex.py` fixed:** its magic constants were negative on Python 2.3, so 0 matched. The fixed version
+    finds 81; the G5's runs are unaffected (39 = 39 in `/bin`).
+  - **The crash format check PASSED.** `v2-judge.py crash avtest` on V2's real six entries (bytes after 3,846 of
+    the 15,660 in `avtest.crash.log`, host field and account name cut on the way) read PIDs 2517, 2518 and 2519:
+    each one EXC_BAD_INSTRUCTION at `av_self_illegal + 0` and one EXC_BAD_ACCESS at 0x100 in `av_stubs + 256`.
+    So the remembered format holds for these entries. The copy stays in host scratch.
+  - Nothing is open of the lead's job of 13:26 and decision 82. Left on the Xbox: `~/osx360-altivec/v2` (unchanged).

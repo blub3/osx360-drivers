@@ -26,9 +26,9 @@ def kind(path):
     if len(head) < 8:
         return None
     magic, n = struct.unpack('>II', head)
-    if magic in (0xfeedface, 0xfeedfacf):
+    if magic in (0xfeedfaceL, 0xfeedfacfL):  # L: on Python 2.3 a bare constant above sys.maxint is negative
         return 'thin'
-    if magic == 0xcafebabe and 0 < n < 20:
+    if magic == 0xcafebabeL and 0 < n < 20:
         return 'fat'
     return None
 

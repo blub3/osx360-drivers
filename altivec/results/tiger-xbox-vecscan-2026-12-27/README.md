@@ -61,7 +61,7 @@ Nothing here holds instruction text or a disassembly. The lists are on the G5 in
 | X2c | **PASS** on the corrected scan: 18,967 in each table, 0 differing. |
 | X3c | **PASS.** QuickTimeComponents 2,131, XUL 2,183, iDVD 1,200, CoreGraphics 465 and ATS 43 equal `otool`'s lines form by form: `-tv`, plus `-v -s __TEXT __textcoal_nt` where that section exists. |
 | X3d | **PASS.** 18,967 = 19,087 - 120. Of the 3,301 files, only QuickTimeComponents changed (359 AltiVec words not counted any more, 120 of them of the 22). |
-| X4 | **Open.** The 3,298 equal files were read on the G5. The 3 that differ were counted from the G5's version. Whether their code sections equal the Xbox's is not read (see below), and the 2,921 candidates are not checked. |
+| X4 | **Done 15:19 to 15:21, looks on the `ram1` boot of 14:15:30** (see "X4" below). The 3 files that differ count the same as the G5's in the 22 forms. 81 of the 2,921 candidates are Mach-O. |
 
 ## The result in short
 
@@ -70,7 +70,8 @@ Nothing here holds instruction text or a disassembly. The lists are on the G5 in
   - Apple's applications and `/Library`: 9 files, 4,258 words (iDVD, iMovie HD, GarageBand, Flash Player, the
     Intermediate Codec).
   - Other makers': 4 files, 2,197 words (Aquafox).
-- **No file has a G4 or G5 slice** (subtype 10, 11 or 100), so Tiger's dyld has no G4 slice to choose.
+- **No file of the 3,301 has a G4 or G5 slice** (subtype 10, 11 or 100), so Tiger's dyld has no G4 slice to choose.
+  Among the files on the Xbox only, one has: Toast Titanium's main program (see "X4").
 - **Text and drawing.**
   - CoreGraphics: 465 words in 19 functions. They are `_layer_blit_stack_scanline_altivec` 202 (vmhraddshs 167,
     vmhaddshs 35), `_vecCGSColorMaskCopyARGB8888` 68 (vmuleub, vmuloub), `_vecCGSScanConvolveAndIntegrate` 43
@@ -92,11 +93,40 @@ Nothing here holds instruction text or a disassembly. The lists are on the G5 in
 - **The forms with the most words** (system and Apple's applications): vmhraddshs 3,890, vmladduhm 2,583, vsum4ubs
   1,487, vsumsws 1,072, vmhaddshs 1,014. The least: vmulesb and vmulosb, 1 each.
 
+## X4 (2026-12-27 15:19:17 to 15:21:20, looks only, the lead's word of 15:16)
+
+**The state:** the test entry `ram1` (the default's drivers `XL3S.MKE` with the firmware `RAM1.ELF`), its boot of
+14:15:30. Three processors; `hw.vectorunit` 0, `hw.cpusubtype` 100, `hw.cputype` 18, `hw.memsize` 383,778,816. The
+screen saver was running. Nothing was timed.
+
+- **`hw.cpusubtype` is 100**, read with `sysctl`.
+- **The 3 files that differ are copied into the G5 folder** and compared with the G5's word by word. Every differing
+  word is a `dcbz` or `dcbzl` with its primary opcode set to 0, the form XenonPE's patcher writes:
+
+  | File | Differing words | Where | 22 forms, G5 / Xbox |
+  | --- | --- | --- | --- |
+  | CoreGraphics | 35 | `__TEXT,__text` | 465 / 465 |
+  | libGLImage | 4 | `__TEXT,__textcoal_nt` | 0 / 0 |
+  | GLEngine | 10 | `__TEXT,__const` | 0 / 0 |
+
+  - So the counts of section 1 hold for the Xbox's copies too.
+  - CoreGraphics' MD5 was `442f843a` at 13:37 and `b6e20b03` at 15:19. Its size and time (Sep 20 18:29, like the
+    G5's) were the same both times. So the file changed between the two reads without a new time. How the patcher's
+    rewrites reach the disk is not read [i]; that is `platform`'s (their notes, 2026-12-27 15:2x).
+- **The 2,921 candidates:** 81 are Mach-O (85.5 MB). All are copied into the G5 folder and counted with `otool`, as
+  in X3c:
+  - 47 are the project's own (the `Xenos*` plugins and GL bundles in `/System/Library/Extensions`, and the kexts in
+    `/Library/OSX360Dev`). They have no vector words.
+  - 33 are Toast 8 Titanium (Roxio). `Toast Video Player` has 1,793 words of the 22.
+  - 1 is Roxio's `TDIXController.kext`.
+  - **Toast Titanium's main program is `i386` and `ppc7400` only** (no `ppc` slice). By section 8 of the AltiVec
+    document, XenonPlatform's `wrapGradeBinary` refuses it at exec on this Xbox [i: read in the source, not run].
+- **A tool fault, fixed:** `tools/machoindex.py`'s magic constants were bare hex numbers above `sys.maxint`.
+  - On Tiger's Python 2.3 these are negative, so no file matched: the first run on the Xbox reported 0 of 2,921.
+  - With the `L` suffix the check finds 81. On the G5's Python 2.5 both versions find the same (39 in `/bin`), so
+    the G5 index of 13:28 is unaffected.
+
 ## Open
 
-- **The 3 files that differ** (CoreGraphics, libGLImage, GLEngine). Two checks on the next free desk, both looks:
-  - their code sections' MD5 on the Xbox against the G5's;
-  - if they differ, a copy into the G5 folder for a scan of its own.
-  Until then their counts are the G5's version's. Why they differ is not known. No note of another thread names a
-  change to them.
-- **The 2,921 candidates:** the magic check, then any Mach-O among them scanned the same way.
+- Nothing of X4. A static count is still not an execution count: per-form counters on a boot with AltiVec on
+  are `platform`'s.
