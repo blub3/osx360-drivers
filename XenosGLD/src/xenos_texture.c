@@ -70,10 +70,10 @@ uint32_t xenos_texture_compressed_bytes(uint32_t format, uint32_t width, uint32_
   return ((width + 3) / 4) * ((height + 3) / 4) * (format <= XT_DXT1_RGBA ? 8u : 16u);
 }
 
-/* round(255 * (a * v0 + b * v1) / (d * max)): the exact value of (a * c0 + b * c1) / d for components c = v / max, in 8 bits */
-static uint32_t mix(uint32_t v0, uint32_t v1, uint32_t a, uint32_t b, uint32_t d, uint32_t max) {
-  return (510 * (a * v0 + b * v1) + d * max) / (2 * d * max);
-}
+/* A 5-bit or 6-bit colour field as 8 bits: the field's top bits repeated below it (31 is 255, 3 is 24, not GL's rounded
+   3 * 255 / 31 = 25). Measured on the G5 on 2026-12-27: both of its renderers give the ends so, in every format. */
+static uint32_t wide5(uint32_t v) { return v << 3 | v >> 2; }
+static uint32_t wide6(uint32_t v) { return v << 2 | v >> 4; }
 
 /* (R, G, B, A) as the base makes the texel word (xenos_texture_texel's last step) */
 static uint32_t baseWord(XenosTextureBase base, uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
@@ -95,21 +95,24 @@ void xenos_texture_dxt_block(uint32_t format, XenosTextureBase base, const uint8
   /* DXT3 and DXT5: "the two code bits always use the non-transparent encodings" */
   const int four = format >= XT_DXT3 || color0 > color1;
   uint32_t rgb[4][3], alpha[8], i;
-  rgb[0][0] = mix(r0, r1, 1, 0, 1, 31); rgb[0][1] = mix(g0, g1, 1, 0, 1, 63); rgb[0][2] = mix(b0, b1, 1, 0, 1, 31);
-  rgb[1][0] = mix(r0, r1, 0, 1, 1, 31); rgb[1][1] = mix(g0, g1, 0, 1, 1, 63); rgb[1][2] = mix(b0, b1, 0, 1, 1, 31);
-  if (four) {
-    rgb[2][0] = mix(r0, r1, 2, 1, 3, 31); rgb[2][1] = mix(g0, g1, 2, 1, 3, 63); rgb[2][2] = mix(b0, b1, 2, 1, 3, 31);
-    rgb[3][0] = mix(r0, r1, 1, 2, 3, 31); rgb[3][1] = mix(g0, g1, 1, 2, 3, 63); rgb[3][2] = mix(b0, b1, 1, 2, 3, 31);
-  } else {
-    rgb[2][0] = mix(r0, r1, 1, 1, 2, 31); rgb[2][1] = mix(g0, g1, 1, 1, 2, 63); rgb[2][2] = mix(b0, b1, 1, 1, 2, 31);
-    rgb[3][0] = rgb[3][1] = rgb[3][2] = 0;                      /* BLACK */
+  rgb[0][0] = wide5(r0); rgb[0][1] = wide6(g0); rgb[0][2] = wide5(b0);
+  rgb[1][0] = wide5(r1); rgb[1][1] = wide6(g1); rgb[1][2] = wide5(b1);
+  /* the codes between the ends from the 8-bit ends, each rounded to the nearest (a half up) */
+  for (i = 0; i < 3; i++) {
+    if (four) {
+      rgb[2][i] = (2 * rgb[0][i] + rgb[1][i] + 1) / 3;
+      rgb[3][i] = (rgb[0][i] + 2 * rgb[1][i] + 1) / 3;
+    } else {
+      rgb[2][i] = (rgb[0][i] + rgb[1][i] + 1) / 2;
+      rgb[3][i] = 0;                                            /* BLACK */
+    }
   }
-  if (format == XT_DXT5) {                                      /* alpha0 alpha1 bits_0 .. bits_5 */
+  if (format == XT_DXT5) {                                      /* alpha0 alpha1 bits_0 .. bits_5; rounded to the nearest */
     const uint32_t a0 = block[0], a1 = block[1];
     alpha[0] = a0; alpha[1] = a1;
-    if (a0 > a1) for (i = 2; i < 8; i++) alpha[i] = mix(a0, a1, 8 - i, i - 1, 7, 255);
+    if (a0 > a1) for (i = 2; i < 8; i++) alpha[i] = ((8 - i) * a0 + (i - 1) * a1 + 3) / 7;
     else {
-      for (i = 2; i < 6; i++) alpha[i] = mix(a0, a1, 6 - i, i - 1, 5, 255);
+      for (i = 2; i < 6; i++) alpha[i] = ((6 - i) * a0 + (i - 1) * a1 + 2) / 5;
       alpha[6] = 0; alpha[7] = 255;
     }
   }

@@ -82,8 +82,14 @@ uint32_t xenos_texture_convert_blocks(const XenosTextureLevel *level, XenosTextu
    this is switched on: that GLEngine keeps a compressed level as the application's blocks with the code in the level's format
    word. No recording holds the container of a compressed level.] The base of the four internal formats: RGB for DXT1 RGB, RGBA
    for the others (the extension's table 3.16.1). The values: the extension gives the colours as exact fractions and no rounding
-   rule; here each component is that exact value ((2 c0 + c1) / 3 and so on, with c = field / 31 or / 63 as UNSIGNED_SHORT_5_6_5
-   unpacks) rounded once to the nearest of 255 steps. A decoder that widens the fields to 8 bits first can differ by 1. */
+   rule. Measured on the G5 on 2026-12-27 (1,409,344 texels by each of its two renderers; XenosGLD/docs/dxt-log.md): both give a
+   block's two end colours as the 5-bit and 6-bit fields with their top bits repeated below (3 is 24), so that is done here;
+   the codes between the ends they round differently (Apple's CPU decoder down, the NVIDIA renderer to the nearest), and here
+   they are (2 e0 + e1 + 1) / 3, (e0 + 2 e1 + 1) / 3 and (e0 + e1 + 1) / 2 of the 8-bit ends: the nearest, which is every DXT1
+   texel as that NVIDIA renderer draws it and at most 1 above Apple's. DXT5's alpha steps rounded to the nearest (both
+   renderers'), DXT3's alpha nibble * 17. Which table a block takes is the extension's, where each of those renderers departs
+   from it in one place (Apple's CPU decoder: four colours always in DXT1 RGB, DXT3 alpha nibble * 16; the NVIDIA renderer:
+   the three-colour table also in DXT3 and DXT5). */
 enum { XT_DXT1_RGB = 0x83f0, XT_DXT1_RGBA = 0x83f1, XT_DXT3 = 0x83f2, XT_DXT5 = 0x83f3 };
 /* 1 for the four codes above. */
 int xenos_texture_compressed(uint32_t format);

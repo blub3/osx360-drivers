@@ -248,13 +248,20 @@ static inline void environment(uint32_t mode, int base, const double f[4], const
    "two code bits always use the non-transparent encodings"; DXT5 is alpha0 alpha1 bits_0 .. bits_5 (3 bits a texel; six
    steps between the two with alpha0 > alpha1, else four steps, then 0.0 and 1.0) and the same RGB block; an image is
    ceil(w/4) * ceil(h/4) blocks, and texels of a block outside the image are "irrelevant and undefined". The text gives no
-   rounding rule: here every component is the exact fraction, rounded once to the nearest of 255 steps (a half up). ---- */
+   rounding rule. The rule here is the one measured on the G5 on 2026-12-27 where its two renderers agree, and the nearest
+   value where they do not: an end colour is each field with its top bits repeated below it (5 bits: 8 v + floor(v / 4);
+   6 bits: 4 v + floor(v / 16)); a code between the ends is the fraction of the two 8-bit ends rounded to the nearest (a half
+   up); an alpha step of DXT5 is the fraction of alpha0 and alpha1 rounded to the nearest; DXT3's alpha is alpha / 15. ---- */
 static uint32_t dxtBlockBytes(uint32_t format) { return format == 0x83f0 || format == 0x83f1 ? 8 : 16; }
 static uint32_t dxtImageBytes(uint32_t format, uint32_t w, uint32_t h) {
   return (uint32_t)(ceil(w / 4.0) * ceil(h / 4.0)) * dxtBlockBytes(format);
 }
 /* numerator / denominator of full scale as 8 bits; one correctly rounded division, so an exact half stays a half */
 static uint32_t dxt8(double numerator, double denominator) { return (uint32_t)floor(255.0 * numerator / denominator + 0.5); }
+/* an end colour's field (5 or 6 bits) as 8 bits, its top bits repeated below it */
+static double dxtEnd(double field, double max) { return max == 31 ? 8 * field + floor(field / 4) : 4 * field + floor(field / 16); }
+/* a fraction of 8-bit values to the nearest, a half up */
+static uint32_t dxtNear(double numerator, double denominator) { return (uint32_t)floor(numerator / denominator + 0.5); }
 
 /* R, G, B, A (0 to 255) of texel (x, y) of a compressed image width texels wide. */
 static void dxtTexel(uint32_t format, const uint8_t *image, uint32_t width, uint32_t x, uint32_t y, uint32_t c[4]) {
@@ -268,10 +275,11 @@ static void dxtTexel(uint32_t format, const uint8_t *image, uint32_t width, uint
   const double max[3] = {31, 63, 31};
   const int opaque = format == 0x83f2 || format == 0x83f3 || color0 > color1;
   for (int k = 0; k < 3; k++) {
-    if (code == 0) c[k] = dxt8(f0[k], max[k]);
-    else if (code == 1) c[k] = dxt8(f1[k], max[k]);
-    else if (opaque) c[k] = code == 2 ? dxt8(2 * f0[k] + f1[k], 3 * max[k]) : dxt8(f0[k] + 2 * f1[k], 3 * max[k]);
-    else c[k] = code == 2 ? dxt8(f0[k] + f1[k], 2 * max[k]) : 0;
+    const double e0 = dxtEnd(f0[k], max[k]), e1 = dxtEnd(f1[k], max[k]);
+    if (code == 0) c[k] = (uint32_t)e0;
+    else if (code == 1) c[k] = (uint32_t)e1;
+    else if (opaque) c[k] = code == 2 ? dxtNear(2 * e0 + e1, 3) : dxtNear(e0 + 2 * e1, 3);
+    else c[k] = code == 2 ? dxtNear(e0 + e1, 2) : 0;
   }
   c[3] = 255;
   if (format == 0x83f1 && !opaque && code == 3) c[3] = 0;

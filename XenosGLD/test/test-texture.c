@@ -281,7 +281,7 @@ static void partDxt(void) {
     expect(xenos_texture_compressed_bytes(f, w, h) == dxtImageBytes(f, w, h), "dxt: image bytes", w, h);
   }
 
-  /* by hand: 5-bit 31 is 255; (2 * 255 + 0) / 3 = 170, (255 + 2 * 0) / 3 = 85; (255 + 0) / 2 = 127.5, a half up: 128 */
+  /* by hand: 5-bit 31 is 255; (2 * 255 + 0 + 1) / 3 = 170, (255 + 2 * 0 + 1) / 3 = 85; (255 + 0 + 1) / 2 = 128 (127.5, a half up) */
   for (int i = 0; i < 16; i++) { static const uint32_t c[4] = {0xFFFF0000u, 0xFF0000FFu, 0xFFAA0055u, 0xFF5500AAu}; want[i] = c[i % 4]; }
   dxtVector("dxt: DXT1 RGB, color0 > color1", 0x83f0, XT_RGB, redBlue, want);
   dxtVector("dxt: DXT1 RGBA, color0 > color1 (opaque)", 0x83f1, XT_RGBA, redBlue, want);
@@ -289,6 +289,20 @@ static void partDxt(void) {
   dxtVector("dxt: DXT1 RGB, color0 <= color1 (black, opaque)", 0x83f0, XT_RGB, blueRed, want);
   for (int i = 0; i < 16; i++) { static const uint32_t c[4] = {0xFF0000FFu, 0xFFFF0000u, 0xFF800080u, 0x00000000u}; want[i] = c[i % 4]; }
   dxtVector("dxt: DXT1 RGBA, color0 <= color1 (code 3 transparent)", 0x83f1, XT_RGBA, blueRed, want);
+  {
+    /* ends that are not GL's rounded fields: red 28 is 231 (not 230), green 11 is 44 (not 45), blue 3 is 24 (not 25); between
+       them (2 * 231 + 24 + 1) / 3 = 162, (2 * 44 + 0 + 1) / 3 = 29, (2 * 24 + 231 + 1) / 3 = 93, and 93, 15, 162; in the other
+       order (24 + 231 + 1) / 2 = 128, (0 + 44 + 1) / 2 = 22, 128, then black */
+    static const uint8_t wide[8] = {0x63, 0xE1, 0x1C, 0x18, 0xE4, 0xE4, 0xE4, 0xE4};       /* color0 0xE163 > color1 0x181C */
+    static const uint8_t narrow[8] = {0x1C, 0x18, 0x63, 0xE1, 0xE4, 0xE4, 0xE4, 0xE4};     /* color0 0x181C <= color1 0xE163 */
+    for (int i = 0; i < 16; i++) { static const uint32_t c[4] = {0xFFE72C18u, 0xFF1800E7u, 0xFFA21D5Du, 0xFF5D0FA2u}; want[i] = c[i % 4]; }
+    dxtVector("dxt: DXT1 RGB, ends with repeated bits, four colours", 0x83f0, XT_RGB, wide, want);
+    for (int i = 0; i < 16; i++) { static const uint32_t c[4] = {0xFF1800E7u, 0xFFE72C18u, 0xFF801680u, 0xFF000000u}; want[i] = c[i % 4]; }
+    dxtVector("dxt: DXT1 RGB, ends with repeated bits, three colours", 0x83f0, XT_RGB, narrow, want);
+    memset(block, 0xFF, 8); memcpy(block + 8, narrow, 8);
+    for (int i = 0; i < 16; i++) { static const uint32_t c[4] = {0xFF1800E7u, 0xFFE72C18u, 0xFF5D0FA2u, 0xFFA21D5Du}; want[i] = c[i % 4]; }
+    dxtVector("dxt: DXT3, ends with repeated bits, color0 <= color1", 0x83f2, XT_RGBA, block, want);
+  }
   for (int i = 0; i < 16; i++) want[i] = 0xFFFFFF00u;
   dxtVector("dxt: DXT1 RGB, solid yellow", 0x83f0, XT_RGB, yellow0, want);
   dxtVector("dxt: DXT1 RGBA, solid yellow", 0x83f1, XT_RGBA, yellow0, want);
