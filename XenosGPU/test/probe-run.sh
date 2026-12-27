@@ -8,7 +8,7 @@
 #   after N ms while the parent waits for it). A timed-out wait answers with an error, which carries no output values,
 #   so the kernel's elapsed time of the timed-out waits reads 0 (row 215 on r64): they cannot show it.
 # - Claims the desk for gpusys (refuses if a claim says quiet=yes or the desk is not free); releases at the end in every case.
-# - Copies sleep-probe (G5 probe2/sleep-probe) and fs-props (G5 fs6tool/fs-props) to /tmp/osx360-gpusys-probe; removed after.
+# - Copies sleep-probe (G5 fo11/tools/sleep-probe) and fs-props (G5 fs6tool/fs-props) to /tmp/osx360-gpusys-probe; removed after.
 # - On the Xbox: uptime (the load), XenosGPU's version, the full-screen attaches before and after (fs-props; absent on
 #   0.0.5), the stall and hang lines of system.log before and after, sleep-probe 1 10 100 1000 1000 1000 10000, then
 #   sleep-probe --done 100 200 500 1000 (four one-word NOP submits, from child processes).
@@ -26,14 +26,14 @@ HEALTH=${FS1_HEALTH:-$here/../../tools/host/xbox-health.sh}
 S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 C=/tmp/osx360-gpusys-probe
 G5=osx360-build/gpusys
-PROBE=075bc80f5ca0108becd36bcb135e7415; PROPS=6647c4a795e6243c706688a35a7853a6
+PROBE=464579fbab1a89f16c6489640c818fda; PROPS=6647c4a795e6243c706688a35a7853a6
 LIMITS="1 10 100 1000 1000 1000 10000"
 DONE="100 200 500 1000"
 
 case $mode in
   --dry)
     echo "DRY: desk: refuse unless free and no quiet=yes; claim gpusys; release at the end in every case"
-    echo "DRY: copy g5:~/$G5/probe2/sleep-probe ($PROBE) and g5:~/$G5/fs6tool/fs-props ($PROPS) to xbox:$C"
+    echo "DRY: copy g5:~/$G5/fo11/tools/sleep-probe ($PROBE) and g5:~/$G5/fs6tool/fs-props ($PROPS) to xbox:$C"
     echo "DRY: uptime, XenosGPU's version (0.0.5 to 0.0.6d8: measured; 0.0.6d9: the fix tested), fs-props and the log's stall/hang lines before and after"
     echo "DRY: sleep-probe $LIMITS (about 13 s if one sleep is 1 ms; the tool skips a wait that would pass 80 s)"
     echo "DRY: sleep-probe --done $DONE (about 2 s: four waits that complete, a child's one-word NOP each)"
@@ -58,7 +58,7 @@ finish() {
 trap finish EXIT
 
 $S xbox "rm -rf $C && mkdir $C" < /dev/null || { echo "PROBE STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
-for f in probe2/sleep-probe fs6tool/fs-props; do
+for f in fo11/tools/sleep-probe fs6tool/fs-props; do
   $S g5 "cat ~/$G5/$f" < /dev/null | $S xbox "cat > $C/$(basename $f)" || { echo "PROBE STOP: copy of $f failed" | tee -a "$R"; exit 1; }
 done
 { printf 'C=%s\nLIMITS="%s"\nDONE="%s"\n' "$C" "$LIMITS" "$DONE"; cat <<'EOT'
