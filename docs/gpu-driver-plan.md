@@ -133,6 +133,31 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 04:46–04:55: row 212 (r50, fix 1) PASS; where row 213's time went; the key prompt (the lead's points)
+
+- **Row 212 PASS** (r50 AppG 36c73878, G5 build with test-raster PASS, 40 PASS lines): 1260 frames in 44.0 s (row 205:
+  44.2 s); pictures 20, 50, 80 byte-equal to row 205's; 10 more-bands lines (29); 40 Apple frames; no refusal; HEALTH PASS.
+  Fix 1 costs no time in the demo.
+- **Row 213's 49.6 s (the lead's point 1):** the time is in the first GPU frames before the full screen, not per frame. In
+  all three runs the full screen attaches after 30 GPU frames; from the attach to GPU frame 1,257 the runs took 40.4 s
+  (205), 40.7 s (213), 40.4 s (212). But row 213's first 30 GPU frames took 7.1 s (frames 2 to 10 at 0.3 to 1.35 s each)
+  against 2.0 s (205) and 1.7 s (212, 35 to 67 ms each). r50b's log change acts only past 20,000 lines (these runs write
+  about 7,400); r50c's notes are 16 lines at the start's prompt. So no code path of r50b or r50c explains it: a guess is the
+  machine itself (row 213 started 9 s after the screen saver had run 34 minutes and was ended; row 205 also followed a saver
+  but of a different length). The GLD has no switch that turns its log off. Row 214's run A (r50d's build with the word
+  off: r50, r50b, r50c inside) measures it directly; a build goes to a play of the owner's only with the demo at row 205's.
+- **The key prompt (the lead's point 2; no key file looked for):** the scripted start runs the game through
+  `open /tmp/q3/Q3Run.app` over SSH under the login user's account: LaunchServices starts it in the console session as a
+  double click does, with the session's environment (HOME the user's); the wrapper adds only DYLD_INSERT_LIBRARIES (the line
+  buffer) and the renderer folder. The game reads and writes the user's own settings file: it rewrote q3config
+  (29fc3df1 to 9f8dee08) in rows 205, 212 and 213, and the scripts put it back. The play process of row 201 (pid 5059)
+  ended by the game's own quit: its console ends with CL_Shutdown, Shutting down GL, Sys_Shutdown, then one malloc warning
+  (a free of a pointer not allocated) at the exit; its GPU client closed at 01:08:38 (kernel line) and the free pages rose
+  from about 1,700 to 26,241 between 01:08:28 and 01:08:39, after the owner's "Finish now" of 01:08:12. Not shown: whether
+  the prompt also came at the start of row 201's play (the owner's list of faults names it) and at the start of row 213
+  (the 16 depth lines at frames 5 to 10 have the prompt's drawing state; the screen is not known).
+- **Next step:** row 214 (r50d, off then on) when its G5 build passes (test-raster with the word on running since 04:08).
+
 ### 2026-12-27 04:36–04:39: row 213, the menus' depth (r50c)
 
 - **Result:** the demo 1260 frames in 49.6 s (row 205: 44.2 s with r49e); pictures 20, 50, 80 byte-equal to row 205's, so
