@@ -44,6 +44,14 @@ case ${Q3_DEMO_SPLIT:-0} in 0) ;; [5-9][0-9][0-9]|[1-7][0-9][0-9][0-9]) CONF="$C
 case ${Q3_DEMO_TIMES:-0} in 0) ;; 1) CONF="$CONF;times on"; EXTRA="$EXTRA +set com_speeds 1";; *) echo "Q3_DEMO_TIMES 0 or 1"; exit 2;; esac
 MODE=timedemo; MAP=${Q3_DEMO_MAP:-}
 case $MAP in "") ;; q3dm[0-9]|q3dm1[0-7]) [ "$MENU" = 0 ] || { echo "Q3_DEMO_MAP and Q3_DEMO_MENU: one of them"; exit 2; }; MODE=menu; EXTRA="+map $MAP${EXTRA#+set nextdemo quit}"; AFTER=3;; *) echo "Q3_DEMO_MAP q3dm0 to q3dm17"; exit 2;; esac
+# Q3_DEMO_PRIMITIVES=0..3 (the lead's question of 18:2x on 12-27): the game's `+set r_primitives N` for this run, which
+# decides how a surface reaches GL (in id's GPL renderer, R_DrawElements: 1 triangle strips by glArrayElement, 2 one
+# glDrawElements per surface, 0 2 with compiled vertex arrays, else 1). The cvar is archived, so the game writes it into
+# q3config.cfg at its quit; the script puts the file back byte for byte after it, as always.
+# Q3_DEMO_RECORD=N (row 230's follow-up, the lead's decision 87): the conf word `record N`, the GLD's raster recording of
+# frame N (version 3, with `lod`), for tools/gpu/raster-replay.c; copied here and removed from the Xbox after the game.
+case ${Q3_DEMO_RECORD:-} in "") ;; [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) CONF="$CONF;record $Q3_DEMO_RECORD";; *) echo "Q3_DEMO_RECORD 1 to 999"; exit 2;; esac
+case ${Q3_DEMO_PRIMITIVES:-} in "") ;; [0-3]) EXTRA="$EXTRA +set r_primitives $Q3_DEMO_PRIMITIVES";; *) echo "Q3_DEMO_PRIMITIVES 0 to 3"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
 OWNER=${Q3_MENU_OWNER:-}
@@ -66,7 +74,7 @@ pf=$(xbox "GL_RESOURCES=/tmp/q3/f-chk/ /tmp/q3/pfcheck 2>&1 | head -6; rm -rf /t
 [ $DRY = 1 ] || echo "$pf" | grep -q '^context made' || { log "pfcheck with this GLD made no context: nothing staged, stopped"; xbox "rm -rf /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/sw"; exit 1; }
 log "3) the screen saver ended by a pointer move, if it runs"
 xbox 'if ps -axco command | grep -qx ScreenSaverEngine; then /tmp/sw/saver-wake; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; ps -axco command | grep -qx ScreenSaverEngine || break; done; fi; echo "screen saver now: $(ps -axco command | grep -c "^ScreenSaverEngine$")"' | tee -a "$out/check.txt"
-xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; echo captures before: \$(wc -l < /tmp/q3/caps-before)" | tee -a "$out/check.txt"
+xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; echo captures before: \$(wc -l < /tmp/q3/caps-before); ls /var/tmp/xenos-record.*.bin 2>/dev/null | sort > /tmp/q3/recs-before; echo records before: \$(wc -l < /tmp/q3/recs-before)" | tee -a "$out/check.txt"
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
 if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
@@ -76,6 +84,13 @@ caps=$(xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort | comm -13 /tmp/
 for c in $caps; do case $c in /var/tmp/xenos-capture.[0-9]*.raw) ;; *) continue;; esac
   if [ $DRY = 1 ]; then echo "DRY copy xbox:$c"; else timeout 60 ssh $S -n xbox "cat $c" > "$out/$(basename "$c")" && xbox "rm -f $c"; fi; done
 echo "captures: $caps" | tee -a "$out/check.txt"; [ $DRY = 1 ] || (cd "$out" && md5sum xenos-capture.*.raw 2>/dev/null | tee -a check.txt)
+if [ -n "${Q3_DEMO_RECORD:-}" ]; then
+  log "4c) the raster recordings (new since the start) copied here and removed from the Xbox"
+  recs=$(xbox "ls /var/tmp/xenos-record.*.bin 2>/dev/null | sort | comm -13 /tmp/q3/recs-before - | tr '\\n' ' '")
+  for c in $recs; do case $c in /var/tmp/xenos-record.[0-9]*.bin) ;; *) continue;; esac
+    if [ $DRY = 1 ]; then echo "DRY copy xbox:$c"; else timeout 120 ssh $S -n xbox "cat $c" > "$out/$(basename "$c")" && xbox "rm -f $c"; fi; done
+  echo "records: $recs" | tee -a "$out/check.txt"; [ $DRY = 1 ] || (cd "$out" && md5sum xenos-record.*.bin 2>/dev/null | tee -a check.txt)
+fi
 log "5) the settings file back, root's files, the install removed"
 xbox "sleep 2; ps -axco command | grep -c -x Quake3 | sed 's/^/Quake3 running: /'; if [ -f /tmp/q3/q3config.before ]; then a=\$(md5 -q \"$CFG\"); echo \"q3config after the game: \$a\"; cmp -s /tmp/q3/q3config.before \"$CFG\" || cp -p /tmp/q3/q3config.before \"$CFG\"; cmp -s /tmp/q3/q3config.before \"$CFG\" && echo 'q3config equal to before' || echo 'q3config DIFFERS'; fi; echo \"root-owned in the game's folder: \$(find \"\$HOME/Library/Application Support/Quake3\" -user root 2>/dev/null | wc -l)\"; ls /Library/OSX360/XenosGLDApp.conf 2>&1 | grep -c 'No such' | sed 's/^/conf absent: /'; rm -rf /tmp/q3/f-app /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/q3/caps-before /tmp/sw; ls -d /tmp/q3/f-app 2>&1 | grep -c 'No such' | sed 's/^/App GLD removed: /'" | tee -a "$out/check.txt"
 log "6) health, vm_stat"
