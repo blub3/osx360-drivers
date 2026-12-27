@@ -50,7 +50,18 @@ Newest first. Clock times from `date`.
   while completed waits return it (1,011 us). Why is not known; a completed wait of 100 ms or more would show it.
 - **P7 so far:** no hang line, the 2 stall lines of P2, HEALTH PASS three times, WindowServer 75 throughout. Nothing
   was loaded or unloaded, and the folders were removed.
-- **Open:** P6 (gpu's play, row 223), fs counters after it, P8 (XR32), and the way back.
+- **fs counters, after gpu's play (row 223; gpu released 09:53:57):** run 09:54:23 to 09:54:35 under my claim,
+  8 of 8 PASS.
+  - XenosGPUDrainSubmits 22,789, with Waited, Busy and LongestUS all 0: no submission of the boot waited for the
+    drained ring. That includes the owner's play with gpu's 15,360-word GLD.
+  - Since the fs boot step: attached 21 = off 21 = drain 21, 5 refusal lines, 1 refused attach (nouser), 0 stall
+    and 0 hang lines.
+  - HEALTH PASS. Released 09:54:46, and gpu was told.
+  - The owner, quoted in the desk log at 09:53: "The mirror scene got way faster and the gameplay at all feeled a lot
+    smoother."
+  - platform's stallbeacon noted sleep-probe in an uninterruptible wait at 09:42. That was probe's 10 s fence wait,
+    which outside the full screen sleeps with the uninterruptible IOSleep(1), as in 0.0.6d2.
+- **Open:** P6's numbers (gpu's), P8 (XR32), and the way back.
 - **For later (not done):** `fs-props --platform` must find the platform expert another way (for example through
   IOPlatformExpertDevice's child), and probe-run.sh's "two clocks" criterion needs a completed long wait.
 
@@ -1373,8 +1384,8 @@ main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
    read: a variant of its own, only on the lead's word.
 7. Done (05:55): row 221, `depth`, on the lead's word of 05:47: EDRAM's depth kept, 600 of 600 frames, HiZ off. No
    further variant; stopped for the night.
-8. Row 215 on r64: P1 to P5 ran 09:36 to 09:42 (above). Still to do: after gpu's play (row 223), `fs counters` from
-   the frozen copy under a new claim; XR32 a boot later (`R64_KIND=xr32`; freeze again into a new folder).
+8. Row 215 on r64: P1 to P5 ran 09:36 to 09:42, and fs counters 8 of 8 at 09:54 (above). Still to do: XR32 a boot
+   later (`R64_KIND=xr32`; freeze again into a new folder).
 9. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
