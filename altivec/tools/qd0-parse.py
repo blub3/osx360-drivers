@@ -5,7 +5,8 @@ Usage: python3 -I qd0-parse.py CUT.txt
 
 CUT.txt is what tools/qd0-look.sh fetches: parts after a line "=== FILE <n> <basename>", each a Tiger
 crash log (entries separated by a line of asterisks). For each entry with EXC_BAD_INSTRUCTION it prints
-one "E" line: file, date, command, the codes, and the crashed thread's frame 0 (image, address, symbol).
+one "E" line: file, date, command, the codes, the crashed thread's frame 0 (image, address, symbol), and
+that image's path from the entry's binary images (for the G5 half, tools/qd0-g5word.py).
 Then one "C" line per (command, image, symbol) with its count, and a "T" line with the totals.
 Only these parsed fields are printed: no path, no host, no other line of the reports.
 An entry it cannot read (not one Exception line, or no crashed frame 0) is counted as unread, never dropped.
@@ -46,6 +47,19 @@ def frame0(e):
     return None
 
 
+def image_path(e, image):
+    """The path of IMAGE in the entry's binary images, or '?'."""
+    for line in e.split('\n'):
+        m = re.match(r'^\s*0x[0-9a-fA-F]+\s*-\s*0x[0-9a-fA-F]+\s+(\S+)(.*)$', line)
+        if m and m.group(1) == image:
+            rest = m.group(2)
+            if '\t' in rest:
+                return rest.split('\t')[-1].strip() or '?'
+            k = rest.find(' /')
+            return rest[k + 1:].strip() if k >= 0 else '?'
+    return '?'
+
+
 def main(argv):
     if len(argv) != 2:
         print(__doc__.strip().split('\n')[2])
@@ -79,7 +93,8 @@ def main(argv):
         date = field(e, 'Date/Time') or '?'
         codes = field(e, 'Codes') or ', '.join(re.findall(r'^Code\[\d\]:\s*(\S+)', e, re.M)) or '?'
         codes = codes[:60]
-        print('E\t%s\t%s\t%s\t%s\t%s\t%s\t%s' % (name, date, cmd, codes, fr[0], fr[1], fr[2]))
+        print('E\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' % (name, date, cmd, codes, fr[0], fr[1], fr[2],
+                                                  image_path(e, fr[0])))
         sym = re.sub(r'\s*\+\s*\d+$', '', fr[2])
         counts[(cmd, fr[0], sym)] = counts.get((cmd, fr[0], sym), 0) + 1
     for (cmd, img, sym), n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):

@@ -384,9 +384,16 @@ whether there is anything to propose.**
   Their codes are Tiger's `Code[0]` and `Code[1]` (0x00000002 and the address), and their frame is `av_self_illegal
   + 0`.
 - **What it gives QD0:** the programs that ended at an illegal word, with dates to match against the desk log's
-  boots, so only `l3t`'s count. Whether the word was a vector word is read afterwards on the G5. 3,298 of the
-  Xbox's 3,301 files have the G5's MD5 (section 7), so the same library at the same function and offset can be
-  read there.
+  boots, so only `l3t`'s count.
+- **The G5 half (built 18:33):** each `E` line also carries frame 0's image path, from the entry's binary images.
+  `tools/qd0-g5word.py IMAGEPATH SYMBOL OFFSET` reads the word at that place in the G5's copy of Tiger (`otool
+  -arch ppc -tv -p` over SSH). It says TRAP22, vector or scalar, and fails on a missing symbol or an offset past
+  the function.
+  - 3,298 of the Xbox's 3,301 files have the G5's MD5 (section 7). The other 3 differ only in `dcbz` words (X4).
+    So the same place can be read there.
+  - Tried on the G5 [m]: CoreGraphics' `_layer_blit_stack_scanline_altivec + 1724` is `vmhraddshs` (TRAP22), `+ 0`
+    is `mfspr r0,lr` (scalar), `+ 13296` is past the function, and an unknown symbol fails.
+  - The disassembly stays in the G5 folder and a scratch folder.
 
 **What follows from the list.**
 

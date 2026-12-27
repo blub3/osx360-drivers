@@ -41,6 +41,7 @@ EOF
 		printf 'Thread 0 Crashed:\n0   %s\n1   libSystem.B.dylib  0x9000b48c _pthread_body + 96\n\n' "$3"
 	fi
 	printf 'Binary Images Description:\n    0x1000 -    0x2ffff com.example.app 1.0 /Users/alice/Applications/x\n'
+	printf '   0x10000 -    0x3ffff com.roxio.ToastVideo 8.0.4 (8.0.4)\t/Applications/Toast.app/Contents/MacOS/ToastVideo\n'
 	printf '**********\n\n'
 }
 
@@ -68,7 +69,7 @@ SSH=false DESK=/nonexistent bash "$tools/qd0-look.sh" --dry "$t/o1" "$t/cut-sh.t
 want "totals" $'^T\tentries 6\tEXC_BAD_INSTRUCTION 4\tunread 1\tfiles 4$' "$t/o1/qd0.txt"
 want "count by function" $'^C\t4\tToast Video Player\tcom.roxio.ToastVideo\t_vecBlend$' "$t/o1/qd0.txt"
 want "the U file name" $'^E\t3 U-tool.crash.log' "$t/o1/qd0.txt"
-want "Tiger's Code[0] and Code[1]" $'\t0x00000002, 0x0001a2b4\tcom.roxio.ToastVideo\t0x0001a2b4\t_vecBlend + 40$' "$t/o1/qd0.txt"
+want "Tiger's Code[0] and Code[1]" $'\t0x00000002, 0x0001a2b4\tcom.roxio.ToastVideo\t0x0001a2b4\t_vecBlend + 40\t/Applications/Toast.app/Contents/MacOS/ToastVideo$' "$t/o1/qd0.txt"
 if grep -q -v -E '^(E|C|T)	' "$t/o1/qd0.txt"; then bad "qd0.txt holds a line not parsed"; else ok "qd0.txt only parsed fields"; fi
 
 grep -v '^=== END' "$t/cut-sh.txt" > "$t/noend.txt"
