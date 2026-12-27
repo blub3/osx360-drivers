@@ -295,3 +295,66 @@ outside the emulator: V2 at `avtest`, and V3d.
 - every other crash entry of the boot fails V3d.
 
 This is platform's amendment of 11:07 (decision 79), with the PIDs and times replaced by what V2's script records.
+
+## 10. What must hold before `l3q` can be proposed as the default (criteria, 2026-12-27; the lead decides)
+
+Criteria only. They are written before any run of `l3q` and ask for no run. `l3q` is row 232's entry: the vector
+unit works for a program that executes vector instructions (`pfAltivec` on, the 22 emulated by the hook), while
+everything a program can ask answers as on `l3t` (`kHasAltivec` off; `hw.vectorunit` 0 by the key
+`XenonAltiVecHideVectorUnit`). The base of every comparison is `l3t`, the default since 12-15, on a boot of the same
+kind. Section 4's D1 to D6 were written for the unit announced (`l3v`). This section takes them over for `l3q`
+and changes what hiding the unit changes. Row 232's Q1 to Q5 are the first sitting's steps; they are gates to go
+on testing, not this list.
+
+**What `l3q` would give the default, and why that comes first.**
+
+- On `l3t` a vector instruction ends the program with EXC_BAD_INSTRUCTION: with `pfAltivec` off, the kernel takes
+  the vector-unavailable trap as an illegal instruction instead of `vec_switch` (platform's reading of 13:37 in
+  xnu-792.24.17) [r]. On `l3q` the program runs.
+- A program that asks first takes the same path on both entries [r, section 7 and row 232's Q1j]. So the default
+  would gain only programs that execute vector instructions **without asking**.
+- **None is named yet:**
+  - The two games ask: KOTOR's only vector code is the C++ runtime's save and restore, taken only when
+    `hw.vectorunit` is non-zero; Quake 3's own code has none of the 22 [m, section 1].
+  - CoreGraphics asks by `hw.vectorunit` [r]. ATS asks by `host_info` and a two-element sysctl whose name I have not
+    read; `host_info`'s subtype is 100 on both entries, and text draws on `l3t` without a crash, so its answer
+    there is "no vector" [i]. QuickTime's `icm_*_vec` test is not read.
+  - The one G4-only program on the disk, Toast Titanium (`i386` + `ppc7400`), stays refused on `l3q`: 0.0.5d32
+    leaves `wrapGradeBinary` as it is (section 8) [r]. `Toast Video Player`'s slices are not read.
+- **The cost every thread pays** (platform's reading of 13:37, and mine in `osfmk/ppc/lowmem_vectors.s` of
+  xnu-792.24.17, read 18:24) [r]: with the AltiVec feature set, every exception that takes the common entry
+  `xcpCommon` does vector work, whether or not the thread uses the unit.
+  - On the way in (:2048-2064): two vector stores, `mfspr vrsave`, `mfvscr`, `mtvscr`, `mtspr vrsave`, two vector loads.
+  - On the 64-bit way out (:3455-3465): a vector store, two loads, `mtvscr`, `mtspr vrsave`.
+  - On `l3t` both are skipped (`bf featAltivec,noavec`). That covers the decrementer, page faults and ordinary system
+    calls. The `sc` vector sends only the fast traps elsewhere (:368-391); the table's target for an ordinary call
+    is not read.
+  - Its size on the Xenon is not measured.
+
+So without a named gain, `l3q` is `l3t` with a new kernel path and a cost on every exception. **QD0 decides
+whether there is anything to propose.**
+
+| | Criterion, with its number | Measured by | Stands now |
+|---|---|---|---|
+| QD0 | **A gain, named.** At least 1 program the owner wants that ends with EXC_BAD_INSTRUCTION at a vector word on `l3t` and runs right on `l3q`, each with its record (the crash entry on `l3t`, the run on `l3q`). Or the owner's own words that `l3q` goes to the default for another reason, for example as the base of a later key that lets G4 programs through (section 8; the lead's candidate (c)) | `altivec`: a count of EXC_BAD_INSTRUCTION entries in the crash reports of `l3t` boots, by process and frame only (a look; no account name copied); then that program on `l3q` | **open; no candidate known** |
+| QD1 | **Correct for a program that uses the unit:** row 232's Q2 PASS as written (decision 86) on 2 `l3q` boots, the second after the night (QD5): `b2b -cold` and `-yield` 61 of 61 lines, `avmig` 33 of 33 with its `hw.vectorunit` line 0, `avtest` equal to the G5 outside the four estimates and those 388 lines byte for byte as `l3v`'s; 3 copies at once, each exit 0; 0 SIGILL; no new crash entry but `avtest`'s own 3 + 3 | `altivec`, `V2_ENTRY=l3q tools/v2-xbox.sh` (`44a29d2`, dry run 39 of 39) | script ready; 0 of 2 boots |
+| QD2 | **No refusal and no mismatch:** the 11 mismatch and refusal counters 0 at the end of every `l3q` boot, the night included. `RefusedNotMine` exactly +3 over each `avtest` step and +0 over everything else on the boot (for row 232 it is only recorded, decision 86; for the default it is judged, because a rise outside `avtest` is a program executing an illegal word, QD0's sign). `ColdClaimed` above 0 after `avmig` (on `l3v`: +90,985 over V2b) | `platform`'s `l3v-check.sh v3` | 0 boots |
+| QD3 | **What a program can ask stays `l3t`'s**, on every `l3q` boot: `hw.vectorunit` 0; `hw.optional.altivec` absent; the commpage word 0x00030812 and its AltiVec byte 0x00; Gestalt `ppcf` 0x00000141; `hw.cpusubtype` 100; each equal to the same boot kind's `l3t` (row 232's Q1c, Q1j and Q3's C4). `XenonAltiVecUnitOn` 1, so the entry is told from `l3t` | `platform`, Q1 and C4 | 0 boots |
+| QD4 | **No tested program slower than on `l3t`:** section 4's D3 with `l3q` for `l3v`. Medians of 3 runs on each entry, on boots of the same kind: Finder, TextEdit and Preview launches; `cgbench` fills, strokes, images and text; Quake 3's demo frame rate; the processor time of iTunes and of QuickTime Player playing a fixed file; a Safari page; KOTOR if it runs. The allowed spread is `l3t`'s own over its 3 runs, and never more than 5 %. **Added for `l3q`:** the exception cost alone, an ordinary system call (`getppid`) timed 3 × 1,000,000 times, median per call, `l3q` at most 1.05 × `l3t` | `platform`'s `av-speed.sh` (row 232's Q3 runs once, at 1.10 ×, as a gate); the system-call timer: `altivec`, below | 0 runs |
+| QD5 | **A night without a fault:** 420 minutes on `l3q` under row 226's load (`fork-storm.sh`, three `cgbench` loops, `avmig` in a loop, so all three processors emulate and threads move between them): 0 hangs (SSH at most 60 s apart, a gap of 300 s is a hang), 0 panics, 0 new crash entries, 0 "Illegal instruction" lines, QD2 held at every look (every 15 minutes), HEALTH PASS at the end. A pass shows a mean time to a hang above 140 minutes (95 %), the bar `a3p` met before it became the default, and no more | `platform`, row 226 fitted to `l3q`; the owner's own words for the night (rule 12) | not fitted |
+| QD6 | **The owner's eye:** row 232's Q5 made a criterion. The owner repeats on `l3q` what they did on `l3v` (Preview zooming and rotating the same picture, the second game's movie, the Dock, iTunes, alert sounds, TextEdit) and on `l3t` before or after it. Pass: in the owner's own words, `l3q` not slower than `l3t` and the sound clean. The forms these execute are recorded (on `l3q` expected near 0 [i]) | the owner; `platform` reads the forms | 0 |
+| QD7 | **The way back:** `l3t` stays in the stick's menu; `stick-l3q.sh restore` and a start of `l3t` after it tried once, with HEALTH PASS | the lead, by the boot safety protocol | 0 |
+| QD8 | **Both boot kinds:** Q1 PASS on 1 `l3q` boot with the driver cache and 1 loaded one by one, told by `desk.sh state` (rule 12's boot kinds). The start kind (eject or Aurora) is recorded, not judged. A start that hangs at the firmware's last line counts as the owner's 1 in 50 on any entry (14:24) unless it comes twice in a row | `platform`, Q1 | 0 of 2 |
+| QD9 | **The proposed bytes are the tested bytes:** the default would get XenonPlatform `700d9673…` and `L3Q.ELF` as run. 0.0.5d32 is built without `main`'s `1e24d06`, and the hook is not in `main` [r, row 232]. If the build for the default differs (a merge of `main`, a key's default changed), QD1 to QD5 run again on the new bytes. The merge into `main` is the owner's OK (section 7 of the working agreement), and so is `L3Q.ELF`'s branch (`firmware/l3q-altivec-quiet`) into the firmware's base branch | the lead | not started |
+
+**What follows from the list.**
+
+- **The sittings, at least [i]:** row 232's (2 starts: Q1 to Q5, which give QD1, QD2, QD3 and QD8 once), then a
+  second `l3q` boot for QD4's three runs and the night (QD5), the morning's QD1 and QD2, and QD6. Then QD7. That is 2
+  more starts of `l3q` with the owner's own words, and 2 of `l3t`.
+- **QD0 can be looked at first, and only on `l3t`.** If it finds nothing, I would not propose `l3q` as the default: it
+  would carry the hook and the per-exception cost with nothing that uses them. It then stays a test entry and the
+  base of the lead's candidate (c), the key for G4 programs, which has gains of its own to name (Toast Titanium on
+  this disk).
+- **Not a criterion here:** the estimates' difference from the 970 (section 6). On `l3q` no program that asks
+  reaches them, and QD1 holds them to `l3v`'s bytes.
