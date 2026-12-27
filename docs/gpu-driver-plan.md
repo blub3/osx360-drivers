@@ -133,6 +133,36 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 03:29–03:45: r50, r50b, r50c on the host; row 205 (the base demo as the login user)
+
+- **r50 (a45fda8), the mirror:** the frame's first band plan is the smaller of the counted plan (the coarsest whose bands'
+  strip counts each fit one submission: an upper bound, 4 bands where 1 fits on row 181's frame at 7,680 words) and the
+  hint (the last built frame's bands, halved every 32nd frame). Down again: at once when a light frame's counts fit a
+  coarser plan; else one halving per 32 frames (15, 7, 3, 1: at most 128 frames). raster-replay on row 181's frame: at
+  2,500 words hint 15 gives 0 plans given up (4 before), command hash 6e382ba0 equal; at 4,000 hint 4: 0 (2), 30a0137a; at
+  7,680 hint 1: 1 band, f75460c5. G5 build with test-raster started 03:33.
+- **r50b (4ace867), the late way back:** the 113 s was a frozen picture, not a stuck wait. From 223 to 336 s, 1,246 of
+  1,247 frames had strip 7 at about 8,060 words, over the 7,680 of one submission; such a frame is dropped (nothing
+  submitted, nothing presented, the end not seen), and the first frame that fit (336.7 s) attached again. The owner's mouse
+  move most likely turned the view off the heavy part; neither my sample nor a bounded sleep is needed to explain it. Not
+  built: the status check after 3 s. Built: such frames counted in the log ("app frame over a submission"); the log keeps
+  writing past 20,000 lines (per-frame lines one in 32, up to 180,000 more). The real fix is a larger submission or a band
+  over two submissions: question to gpusys (coordination/notes/gpusys.md).
+- **r50c (d041e99), the menus:** the key prompt's and the main menu's frames have no clear call at all (about 4 frames a
+  second); the first refused drawing of each tests depth (the later ones carry the frame's reason). Way (a) needs the depth
+  function and mask, which no line held: r50c writes them ("app refused depth"), for a menu run with the owner.
+  **Way (b), the plan (no code):** keep each band's depth after a GPU frame (a depth resolve per band into 1.2 MiB of
+  memory at 640x480) and, in a frame without a clear, write it back into the EDRAM at each band's start (a full-band quad
+  whose pixel shader writes depth from that memory: a new shader with a depth export). After Apple's frames the depth to
+  carry is Apple's (its depth buffer in memory, the `depth gpu` path's source). Cost (estimate): the shader and its host
+  test 1 day, the resolve and the restore in the band build 1 day, the switch between Apple's and the GPU's depth and the
+  Xbox runs 1 to 2 days.
+- **Row 205 PASS** (03:40 to 03:42, `ft6`, r49e AppG, the login user, `q3-demo-run.sh` 05e9933): 1260 frames, 44.2 s,
+  28.5 fps; 1,257 GPU frames, 40 Apple; the full screen at 28.1 s; no refusal; q3config put back; HEALTH PASS.
+- **Next step:** r50's G5 result (test-raster); then one build each for r50b and r50c (without test-raster); a row each on
+  the Xbox with `q3-demo-run.sh` (criteria first: pictures 20, 50, 80 equal to row 205's, the more-bands lines fewer);
+  then the second game's pixel-format reading (host only).
+
 ### 2026-12-27 00:45–01:10: row 201, the play test on `ft6` (the owner playing)
 
 - **State:** `ft6` (eject start 00:22:45, XenosGPU 0.0.6d8, three processors, HEALTH PASS before and after); App GLD r49e
