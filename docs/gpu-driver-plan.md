@@ -133,6 +133,24 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 19:08 to 20:06: rows 231 and 234 on mf2 (boot 19:06:14, XenosGPU 0.0.6d8, three processors)
+
+- **Row 231 FAILED as written** (no merge tonight). (1) PASS. (2) demo-1227-1916 on AppG 08bbc71d: 1260 frames, pictures
+  equal to row 205's, 0 build failures, 0 frames over a submission, q3config back, HEALTH PASS; but 17.8 fps over 70.7 s
+  (at least 28.0) and 2 late refusals at the start (context 2043800). (3) not run as written: the first try took a
+  second process (1215) for WindowServer 1042 (scenes-mrg.sh's path match), went back after scene 01, and so used the
+  conf's one desktop-GLD start of the boot; the fixed try (19:34 to 19:43, scenes-mrg-1227-1934) played all 27 scenes
+  and the bench with the GLD drawing nothing ("display: limits: no start left"). The start count (the crash guard) was
+  not reset by hand: (3) needs a fresh boot. (4) PASS.
+- **Row 234:** (A) the live map's version 3 recording (demo-1227-1954, md5 43220deb), 781 frames dropped over a
+  submission (fullest strip 8,081 words at 7,680), median wall 55.8 ms, 7,451 calls. (B) the config holds r_primitives
+  0, which behaves as 1: 2,287 calls a frame at 0 and 1, 1,573 at 2, all three at 17.2 to 17.4 fps.
+- All four demos ran at about 17.5 fps against 26.7 on r64 at 15:41: not analysed yet (the lead's item for after 23:20).
+- scenes-mrg.sh: WindowServer's pid by the process name, as the per-scene check takes it; every candidate logged
+  (frozen as gpu-work/frozen/d231b, dry run 0 ssh calls, then run on the Xbox at 19:34 and found 2018 correctly).
+- Next step (host only, from 23:20 to 00:25, again after 04:00; nothing 00:30 to 04:00): (1) why about 17.5 fps on
+  mf2, from the records; (2) the next merge test's archive and fps criterion as a queue row; (3) the two late refusals.
+
 ### 2026-12-27 18:22 to 18:36: runs into addBatch (branch gpu/raster-runs), row 234 written, the r_primitives question
 
 - **gpu/raster-runs b329c35** (from this branch's 20eee77): drawOne gives addBatch a run of triangles of one binding
