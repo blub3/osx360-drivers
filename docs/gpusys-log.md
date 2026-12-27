@@ -10,6 +10,52 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 05:31 to 05:46: queue row 216, `span`: does EDRAM keep its contents between two submissions? Yes, for colour (600 of 600 frames)
+
+- **The order:** the lead's message of 05:31 (its word, as row 216 says; not the owner's go). Build `span` now and run it
+  tonight on the running ft6 boot. The criteria in numbers go into the row before the run. Only a user program; health
+  after; nothing left behind. If the picture or the read-back is wrong, that is a result: stop there.
+- **The words** (`fs-span.h`, `e043b78`): xenos_2d_record's fill of the whole 1,920 x 1,080 frame (one chunk; EDRAM pitch
+  1,920, base 0, 1,088 rows), cut in two.
+  - Submission 1 (125 words): the chunk's set-up and the fill into EDRAM, with no resolve.
+  - Submission 2 (253 words): the set-up again (the kernel's display state lies between), the resolve into the buffer
+    not shown, and a second resolve into the client's own uncached read-back surface (8,355,840 bytes).
+  - The control c1 (315 words): the recorder's 222 words unchanged, plus the read-back's resolve.
+  - `test-fs-span` passes 28 checks on Linux and on the G5. The scratch is the recorder's byte for byte, and each part is
+    the recorder's words, unchanged. XenosGPU's check accepts each part into either buffer, and refuses submission 2
+    without the read-back's region (reason 7).
+- **fs-test span** (`e043b78`; G5 build `770f2c8de7fadec9652398e7639f62b0`, 88,084 bytes, no warnings):
+  - one attach with the kernel's compare: c1 100 frames, then 600 split frames; a detach;
+  - a second attach: c2 100 frames, whose left half a submission between the fill and the resolve fills again in
+    another colour;
+  - after each Present, the CPU reads 1,372 points of the read-back. c1's first frame gives the byte order, and every
+    point must then read fs_color(n) in it.
+- **span-run.sh** (`0c5fa30`): claim, copy, run under a 120 s limit, the kernel's lines, WindowServer's PID, health (row
+  176's frozen copy), K1 to K6, release. Dry run 10 of 10 PASS; five planted faults FAIL where they should. Run from a
+  frozen copy. The criteria in numbers went into row 216 before the run.
+- **Depth: not read.** The 2D recorder sets no depth buffer (RB_DEPTH_INFO is not written). Reading depth needs new
+  state words: a second variant, not tonight.
+- **The run: 05:43:21 to 05:43:52** (`date`), on the running ft6 boot of 00:22:45, under gpusys's claim on a free desk:
+  - K1: 600 split frames, 600 exact; 0 mismatched points of 823,200.
+  - K2: c1's first frame read 0xff203040 for 0xff203040 (the byte order as drawn); 100 of 100 exact.
+  - K3: c2 100 of 100 exact; the overwrite was seen in the left half of every frame.
+  - K4: the kernel's compare, attach 1: 700 presents, compared 700, 0 mixed, 0 stale. Attach 2: compared 100, 100
+    mixed, as its two colours make.
+  - K5: 800 frames presented of 800; refused 0; detaches 0x0, the desktop back after 34.0 and 33.8 ms. The drain lines
+    say 1,300 and 300 submits (100 + 2 x 600 and 3 x 100). There was no watchdog, no forced way back and no time limit.
+  - K6: 0 stall and 0 hang lines; WindowServer 75 = 75; HEALTH PASS, crash logs 21.
+  - Recorded: 0 of 600 split frames had another client's submission between their two (no gap in the fences), so this
+    run does not show what happens when another client draws between. Presents: median 15.45 ms, max 32.44 ms.
+    fs-test's states: R 10, S 2, no U.
+- **The script said FAIL on K4 and K5 by its own fault.** The kernel writes two "full screen test off" lines per attach:
+  the display's (702 and 102 flips, 0 late, 0 failed) and the test's. span-run.sh took the display's for K4 and counted
+  both kinds for K5 (4 for 2). Fixed in `ecc5b88`, with `--judge FILE`; the saved output, judged again on the host,
+  passes 10 of 10. There was no second run.
+- **What follows:** EDRAM keeps its colour across the kernel's words between two submissions of the full-screen client,
+  so a band may be split over two submissions (`coordination/notes/gpu.md`, 04:04, (b)) for colour. It still needs
+  other clients' submissions held off while a band is split; 0.0.6d10 does not do that. Depth and HiZ are not shown.
+- Nothing was loaded or unloaded, and the folder was removed. Results are in gpu-work/gpusys-span (never committed).
+
 ## 2026-12-27, 04:06 to 04:21: XenosGPU 0.0.6d10 (decision 73): the 64 KiB ring behind a key; XR64.MKE and XR32.MKE; rows 215 and 216
 
 - **The order:** decision 73, the lead's message of 04:06. Build the next development version as proposed in job 2b,
@@ -1207,7 +1253,10 @@ main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
    written; `r64-part0.sh` PASS 10 of 10 (04:34). Delivered to the lead; stopped for the night on its word ("nothing
    else tonight"). Next: row 215 when the lead orders it (S1 to S3's scripts, dry-run behind fakes, before the
    sitting); row 216 only if the 64 KiB ring fails or on the lead's word.
-6. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
+6. Done (05:43): row 216, `span`, on the lead's word of 05:31: EDRAM kept, 600 of 600 frames (colour). The split
+   band's second line exists for colour, if other clients' submissions are held off while a band is split. Depth is not
+   read: a variant of its own, only on the lead's word.
+7. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
