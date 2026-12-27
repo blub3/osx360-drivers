@@ -1419,6 +1419,381 @@ static void handTextures(void) {
   gTexCount = 0;
 }
 
+/* ---- GL_COMBINE through the raster, against the CPU path (gpu-combine, 2026-12-27; a proposal) ----
+   Frames of one to four quads, each with one or two of GLEngine's 2D textures (random formats, types and bases; NEAREST,
+   CLAMP_TO_EDGE) and a random GL_COMBINE environment on unit 0, on unit 1 or on both (the other unit MODULATE or REPLACE),
+   through xenos_raster, XenosGPU's command check and the GPU model, as frame() builds them (whole, or by XR_SPLIT's pieces).
+   The reference is the CPU path itself (xenos_cpu_draw.c, taken in whole so that the build line stays as it is): the same
+   quads with rectangle textures. A quad is as large as its larger texture (or twice), so every pixel's centre lies inside a
+   texel of both, and its colour is the same plane on both triangles. A key whose shader is longer than the model's 96 words
+   is not drawn (counted). */
+#include "xenos_cpu_draw.h"
+#define alphaPasses xcd_alphaPasses
+#define factor xcd_factor
+#define operand xcd_operand
+#define plane xcd_plane
+#define sample xcd_sample
+#define texel xcd_texel
+#define triangle xcd_triangle
+#include "xenos_cpu_draw.c"
+#undef alphaPasses
+#undef factor
+#undef operand
+#undef plane
+#undef sample
+#undef texel
+#undef triangle
+
+typedef struct { uint32_t mode, function[2], source[2][3], operand[2][3], scale[2]; } CombineUnit;   /* GL's names; [0] colour, [1] alpha */
+static unsigned gCombineFrames, gCombineDrawings, gCombineTwo, gCombinePixels, gCombineOff1, gCombineTooLong, gCombineKinds[3];
+static unsigned gCombineParts, gCombinePieces, gCombineBatches;   /* submissions; those that end inside a band (XR_SPLIT); batches */
+
+/* A unit's environment words 1 to 9 as GLEngine keeps them (xenos_gld_cpu.c reads the same). */
+static void combineUnitWords(const CombineUnit *c, uint32_t w[9]) {
+  w[0] = c->function[0] << 16 | c->function[1];
+  w[1] = c->source[0][0] << 16 | c->source[0][1];
+  w[2] = c->source[0][2] << 16 | c->source[1][0];
+  w[3] = c->source[1][1] << 16 | c->source[1][2];
+  w[4] = c->operand[0][0] << 16 | c->operand[0][1];
+  w[5] = c->operand[0][2] << 16 | c->operand[1][0];
+  w[6] = c->operand[1][1] << 16 | c->operand[1][2];
+  w[7] = xenos_float((float)c->scale[0]);
+  w[8] = xenos_float((float)c->scale[1]);
+}
+
+static void randomCombineUnit(CombineUnit *c, int combine) {
+  static const uint32_t functions[6] = {0x1e01, 0x2100, 0x0104, 0x8574, 0x8575, 0x84e7}, sources[4] = {0x1702, 0x8576, 0x8577, 0x8578};
+  static const uint32_t scales[4] = {1, 1, 2, 4};
+  memset(c, 0, sizeof *c);
+  c->mode = combine ? 0x8570u : rnd(2) ? 0x2100u : 0x1e01u;
+  for (int part = 0; part < 2; part++) {
+    c->function[part] = functions[rnd(6)];
+    for (int k = 0; k < 3; k++) { c->source[part][k] = sources[rnd(4)]; c->operand[part][k] = 0x0300 + (part ? 2 + rnd(2) : rnd(4)); }
+    c->scale[part] = scales[rnd(4)];
+  }
+}
+
+/* The key's shader as the raster will ask for it (the base as it is, and RGB as RGBA for r45's shared program): its words. */
+static uint32_t combineShaderWords(const CombineUnit c[2], int two, const TexSlot *x0, const TexSlot *x1) {
+  uint32_t most = 0;
+  for (int shared = 0; shared < 2; shared++) {
+    XenosFragmentKey key;
+    const XenosShader *sh;
+    memset(&key, 0, sizeof key);
+    key.mode = c[0].mode;
+    key.base = (XenosFragmentBase)xenos_fragment_base(x0->t.internal);
+    if (shared && key.base == XF_BASE_RGB) key.base = XF_BASE_RGBA;
+    if (c[0].mode == 0x8570) {
+      key.combine[0] = xenos_fragment_combine_part(c[0].function[0], c[0].source[0], c[0].operand[0], c[0].scale[0], 0);
+      key.combine[1] = xenos_fragment_combine_part(c[0].function[1], c[0].source[1], c[0].operand[1], c[0].scale[1], 1);
+    }
+    if (two) {
+      key.mode1 = c[1].mode;
+      key.base1 = (XenosFragmentBase)xenos_fragment_base(x1->t.internal);
+      if (shared && key.base1 == XF_BASE_RGB) key.base1 = XF_BASE_RGBA;
+      if (c[1].mode == 0x8570) {
+        key.combine1[0] = xenos_fragment_combine_part(c[1].function[0], c[1].source[0], c[1].operand[0], c[1].scale[0], 0);
+        key.combine1[1] = xenos_fragment_combine_part(c[1].function[1], c[1].source[1], c[1].operand[1], c[1].scale[1], 1);
+      }
+    }
+    sh = xenos_fragment_shader(key);
+    if (!sh) return 0;
+    if (sh->count > most) most = sh->count;
+  }
+  return most;
+}
+
+enum { kCombineSide = 128 };
+static uint32_t gCombineCpu[kCombineSide * kCombineSide];
+static uint8_t gCombineAlpha[3][64 * 64];
+
+static void combineTextures(void) {
+  gTexCount = 3;
+  for (uint32_t i = 0; i < 3; i++) {
+    TexSlot *x = &gTex[i];
+    XenosTextureInfo info;
+    do {
+      makeTexture(x, i, 0, -1);
+      x->t.wrapS = x->t.wrapT = 0x812f;
+      x->t.minFilter = x->t.magFilter = 0x2600;
+      x->t.base = 0;
+      container(&x->t, x->container);
+      xenos_texture_read(x->container, &info);
+      x->usable = xenos_texture_check(&info, &x->q) == XT_OK;
+    } while (!x->usable);
+    for (uint32_t k = 0; k < x->t.width * x->t.height; k++) gCombineAlpha[i][k] = (uint8_t)(x->texels[0][k] >> 24);
+  }
+}
+
+/* One quad with its lower left corner at (px, py), qw x qh pixels, through the raster (and, cpu not NULL, the CPU path). */
+static XenosRasterReason combineQuad(const CombineUnit c[2], int two, uint32_t i0, uint32_t i1, uint32_t px, uint32_t py, uint32_t qw, uint32_t qh,
+                                     const XenosCpuTarget *cpu, const char **problem) {
+  static const float cx[4] = {0, 1, 1, 0}, cy[4] = {0, 0, 1, 1};
+  const TexSlot *x[2] = {&gTex[i0], &gTex[i1]};
+  const uint32_t index[2] = {i0, i1};
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  XenosRasterUnit tu;
+  XenosCpuState cs;
+  XenosCpuVertex cv[4];
+  uint8_t bytes[4][256];
+  const uint8_t *p[4] = {bytes[0], bytes[1], bytes[2], bytes[3]};
+  float a[4], bx[4], by[4], env[2][4];
+  XenosRasterReason why;
+  for (int k = 0; k < 4; k++) {                         /* the colour: a plane over the quad, inside [0, 1] */
+    const uint32_t kind = rnd(6);
+    if (kind == 0) { a[k] = 0; bx[k] = by[k] = 0; }
+    else if (kind == 1) { a[k] = 1; bx[k] = by[k] = 0; }
+    else { a[k] = 0.3f + (float)rnd(401) / 1000; bx[k] = ((float)rnd(301) - 150) / 1000; by[k] = ((float)rnd(301) - 150) / 1000; }
+    env[0][k] = (float)rnd(256) / 255;
+    env[1][k] = (float)rnd(256) / 255;
+  }
+  plainState(&s, &rs);
+  s.targets[0] = XGS_TARGET_2D;
+  s.env[0] = c[0].mode << 16;
+  combineUnitWords(&c[0], s.env + 1);
+  if (two) {
+    s.targets[1] = XGS_TARGET_2D;
+    s.env1 = c[1].mode << 16;
+    combineUnitWords(&c[1], rs.env1Words);
+  }
+  memset(&tu, 0, sizeof tu);
+  tu.id = x[0]->id; tu.container = x[0]->container;
+  memcpy(tu.envColor, env[0], sizeof tu.envColor);
+  if (two) { tu.id1 = x[1]->id; tu.container1 = x[1]->container; memcpy(tu.envColor1, env[1], sizeof tu.envColor1); }
+  memset(&cs, 0, sizeof cs);
+  memset(cv, 0, sizeof cv);
+  for (int i = 0; i < 4; i++) {
+    In v;
+    memset(&v, 0, sizeof v);
+    v.x = (float)px + cx[i] * (float)qw; v.y = (float)py + cy[i] * (float)qh; v.z = 0.5f; v.w = 1;
+    for (int k = 0; k < 4; k++) v.c[k] = a[k] + bx[k] * cx[i] + by[k] * cy[i];
+    v.s = v.s1 = cx[i]; v.t = v.t1 = cy[i];
+    vertexBytes(bytes[i], &v);
+    cv[i].x = v.x; cv[i].y = v.y;
+    for (int k = 0; k < 4; k++) cv[i].color[k] = v.c[k];
+    for (int u = 0; u <= two; u++) { cv[i].st[u][0] = cx[i] * x[u]->t.width; cv[i].st[u][1] = cy[i] * x[u]->t.height; }
+  }
+  why = xenos_raster_draw(&gRaster, XR_SLOT_QUADS, p, 4, &s, &rs, &tu);
+  if (why != XR_OK || cpu == NULL) return why;
+  for (int u = 0; u <= two; u++) {
+    XenosCpuUnit *n = &cs.unit[u];
+    const int base = x[u]->base;
+    n->enabled = 1;
+    n->texture.pixels = base == XT_ALPHA ? (const void *)gCombineAlpha[index[u]] : (const void *)x[u]->texels[0];
+    n->texture.width = x[u]->t.width; n->texture.height = x[u]->t.height; n->texture.row = x[u]->t.width;
+    n->texture.magFilter = n->texture.minFilter = XCD_NEAREST;
+    n->texture.wrapS = n->texture.wrapT = XCD_CLAMP_TO_EDGE;
+    n->texture.format = base == XT_ALPHA ? XCD_TEX_ALPHA : base == XT_RGB || base == XT_LUMINANCE ? XCD_TEX_RGB : XCD_TEX_RGBA;
+    n->mode = c[u].mode;
+    n->combineRGB = c[u].function[0]; n->combineAlpha = c[u].function[1];
+    for (int k = 0; k < 3; k++) {
+      n->sourceRGB[k] = c[u].source[0][k]; n->sourceAlpha[k] = c[u].source[1][k];
+      n->operandRGB[k] = c[u].operand[0][k]; n->operandAlpha[k] = c[u].operand[1][k];
+    }
+    n->scaleRGB = c[u].scale[0]; n->scaleAlpha = c[u].scale[1];
+    for (int k = 0; k < 4; k++) n->constant[k] = env[u][k];
+  }
+  cs.colorMask = 15;
+  if (xenos_cpu_check(&cs, 4) != XCD_OK) *problem = "the CPU path refuses the drawing";
+  else if (xenos_cpu_draw(cpu, &cs, cv, 4, 0) != qw * qh) *problem = "the CPU path did not draw every pixel of the quad";
+  return why;
+}
+
+/* The frame as built so far through the check and the model, as frame() does it: whole, or under XR_SPLIT by its pieces. */
+static const char *combineBuildAndRun(XenosBands *plan) {
+  XenosCmd cmd;
+  uint32_t words = 0, band = 0, parts = 0, resolves = 0, batchAt = 0, wasPiece = 0;
+  const int split = xenos_raster_split_words != 0;
+  gRaster.bands = 0;
+  xenos_raster_plan(&gRaster, plan);
+  memset(gMemory, 0, gMemoryWords * 4);
+  XenosRasterMemory m = {0x08210000 + kVertexOffset, 0x08210000 + gPictureOffset, gMemory + kVertexOffset / 4, kCommandOffset - kVertexOffset,
+                         0x08210000 + gTextureOffset, kTextureBytes, gMemory + gTextureOffset / 4, textureMemory, NULL, 0};
+  XenosCheckRegion region = {0x08210000, gMemoryWords * 4};
+  XenosCheckContext context = {1920, 1080, &region, 1, NULL};
+  XenosCheckResult check;
+  if (!split) {
+    xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, gPartWords);
+    words = xenos_raster_build(&gRaster, &m, &cmd);
+    if (words == 0) return "build";
+  }
+  memset(&gModel, 0, sizeof gModel);
+  memset(gEdram, 0xA5, XENOS_EDRAM_TILES * sizeof *gEdram);
+  gModel.memory = gMemory;
+  gModel.gpu = 0x08210000;
+  gModel.words = gMemoryWords;
+  gModel.edram = gEdram;
+  gModel.exactPositions = 1;
+  gModel.borderBlack = xenos_texture_border_black;
+  gModel.colorAndUV = gModel.glTextures = 1;
+  while (band < plan->bands) {
+    const uint32_t from = band, fromBatch = batchAt;
+    if (split) {
+      xenos_cmd_init(&cmd, gMemory + kCommandOffset / 4, gPartWords);
+      words = xenos_raster_build_split(&gRaster, &m, &cmd, &band, &batchAt);
+      if (words == 0 || (band <= from && !(band == from && batchAt > fromBatch))) return "build part";
+    } else {
+      band = plan->bands;
+    }
+    if (xenosCheckCommands(gMemory + kCommandOffset / 4, words, &context, &check) != kXenosCheckOK) {
+      printf("  check reason %d at word %u (part %u)\n", (int)check.reason, (unsigned)check.word, parts);
+      return "command check";
+    }
+    if (check.resolves != band - from) return "resolves";
+    resolves += check.resolves;
+    if (parts) {                                         /* as frame(): a later part inherits memory only; after a piece the EDRAM too */
+      memset(gModel.regs, 0, sizeof gModel.regs);
+      memset(gModel.fetch, 0, sizeof gModel.fetch);
+      if (!wasPiece) memset(gEdram, 0x5A, XENOS_EDRAM_TILES * sizeof *gEdram);
+    }
+    runModel(&gModel, gMemory + kCommandOffset / 4, words);
+    if (gModel.error) return gModel.error;
+    wasPiece = split && batchAt != 0;
+    if (wasPiece) gCombinePieces++;
+    parts++;
+  }
+  gCombineParts += parts;
+  gCombineBatches += gRaster.batches;
+  if (resolves != plan->bands) return "resolves";
+  for (uint32_t at = gPictureOffset / 4096; at < (gPictureOffset + plan->destBytes + 4095) / 4096 && at < sizeof gModel.dirty; at++)
+    if (gModel.dirty[at]) return "the picture not made visible to the CPU";
+  return NULL;
+}
+
+static const char *combineFrame(uint32_t width, uint32_t height, uint32_t seed) {
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  XenosBands plan;
+  const XenosCpuTarget target = {gCombineCpu, width, height};
+  const char *problem = NULL;
+  uint32_t clear = 0;
+  const uint32_t drawings = 1 + (seed % 4);
+  seedState = seed * 2654435761u + 0xC0B1;
+  combineTextures();
+  plainState(&s, &rs);
+  for (int k = 0; k < 4; k++) {                         /* a clear colour of 0s and 1s: the same word by any rounding */
+    rs.clearColor[k] = (float)rnd(2);
+    if (rs.clearColor[k] != 0) clear |= 255u << (k == 3 ? 24 : 16 - 8 * k);
+  }
+  xenos_raster_begin(&gRaster, width, height);
+  if (xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs) != XR_OK) return "clear";
+  for (uint32_t i = 0; i < width * height; i++) gCombineCpu[i] = clear;
+  for (uint32_t d = 0; d < drawings; d++) {
+    CombineUnit c[2];
+    const int two = (int)rnd(2);
+    uint32_t i0, i1, kind, qw, qh, px, py, tries = 0;
+    XenosRasterReason why;
+    for (;;) {                                           /* a key the model can run */
+      uint32_t words;
+      i0 = rnd(3); i1 = rnd(3);
+      kind = two ? rnd(3) : 1;                           /* 0 both units COMBINE, 1 unit 0 only, 2 unit 1 only */
+      randomCombineUnit(&c[0], kind != 2);
+      randomCombineUnit(&c[1], two && kind != 1);
+      words = combineShaderWords(c, two, &gTex[i0], &gTex[i1]);
+      if (words == 0) return "a key xenos_fragment does not make";
+      if (words <= 96) break;
+      gCombineTooLong++;
+      if (++tries > 100) return "no key short enough for the model";
+    }
+    qw = gTex[i0].t.width; qh = gTex[i0].t.height;
+    if (two && gTex[i1].t.width > qw) qw = gTex[i1].t.width;
+    if (two && gTex[i1].t.height > qh) qh = gTex[i1].t.height;
+    if (rnd(2) && qw * 2 <= width) qw *= 2;
+    if (rnd(2) && qh * 2 <= height) qh *= 2;
+    px = rnd(width - qw + 1); py = rnd(height - qh + 1);
+    why = combineQuad(c, two, i0, i1, px, py, qw, qh, &target, &problem);
+    expect(why == XR_OK, "a COMBINE drawing taken by the raster", (uint32_t)why, (uint32_t)gRaster.textureReason);
+    if (why != XR_OK) return "a drawing refused";
+    if (problem) return problem;
+    gCombineDrawings++;
+    gCombineTwo += (unsigned)two;
+    gCombineKinds[kind]++;
+  }
+  if ((problem = combineBuildAndRun(&plan)) != NULL) return problem;
+  gCombineFrames++;
+  for (uint32_t y = 0; y < height; y++)
+    for (uint32_t x = 0; x < width; x++) {
+      const uint32_t got = gMemory[gPictureOffset / 4 + xenos_band_word(&plan, x, y)], want = gCombineCpu[y * width + x];
+      gCombinePixels++;
+      for (unsigned shift = 0; shift < 32; shift += 8) {
+        const int g = (int)(got >> shift & 255), w = (int)(want >> shift & 255);
+        if (abs(g - w) > 1) {
+          printf("  COMBINE %ux%u seed %u pixel %u,%u: model %08x, CPU path %08x\n", width, height, seed, x, y, got, want);
+          return "picture";
+        }
+        if (g != w) gCombineOff1++;
+      }
+    }
+  return NULL;
+}
+
+/* What the raster refuses of COMBINE, by its reason, and what a taken key holds. */
+static void combineRefusals(void) {
+  /* CoreGraphics' set A: colour PREVIOUS x TEXTURE, alpha PREVIOUS x TEXTURE, scales 1 */
+  static const CombineUnit setA = {0x8570, {0x2100, 0x2100}, {{0x8578, 0x1702, 0x8576}, {0x8578, 0x1702, 0x8576}}, {{0x0300, 0x0300, 0x0302}, {0x0302, 0x0302, 0x0302}}, {1, 1}};
+  XenosGLDState s;
+  XenosGLDRaster rs;
+  const char *problem = NULL;
+  CombineUnit c[2];
+  XenosRasterReason why;
+  seedState = 4242;
+  combineTextures();
+  plainState(&s, &rs);
+#define COMBINE_TRY(two) (xenos_raster_begin(&gRaster, 128, 128), xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs), \
+                          combineQuad(c, two, 0, 1, 0, 0, 64, 64, NULL, &problem))
+  c[0] = c[1] = setA;
+  why = COMBINE_TRY(0);
+  expect(why == XR_OK && gRaster.batches == 1 && gRaster.batch[0].key.mode == XF_COMBINE && gRaster.batch[0].key.mode1 == 0 &&
+         gRaster.batch[0].key.combine[0] == (XF_COMBINE_VALID | 1u | (3u | 0u << 2) << 5 | (0u | 0u << 2) << 9) &&
+         gRaster.batch[0].key.combine[1] == (XF_COMBINE_VALID | 1u | (3u | 2u << 2) << 5 | (0u | 2u << 2) << 9) &&
+         gRaster.batch[0].key.combine1[0] == 0, "set A on unit 0: taken, its key", (uint32_t)why, gRaster.batches ? gRaster.batch[0].key.combine[0] : 0);
+  why = COMBINE_TRY(1);
+  expect(why == XR_OK && gRaster.batches == 1 && gRaster.batch[0].key.mode == XF_COMBINE && gRaster.batch[0].key.mode1 == XF_COMBINE &&
+         gRaster.batch[0].key.combine1[0] == gRaster.batch[0].key.combine[0] && gRaster.batch[0].key.combine1[1] == gRaster.batch[0].key.combine[1],
+         "set A on both units: taken, unit 1's words from the raster state", (uint32_t)why, gRaster.batches ? gRaster.batch[0].key.combine1[0] : 0);
+  c[0] = setA; c[0].function[0] = 0x86ae;                /* DOT3_RGB */
+  why = COMBINE_TRY(0);
+  expect(why == XR_TEXTURE && gRaster.textureReason == XT_FORMAT, "DOT3 refused (XT_FORMAT)", (uint32_t)why, (uint32_t)gRaster.textureReason);
+  c[0] = setA; c[0].source[0][1] = 0x84c1;               /* TEXTURE1: crossbar */
+  why = COMBINE_TRY(0);
+  expect(why == XR_TEXTURE && gRaster.textureReason == XT_FORMAT, "a TEXTUREn source refused (XT_FORMAT)", (uint32_t)why, (uint32_t)gRaster.textureReason);
+  c[0] = setA; c[0].operand[1][0] = 0x0300;              /* SRC_COLOR in the alpha's part */
+  why = COMBINE_TRY(0);
+  expect(why == XR_TEXTURE && gRaster.textureReason == XT_FORMAT, "a colour operand in alpha refused (XT_FORMAT)", (uint32_t)why, (uint32_t)gRaster.textureReason);
+  c[0] = setA; c[0].scale[0] = 3;
+  why = COMBINE_TRY(0);
+  expect(why == XR_TEXTURE && gRaster.textureReason == XT_FORMAT, "a scale of 3 refused (XT_FORMAT)", (uint32_t)why, (uint32_t)gRaster.textureReason);
+  c[0] = setA; c[1] = setA; c[1].function[1] = 0x86af;   /* unit 1: DOT3_RGBA in the alpha's part */
+  why = COMBINE_TRY(1);
+  expect(why == XR_TEXTURE && gRaster.textureReason == XT_FORMAT, "unit 1's DOT3 refused (XT_FORMAT)", (uint32_t)why, (uint32_t)gRaster.textureReason);
+  c[0] = setA; c[0].mode = 0x0104; c[1] = setA;          /* unit 0 ADD under a unit 1: GL's clamp between the units (r38) */
+  why = COMBINE_TRY(1);
+  expect(why == XR_TEXTURE && gRaster.textureReason == XT_FORMAT, "unit 0's ADD under a COMBINE unit 1 refused, as before", (uint32_t)why, (uint32_t)gRaster.textureReason);
+#undef COMBINE_TRY
+  (void)problem;
+  gTexCount = 0;
+}
+
+static void combinePhase(void) {
+  static const uint32_t sizes[3][2] = {{64, 64}, {128, 96}, {100, 90}};
+  const unsigned checksBefore = gChecks;
+  unsigned bad = 0;
+  for (uint32_t i = 0; i < 3; i++)
+    for (uint32_t seed = 1; seed <= 150; seed++) {
+      const char *problem = combineFrame(sizes[i][0], sizes[i][1], 20000 + seed);
+      if (problem && bad++ < 8) printf("  COMBINE %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 20000 + seed, problem);
+      expect(problem == NULL, "a COMBINE frame through the raster against the CPU path", seed, i);
+    }
+  gTexCount = 0;
+  combineRefusals();
+  printf("GL_COMBINE through the raster (gpu-combine, a proposal): frames compared %u, drawings %u (two units %u: both COMBINE %u, unit 0 only %u, "
+         "unit 1 only %u), pixels %u, channels 1 off %u; keys left out for the model's 96 words %u\n", gCombineFrames, gCombineDrawings,
+         gCombineTwo, gCombineKinds[0], gCombineKinds[1] - (gCombineDrawings - gCombineTwo), gCombineKinds[2], gCombinePixels, gCombineOff1, gCombineTooLong);
+  printf("  batches %u, submissions %u, of them ending inside a band (XR_SPLIT) %u; its checks %u; the checks before it %u\n", gCombineBatches, gCombineParts,
+         gCombinePieces, gChecks - checksBefore, checksBefore);
+}
+
 int main(void) {
   static const uint32_t sizes[][2] = {{64, 64}, {100, 90}, {160, 200}, {320, 240}, {333, 271}, {640, 480}};
   if (getenv("XR_MARGIN")) xenos_raster_strip_margin = (uint32_t)atoi(getenv("XR_MARGIN"));   /* r46: a run with another margin */
@@ -1436,6 +1811,11 @@ int main(void) {
   refUnsure = malloc(1920 * 1088);
   refStencil = malloc(1920 * 1088);
   gStencilMemory = malloc(XENOS_EDRAM_TILES * kTilePixels);
+  if (getenv("XR_COMBINE_ONLY")) {              /* gpu-combine: the COMBINE phase alone (seconds), for work on it; not a run for the record */
+    combinePhase();
+    printf("test-raster, the COMBINE phase alone: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
+    return gFailures != 0;
+  }
   reasons();
   handChecks();
   handTextures();
@@ -1894,6 +2274,7 @@ int main(void) {
            gPixels - pixelsBefore);
   }
   expect(gStillTooLong == 0, "r45 C: no frame too long at build (all phases)", gStillTooLong, 0);
+  combinePhase();                            /* gpu-combine: after everything older, so the older checks' count is theirs */
   printf("test-raster: %s (%u checks, %u failures)\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;
 }
