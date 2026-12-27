@@ -2256,6 +2256,29 @@ there, nothing run there for this).
 - Told `platform` (V3 is theirs) and the lead at 11:05. The choice I put to the lead: `avmig` alone now on this
   boot (`V2_STEPS=avmig`, dry run 15 of 15), its criterion amended before the run, or V2 left as failed.
 
+### V2b on `l3v` (decision 78): `avmig` alone, criterion written at 11:08 on 2026-12-27, before it runs
+
+The lead's decision 78: V2 stays failed in the record as written; `avmig` runs alone on the same boot as a new
+step V2b, its criterion written into row 224 and here before it runs; I claim only after `platform` has released
+(V3, row 225's speed half, V3 again); one line to the lead after.
+
+- **The command:** `V2_STEPS=avmig tools/v2-xbox.sh run out/v2/l3v-2b` from `altivec/to-default` `ec96b6a`
+  (since V2: the 11 counters are judged per step, and any new or grown crash report fails a step; dry run 19 of 19).
+- **PASS when all hold:**
+  - 3 of 3 copies, started together, of `avmig -t 6 -n 20000 -D 300` (`f994b8b4`): each exit 0, and its 33 lines
+    but `S` (the time) and `I hw.model` (the machine's name) equal to `avmig/reference/g5-t6-n20000.txt`;
+  - 0 SIGILL (exit 132);
+  - no new or grown crash report during the step. The three self-test entries of V2 are before it and in the
+    step's first read: `~/Library/Logs/CrashReporter/avtest.crash.log`, EXC_BAD_INSTRUCTION at
+    `av_self_illegal + 0` (0x00005ab8) of PIDs 2517, 2518 and 2519 at 11:03:08, with their three EXC_BAD_ACCESS
+    self-test entries at 0x100 (`av_stubs + 256`);
+  - the 11 mismatch and refusal counters (`Mismatch`, `RefusedNoVec`, `RefusedIntsOn`, the eight `ColdRefused*`)
+    +0 over the step, all 11 read;
+  - 0 new "Illegal instruction" lines in `system.log`; the same boot.
+- **Recorded, not judged:** `ColdClaimed` and `EmulatedUser` over the step, the time on the Xbox, the temperatures.
+- **Stop rules:** V2's (SC-1 every 10 s, SSH gone for 5 min, the owner's word).
+- **The time:** about 1 to 2 min, at most about 7 by the script's limits (390 s for the step, plus the reads).
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
