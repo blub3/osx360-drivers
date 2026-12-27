@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**18:24 (2026-12-27), the burst's piece 7 (the lead's message of 18:2x):** row 202's run sheet (I2, five processors for a night) checked against today's state: every file the runner reads (by MD5 against the dry run of 12-26), the desk's and the health check's present forms, the default `l3t`, the logger, the 1-in-50 start hang; then the staging order, the owner's time and the stop rules to the lead. Host only. Then the log's next host item.
+
 **14:33 (2026-12-27): B measured where it can be, XenonPlatform 0.0.5d32 built, `XL3Q.MKE` composed, queue row 232 written** (entry "B, 0.0.5d32 and the l3q row"). Next:
 - Tiger's checks of `XL3Q.MKE` **PASSED, 4 of 4**. They ran under platform's claim on the lead's word, 15:22:08 to 15:22:30, on the `ram1` boot of 14:15:30, released 15:22:38 (`session-baseline/2026-12-27-l3q/tiger-check-2026-12-27.txt`):
   - both archives by MD5 on the Xbox;
