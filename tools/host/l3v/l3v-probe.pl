@@ -3,6 +3,9 @@
 # l3v-check.sh and l3v-soak.sh. One pass, reads only, about 2 s. It prints KEY lines that l3v-judge.py judges
 # (rows 224 and 226 of coordination/xbox/queue.md; docs/platform-log.md, 2026-12-27 "AltiVec towards the default").
 #   BOOT epoch | NCPU ncpu availcpu | VECTORUNIT n | KERNEL md5-of-/mach_kernel
+#   ASKED optaltivec n|absent commpage 0x........ commpageav 0x.. gestalt 0x........|unread   (as avspeed/asked.pl:
+#                     what a program can ask; the l3q row)
+#   FORMS name=n ... | FORMS absent   XenonAltiVecForms (0.0.5d32: the emulated words by form)
 #   SIG lowGlo's 8 bytes at 0x5000 ('Hagfish ' proves the /dev/kmem path, as kwread.pl)
 #   RNCPUS real_ncpus | PPE i vaddr cpu_number pf.Available   (i = 0 to 3, from PerProcTable)
 #   AV name value     every numeric XenonAltiVec* property of XenonPE
@@ -18,7 +21,7 @@
 #   _real_ncpus 0x003622e4, _PerProcTable 0x00365000 (16 bytes an entry, ppe_vaddr at +0xC: exception.h and the
 #   kernel's own toss_live_vec), pf.Available at per_proc + 0xA0 (start.s's notFirst: lwz r17,0xa0(r30), ori
 #   r17,r17,1, stw r17,0xa0(r30)), cpu_number at + 0 (16 bits). The judge trusts these reads only when KERNEL is
-#   that MD5. Dry runs only: KMEM, SYSLOG, KERNELFILE, CRASHGLOB, PANICLOG name other files (l3v/dry/).
+#   that MD5. Dry runs only: KMEM, SYSLOG, KERNELFILE, CRASHGLOB, PANICLOG, COMMPAGEFILE name other files (l3v/dry/).
 use strict; use warnings; use Time::Local;
 $| = 1;
 my $kmemf = $ENV{KMEM} || '/dev/kmem';
@@ -33,6 +36,19 @@ print "BOOT $bt\n";
 printf "NCPU %s %s\n", one('sysctl -n hw.ncpu'), one('sysctl -n hw.availcpu');
 printf "VECTORUNIT %s\n", one('sysctl -n hw.vectorunit');
 my $km = one("md5 -q $kfile 2>/dev/null"); print "KERNEL ", ($km ne '' ? $km : 'none'), "\n";
+{   # the commpage (0xFFFF8020 the capabilities word, 0xFFFF8024 the AltiVec byte), hw.optional.altivec, Gestalt 'ppcf'
+    my ($cw, $cb);
+    if ($ENV{COMMPAGEFILE}) {
+        open(my $f, '<', $ENV{COMMPAGEFILE}) or die "COMMPAGEFILE: $!"; binmode $f; local $/; my $b = <$f>; close $f;
+        ($cw, $cb) = (unpack('H8', substr($b, 0x20, 4)), unpack('H2', substr($b, 0x24, 1)));
+    } else {
+        $cw = unpack('H8', unpack('P4', pack('L', 0xFFFF8020))); $cb = unpack('H2', unpack('P1', pack('L', 0xFFFF8024)));
+    }
+    my $opt = one('sysctl -n hw.optional.altivec 2>/dev/null');
+    my $ge = one(q{python -c 'import gestalt; print "0x%08x" % gestalt.gestalt("ppcf")' 2>/dev/null});
+    printf "ASKED optaltivec %s commpage 0x%s commpageav 0x%s gestalt %s\n", ($opt ne '' ? $opt : 'absent'), $cw, $cb,
+           ($ge =~ /^0x[0-9a-f]{8}$/ ? $ge : 'unread');
+}
 my $k;
 if (open($k, '<', $kmemf)) {
     my $rd = sub { my ($a, $n) = @_; sysseek($k, $a, 0) or return undef; my $b = '';
@@ -52,10 +68,14 @@ if (open($k, '<', $kmemf)) {
     }
     close($k);
 } else { print "SIG open-failed\nRNCPUS read-failed\n"; }
+my $forms = 'absent';
 for (`ioreg -c XenonPE -w0`) {
+    if (/"XenonAltiVecForms" = \{(.*)\}/) { my %f = $1 =~ /"(\w+)"=(\d+)/g;
+        $forms = join(' ', map { "$_=$f{$_}" } sort keys %f) || 'none'; next; }
     if (/"(XenonAltiVec\w+)" = (\d+)/) { print "AV $1 $2\n"; next; }
     if (/"(XenonAltiVec\w+|XenonSMPThread[1-5]|XenonSMPDeferStart)" = (Yes|No)/) { print "KEY $1 $2\n"; }
 }
+print "FORMS $forms\n";
 # this boot's lines: dmesg is the kernel's own buffer (its start may be lost: CLAUDE.md rule 12 on l3s), and
 # system.log's lines stamped at or after the boot (Tiger's syslog has no year: the current one, or the one before)
 my @now = localtime;

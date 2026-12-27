@@ -4,6 +4,12 @@
 # the crash reports and four words of the kernel through /dev/kmem; nothing is loaded, nothing on the stick.
 #   l3v-check.sh v1 OUTDIR               V1 on the fresh l3v boot, then HEALTH; keeps the probe as V3's base
 #   l3v-check.sh v3 OUTDIR LABEL [claimed]  V3 from V1's probe to now (claimed: after avmig, ColdClaimed must rise)
+#   l3v-check.sh q1 OUTDIR               Q1 on the fresh l3q boot (the l3q row), then HEALTH; keeps the probe as V3's base.
+#       Q1 is V1 with Q1c hw.vectorunit 0 (hidden by XenonPlatform 0.0.5d32), Q1e the four AltiVec keys Yes, and
+#       Q1i the hidden answer (the OID's handler was sysctl_hw_generic's 0x0027aa88; pfAltivec in SPRG2; the stage
+#       ticks on), Q1j what a program can ask equal to l3t's (hw.optional.altivec absent; the commpage word
+#       0x00030812 without kHasAltivec, its AltiVec byte 0x00; Gestalt ppcf 0x00000141). On l3q, V3 adds V3i: the
+#       hook's six parts add up to HookTicks within 0.1 %.
 # Criteria (written before the run; the judge is l3v-judge.py, which names each one):
 #   V1a this boot's kernel lines (dmesg, system.log): at most 1 "hook installed" in each, 0 "not installed", 0
 #       "cold path off"; the line may be lost with the buffer's start (CLAUDE.md rule 12), then V1b decides
@@ -23,8 +29,8 @@
 set -u; export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
 mode=${1:-}; out=${2:-}
-case "$mode" in v1) [ -n "$out" ] || mode=;; v3) [ -n "$out" ] && [ -n "${3:-}" ] || mode=;; *) mode=;; esac
-[ -n "$mode" ] || { echo "usage: l3v-check.sh v1 OUTDIR | l3v-check.sh v3 OUTDIR LABEL [claimed]"; exit 2; }
+case "$mode" in v1|q1) [ -n "$out" ] || mode=;; v3) [ -n "$out" ] && [ -n "${3:-}" ] || mode=;; *) mode=;; esac
+[ -n "$mode" ] || { echo "usage: l3v-check.sh v1|q1 OUTDIR | l3v-check.sh v3 OUTDIR LABEL [claimed]"; exit 2; }
 DESK=${DESK:-$here/../../../../../coordination/xbox/desk.sh}
 HEALTH=${HEALTH:-$here/../../../../drivers-lead/tools/host/xbox-health.sh}
 SSH=${SSH:-ssh}; SCP=${SCP:-scp}; S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
@@ -44,16 +50,17 @@ probe() {   # probe LABEL: copies the probe if it is not there by MD5, runs it, 
   grep -q '^END$' "$f" || { say "STEP FAIL: the probe did not finish ($(tail -1 "$f" | cut -c1-120))"; return 2; }
   say "probe $1: $(wc -l < "$f") lines, $f"
 }
-if [ "$mode" = v1 ]; then
-  [ -e "$out/base.txt" ] && { echo "FAIL: $out has a V1 already (base.txt); use a new OUTDIR"; exit 2; }
-  say "START l3v-check v1 (probe $pm)"
+if [ "$mode" = v1 ] || [ "$mode" = q1 ]; then
+  T=$(echo "$mode" | tr vq VQ)
+  [ -e "$out/base.txt" ] && { echo "FAIL: $out has a V1 or Q1 already (base.txt); use a new OUTDIR"; exit 2; }
+  say "START l3v-check $mode (probe $pm)"
   bash "$DESK" state > "$out/state-v1.txt" 2>&1; say "boot kind: $(grep -i -m1 -e cache -e kind "$out/state-v1.txt" | cut -c1-160)"
   probe v1 || exit 2
-  python3 -I "$here/l3v-judge.py" v1 "$out/probe-v1.txt" | tee -a "$L"; r=${PIPESTATUS[0]}
+  python3 -I "$here/l3v-judge.py" "$mode" "$out/probe-v1.txt" | tee -a "$L"; r=${PIPESTATUS[0]}
   cp "$out/probe-v1.txt" "$out/base.txt"
   "$HEALTH" --no-gpu-suite "$out/health-v1.txt" > /dev/null 2>&1; h=$(grep '^HEALTH' "$out/health-v1.txt" | tail -1)
-  [ "$h" = "HEALTH PASS" ] && say "PASS V1h $h" || { say "FAIL V1h ${h:-no HEALTH line}"; r=1; }
-  say "END l3v-check v1: $([ "$r" = 0 ] && echo PASS || echo FAIL)"; exit "$r"
+  [ "$h" = "HEALTH PASS" ] && say "PASS ${T}h $h" || { say "FAIL ${T}h ${h:-no HEALTH line}"; r=1; }
+  say "END l3v-check $mode: $([ "$r" = 0 ] && echo PASS || echo FAIL)"; exit "$r"
 fi
 lab=$3; cl=${4:-}
 case "$cl" in ''|claimed) ;; *) echo "FAIL: the fourth word is 'claimed' or nothing, not '$cl'"; exit 2;; esac

@@ -3,6 +3,8 @@
 (coordination/xbox/queue.md rows 224 and 226; docs/platform-log.md, 2026-12-27 "AltiVec towards the default").
 
     l3v-judge.py v1 PROBE                          V1 on a fresh l3v boot (and V3's clean start)
+    l3v-judge.py q1 PROBE                          Q1 on a fresh l3q boot: V1's checks with hw.vectorunit 0 by
+                                                   XenonPlatform 0.0.5d32's key, and what a program can ask as on l3t
     l3v-judge.py v3 BASE NOW [--claimed] [--limits] [--nocrash]   V3 from BASE to NOW on the same boot
         --claimed: XenonAltiVecColdClaimed must have risen (a step with avmig)
         --limits:  SC-1's stop limits on the temperatures (row 105: CPU 80.00, GPU 76.00, eDRAM 71.00,
@@ -23,6 +25,11 @@ ZERO = ['Mismatch', 'RefusedIntsOn', 'RefusedNoVec'] + ['ColdRefused' + r for r 
 RECORD = ['ColdClaimed', 'ColdOwnerCleared', 'ColdLockWaits', 'EmulatedUser', 'EmulatedCold', 'EmulatedKernel',
           'ProgramTraps', 'RefusedNotIllegal', 'RefusedNotPassed', 'RefusedVM', 'RefusedCaseB', 'RefusedNotMine']
 LIMITS = (('cpu', 8000), ('gpu', 7600), ('edram', 7100), ('chassis', 5000))   # hundredths of a degree C
+# l3q (XenonPlatform 0.0.5d32 on L3Q.ELF, the l3q row): what a program can ask, as l3t answers it: read at 13:54:58
+# on 2026-12-27 on the boot of 13:45:59 (kboot.conf default l3t, three processors, a cache boot) by asked.pl's reads
+L3T_ASKED = {'optaltivec': 'absent', 'commpage': '0x00030812', 'commpageav': '0x00', 'gestalt': '0x00000141'}
+VU_OID, VU_HANDLER = 0x00382c60, 0x0027aa88      # _sysctl__hw_vectorunit and sysctl_hw_generic (nm, mach_kernel.tiger)
+STAGES = ('Decide', 'Save', 'Emu', 'Back', 'ColdTake', 'ColdEmu')
 SMP_KEYS = {'XenonSMPThread1': 'No', 'XenonSMPThread2': 'Yes', 'XenonSMPThread3': 'No', 'XenonSMPThread4': 'Yes',
             'XenonSMPThread5': 'No', 'XenonSMPDeferStart': 'No'}
 
@@ -108,15 +115,25 @@ def gui_panic(j, p, tag):
             'absent' if p.get('PANIC') == '0' else 'PRESENT or unread'))
 
 
-def v1(path):
-    p, j = read(path), Judge('V1')
-    j.check('V1.0', p['complete'], 'the probe ran to its END line')
+def asked(p):
+    f = p.get('ASKED', '').split()
+    return {f[i]: f[i + 1] for i in range(0, len(f) - 1, 2)}
+
+
+def forms(p):
+    return {k: int(v) for k, v in (x.split('=', 1) for x in p.get('FORMS', '').split() if '=' in x) if v.isdigit()}
+
+
+def v1(path, q=False):
+    T = 'Q1' if q else 'V1'
+    p, j = read(path), Judge(T)
+    j.check(T + '.0', p['complete'], 'the probe ran to its END line')
     logs = p['LOG']
     srcs = ['%s: installed %s, not installed %s, cold path off %s' % (s, d['installed'], d['notinst'], d['coldoff'])
             for s, d in sorted(logs.items())]
     bad = [s for s, d in logs.items() if int(d['installed']) > 1 or int(d['notinst']) or int(d['coldoff'])]
     seen = [s for s, d in logs.items() if int(d['installed']) == 1]
-    j.check('V1a', len(logs) == 2 and not bad,
+    j.check(T + 'a', len(logs) == 2 and not bad,
             'kernel lines of this boot (%s): %s' % ('; '.join(srcs) or 'none read',
             'the install line seen in ' + ' and '.join(sorted(seen)) if seen else
             'the install line is in neither (the buffer\'s start is lost on these boots), so V1b decides'))
@@ -126,11 +143,13 @@ def v1(path):
     hw, hf = av(p, 'HookWord'), av(p, 'HookFunction')
     if hw is None or hf is None or hw == 0 or hw != hf:
         wrong.append('HookWord %s against HookFunction %s (want equal, not 0)' % (hexv(hw), hexv(hf)))
-    j.check('V1b', not wrong, 'the registry: Enabled, Installed and ColdEnabled 1, the hook at %s holding %s, '
+    j.check(T + 'b', not wrong, 'the registry: Enabled, Installed and ColdEnabled 1, the hook at %s holding %s, '
             'offsets 0x200/0x1B0, PerProcTable %s%s' % (hexv(PERF_TRAP_HOOK), hexv(hf), hexv(PER_PROC_TABLE),
             '; wrong: ' + '; '.join(wrong) if wrong else ''))
-    j.check('V1c', p.get('VECTORUNIT') == '1' and p.get('NCPU') == '3 3',
-            'hw.vectorunit %s (want 1); hw.ncpu and hw.availcpu %s (want 3 3)' % (p.get('VECTORUNIT'), p.get('NCPU')))
+    vu = '0' if q else '1'
+    j.check(T + 'c', p.get('VECTORUNIT') == vu and p.get('NCPU') == '3 3',
+            'hw.vectorunit %s (want %s%s); hw.ncpu and hw.availcpu %s (want 3 3)' % (p.get('VECTORUNIT'), vu,
+            ', the answer hidden' if q else '', p.get('NCPU')))
     trust = p.get('KERNEL') == KERNEL_MD5 and p.get('SIG') == "'Hagfish '"
     pp, probs, words = p['PPE'], [], []
     if not trust:
@@ -152,18 +171,39 @@ def v1(path):
                          'pfAltivec' if not pf & PF_ALTIVEC else 'pfValid'))
     if pp.get('3', ['?'])[0] != '0x00000000':
         probs.append('a fourth PerProcTable entry: %s' % ' '.join(pp.get('3', ['no line'])))
-    j.check('V1d', not probs, 'by /dev/kmem: real_ncpus %s; features %s%s' % (p.get('RNCPUS'),
+    j.check(T + 'd', not probs, 'by /dev/kmem: real_ncpus %s; features %s%s' % (p.get('RNCPUS'),
             ' '.join(hexv(w) for w in words), '; ' + '; '.join(probs) if probs else ' (pfAltivec and pfValid in all three)'))
     if len(words) == 3:
         j.rec('the three feature words %s apart from pfWillNap' %
               ('are equal' if len({w & ~PF_WILLNAP for w in words}) == 1 else 'DIFFER'))
     keys = dict(SMP_KEYS, XenonAltiVecEmulate='Yes', XenonAltiVecColdEmulate='Yes')
+    if q:
+        keys.update(XenonAltiVecHideVectorUnit='Yes', XenonAltiVecStageTicks='Yes')
     wrongk = ['%s=%s (want %s)' % (k, p['KEY'].get(k, 'missing'), v) for k, v in keys.items() if p['KEY'].get(k) != v]
-    j.check('V1e', not wrongk, "the personality keys: both AltiVec keys Yes, the SMP keys a3p's (PIR 0, 2, 4)%s" %
-            ('; wrong: ' + ', '.join(wrongk) if wrongk else ''))
-    gui_panic(j, p, 'V1f')
-    zero_counters(j, p, 'V1g')
-    for k in ('BOOT', 'KEXT', 'VM', 'TEMP', 'LOGLINE', 'CRASH', 'ILLEGAL'):
+    j.check(T + 'e', not wrongk, "the personality keys: the %s AltiVec keys Yes, the SMP keys a3p's (PIR 0, 2, 4)%s" %
+            ('four' if q else 'two', '; wrong: ' + ', '.join(wrongk) if wrongk else ''))
+    gui_panic(j, p, T + 'f')
+    zero_counters(j, p, T + 'g')
+    if q:
+        want = {'HideVectorUnitEnabled': 1, 'VectorUnitHidden': 1, 'VectorUnitOID': VU_OID,
+                'VectorUnitHandlerBefore': VU_HANDLER, 'UnitOn': 1, 'StageTicksEnabled': 1}
+        wrong = ['%s %s (want %s)' % (n, hexv(av(p, n)), hexv(w)) for n, w in want.items() if av(p, n) != w]
+        fw = av(p, 'FeatureWord')
+        if not isinstance(fw, int) or not fw & PF_ALTIVEC:
+            wrong.append('FeatureWord %s without pfAltivec' % hexv(fw))
+        j.check('Q1i', not wrong, 'the hidden answer: hw.vectorunit\'s handler word at %s was %s and is XenonPlatform\'s; '
+                'pfAltivec in SPRG2 (%s); the stage ticks on%s' % (hexv(VU_OID), hexv(VU_HANDLER), hexv(fw),
+                '; wrong: ' + '; '.join(wrong) if wrong else ''))
+        a = asked(p)
+        diff = ['%s %s (l3t %s)' % (k, a.get(k, 'missing'), w) for k, w in L3T_ASKED.items() if a.get(k) != w]
+        cw = a.get('commpage', '')
+        if not cw.startswith('0x') or int(cw, 16) & 1:
+            diff.append('kHasAltivec set or unread in %s' % (cw or 'no commpage word'))
+        j.check('Q1j', not diff, 'what a program can ask, as on l3t: hw.optional.altivec %s, the commpage word %s and byte '
+                '%s, Gestalt ppcf %s%s' % (a.get('optaltivec'), a.get('commpage'), a.get('commpageav'), a.get('gestalt'),
+                '; differs: ' + '; '.join(diff) if diff else ''))
+        j.rec('FORMS at the start: %s' % p.get('FORMS', 'missing'))
+    for k in ('BOOT', 'KEXT', 'VM', 'TEMP', 'LOGLINE', 'CRASH', 'ILLEGAL', 'ASKED'):
         j.rec('%s %s' % (k, p.get(k, 'missing')))
     j.rec('counters at the start: ' + ' '.join('%s=%s' % (n, av(p, n)) for n in RECORD))
     return j.result()
@@ -197,14 +237,24 @@ def v3(base, now, claimed, limits, nocrash=False):
         j.check('V3h', 'files' in cb and 'files' in cn and cn['files'] == cb['files'] and cn['bytes'] == cb['bytes'],
                 'no new crash report: %s to %s files, %s to %s bytes' % (cb.get('files'), cn.get('files'),
                                                                       cb.get('bytes'), cn.get('bytes')))
+    if av(p, 'StageTicksEnabled') == 1:
+        parts = [av(p, 'Stage' + n) for n in STAGES]
+        ht = av(p, 'HookTicks')
+        ok = all(isinstance(x, int) for x in parts) and isinstance(ht, int) and ht > 0
+        off = abs(sum(parts) - ht) / ht if ok else 1
+        j.check('V3i', ok and off <= 0.001, "the hook's parts add up to HookTicks: %s against %s (%.3f %% off, limit 0.1 %%; "
+                'other processors may finish a word between the reads)' % (sum(parts) if ok else parts, ht, 100 * off))
+        fb, fn = forms(b), forms(p)
+        j.rec('forms emulated since the base: ' + (' '.join('%s +%d' % (k, fn[k] - fb.get(k, 0)) for k in sorted(fn)
+              if fn[k] != fb.get(k, 0)) or 'none'))
     j.rec('counters: ' + ' '.join('%s %s>%s' % (n, av(b, n), av(p, n)) for n in RECORD))
     j.rec('TEMP %s; VM %s' % (p.get('TEMP', 'missing'), p.get('VM', 'missing')))
     return j.result()
 
 
 def main(a):
-    if len(a) >= 2 and a[0] == 'v1':
-        return v1(a[1])
+    if len(a) >= 2 and a[0] in ('v1', 'q1'):
+        return v1(a[1], a[0] == 'q1')
     if len(a) >= 3 and a[0] == 'v3':
         return v3(a[1], a[2], '--claimed' in a[3:], '--limits' in a[3:], '--nocrash' in a[3:])
     print(__doc__)

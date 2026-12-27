@@ -8,7 +8,7 @@ while [ $# -gt 0 ]; do case $1 in -o) shift 2;; -G) exit 0;; -n|-q|-T) shift;; -
 [ "$1" = xbox ] || { echo "fake ssh: host $1 refused" >&2; exit 255; }; shift
 [ -f "$C/dead" ] && { /bin/sleep 10; exit 255; }
 mkdir -p "$C/home/Library/Logs"; ln -sfn "$C/crash" "$C/home/Library/Logs/CrashReporter"; cd "$C/home" || exit 255
-KMEM=$C/kmem SYSLOG=$C/system.log KERNELFILE=$C/mach_kernel CRASHGLOB="$C/crash/*.crash.log" PANICLOG=$C/panic.log \
+COMMPAGEFILE=$C/commpage KMEM=$C/kmem SYSLOG=$C/system.log KERNELFILE=$C/mach_kernel CRASHGLOB="$C/crash/*.crash.log" PANICLOG=$C/panic.log \
   HOME=$C/home PATH=$D/fakebin:$PATH bash -c "$*" < /dev/null & p=$!
 while kill -0 $p 2>/dev/null; do
   if [ -f "$C/dead" ]; then pkill -P $p 2>/dev/null; kill $p 2>/dev/null; /bin/sleep 6; exit 255; fi

@@ -5,5 +5,6 @@ python3 -I -c '
 import json, sys, time
 s = json.load(open(sys.argv[1] + "/state.json")); n = sys.argv[2]
 v = {"kern.boottime": s["boot"] if s.get("btnum") else "{ sec = %d, usec = 0 } %s" % (s["boot"], time.ctime(s["boot"])), "hw.ncpu": s["ncpu"],
-     "hw.availcpu": s["avail"], "hw.vectorunit": s["vectorunit"], "hw.tbfrequency": 49875000}.get(n)
+     "hw.availcpu": s["avail"], "hw.vectorunit": s["vectorunit"], "hw.tbfrequency": 49875000,
+     "hw.optional.altivec": s.get("optaltivec")}.get(n)
 print(v) if v is not None else sys.exit(1)' "$DRYCASE" "$1"

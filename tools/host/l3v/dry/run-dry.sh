@@ -41,5 +41,16 @@ for f in noclaim:V3c norise:V3b badinstr:V3d boot:V3.0 lockbusy:V3a mismatch:V3a
   newcase "v3-${f%%:*}"; run v1 0 - "$L3V/l3v-check.sh" v1 "$C/run"; mk "$C" add "${f%%:*}"; mk "$C" step v2
   w=${f#*:}; [ "${f%%:*}" = norise ] && w=V3b
   run v3 1 "$w" "$L3V/l3v-check.sh" v3 "$C/run" v2 claimed; done
+# 5. l3q (XenonPlatform 0.0.5d32 on L3Q.ELF): Q1, then V3 with V3i; Q1's faults; Q1 on l3v and V1 on l3q
+newcase q-pass l3q; run q1 0 - "$L3V/l3v-check.sh" q1 "$C/run"
+mk "$C" step v2; run v3-v2 0 - "$L3V/l3v-check.sh" v3 "$C/run" v2 claimed
+grep -q 'PASS V3i' "$C/out-v3-v2.txt" && grep -q 'REC forms emulated since the base: vmsumshs +250000' "$C/out-v3-v2.txt" \
+  && echo "ok     q-pass: V3i judged, the forms recorded" | tee -a "$P" || { echo "WRONG  q-pass: V3i or the forms" | tee -a "$P"; bad=$((bad+1)); }
+for f in qhide:Q1c,Q1i qunit:Q1i qopt:Q1j qcomm:Q1j qgest:Q1j qkeys:Q1e qoid:Q1c,Q1i vec0:- nofeat2:Q1d lockbusy:Q1g; do
+  newcase "q1-${f%%:*}" l3q "${f%%:*}"; w=${f#*:}; [ "$w" = - ] && e=0 || e=1; run q1 $e "$w" "$L3V/l3v-check.sh" q1 "$C/run"; done
+newcase q1-onl3v; run q1 1 Q1c,Q1e,Q1i,Q1j "$L3V/l3v-check.sh" q1 "$C/run"
+newcase v1-onl3q l3q; run v1 1 V1c "$L3V/l3v-check.sh" v1 "$C/run"
+newcase v3-qstage l3q; run q1 0 - "$L3V/l3v-check.sh" q1 "$C/run"; mk "$C" add qstage; mk "$C" step v2
+run v3 1 V3i "$L3V/l3v-check.sh" v3 "$C/run" v2 claimed
 echo "hosts: $(cat "$O"/*/ssh.log 2>/dev/null | awk '{for(i=2;i<=NF;i++) if($i ~ /^(xbox|g5)(:|$)/) {sub(/:.*/,"",$i); print $i}}' | sort | uniq -c | tr -s ' ' | tr '\n' ' ')" | tee -a "$P"
 echo "DRY RUN $([ $bad = 0 ] && echo PASS || echo "FAIL: $bad wrong")" | tee -a "$P"; [ $bad = 0 ]

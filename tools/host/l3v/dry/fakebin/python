@@ -1,0 +1,10 @@
+#!/bin/bash
+# fake python (l3v dry runs): asked.pl's and l3v-probe.pl's Gestalt('ppcf') one-liner answers the case's state.json
+# "gestalt" (null: the module is missing, exit 1); any other python is refused
+case "$*" in
+  *gestalt*) python3 -I -c '
+import json, sys
+g = json.load(open(sys.argv[1] + "/state.json")).get("gestalt")
+print("0x%08x" % g) if g is not None else sys.exit(1)' "$DRYCASE";;
+  *) echo "fake python: not a Gestalt read" >&2; exit 1;;
+esac

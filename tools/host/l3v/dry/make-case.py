@@ -7,7 +7,12 @@ file at the kernel's addresses), system.log, dmesg.txt, ioreg-pe.txt, ioreg-smc.
                                      desktop, a soak look) on the state already in CASEDIR, then writes the files again
 Faults (each breaks one criterion; run-dry.sh names which): nofeat2 ncpus2 kernel wronghook notinst vec0 keys gui
 panic lockbusy mismatch noclaim norise badinstr hot boot fourth one illegal crash mismatchnext warm earlier; btnum (not a fault: kern.boottime as
-a bare number, the other form Tiger's sysctl may print). Run with python3 -I.
+a bare number, the other form Tiger's sysctl may print).
+Profiles (not faults; the base is l3v): l3q (XenonPlatform 0.0.5d32 on L3Q.ELF: pfAltivec on, hw.vectorunit hidden, the
+asked answers as l3t's, the stage ticks and forms) and l3t (the default: no pfAltivec, no XenonAltiVec properties).
+Faults of l3q: qhide (hw.vectorunit 1, not hidden) qunit (XenonAltiVecUnitOn 0) qopt (hw.optional.altivec 1) qcomm
+(kHasAltivec in the commpage word) qgest (Gestalt with the vector bit) qkeys (XenonAltiVecStageTicks No) qstage (the
+parts 2 % off HookTicks) qoid (the OID's handler as before). Run with python3 -I.
 """
 import json
 import os
@@ -42,7 +47,41 @@ def base():
         'crash': {'Finder.crash.log': 'Exception:  EXC_BAD_ACCESS (0x0001)\n'},
         'panic': False, 'gui': {'WindowServer': 61, 'loginwindow': 52, 'Dock': 140, 'Finder': 142},
         'kext': '   12    0 0x1e4b0000 0x2b000 0x2a000  fish.goldfish64.osx360.XenonPlatform (0.0.5) <7 6 5 4 3 2 1>',
-        'vm': {'free': 7340, 'wired': 14102}, 'temp': [7131, 6688, 6201, 4307]}
+        'vm': {'free': 7340, 'wired': 14102}, 'temp': [7131, 6688, 6201, 4307],
+        # what a program can ask (asked.pl): l3v advertises; the fake Gestalt value with bit 4 is made up
+        'optaltivec': 1, 'commpage': 0x00030813, 'commpageav': 1, 'gestalt': 0x00000151, 'forms': None}
+
+
+STAGES = ('Decide', 'Save', 'Emu', 'Back', 'ColdTake', 'ColdEmu')
+
+
+def stages(s, split=(0.10, 0.15, 0.30, 0.25, 0.05, 0.15)):
+    a = s['av']
+    parts = [int(a['HookTicks'] * f) for f in split]
+    parts[-1] += a['HookTicks'] - sum(parts)
+    for n, v in zip(STAGES, parts):
+        a['Stage' + n] = v
+    a['HookTicksCold'] = parts[4] + parts[5]
+
+
+def profile_l3q(s):
+    # read at 13:54:58 on 2026-12-27 on the boot of 13:45:59 (kboot.conf default l3t): commpage 0x00030812,
+    # the byte 0x00, hw.optional.altivec absent, Gestalt 'ppcf' 0x00000141
+    s.update(vectorunit=0, optaltivec=None, commpage=0x00030812, commpageav=0, gestalt=0x00000141,
+             forms={'vmsumshs': 40, 'vmuleub': 2})
+    s['av'].update(HideVectorUnitEnabled=1, VectorUnitHidden=1, VectorUnitOID=0x00382c60,
+                   VectorUnitHandlerBefore=0x0027aa88, FeatureWord=0xD0088091, UnitOn=1, StageTicksEnabled=1,
+                   FormOther=0)
+    s['keys'].update(XenonAltiVecHideVectorUnit='Yes', XenonAltiVecStageTicks='Yes')
+    stages(s)
+
+
+def profile_l3t(s):
+    s.update(vectorunit=0, optaltivec=None, commpage=0x00030812, commpageav=0, gestalt=0x00000141, forms=None)
+    for e in s['ppe']:
+        e[2] &= ~0x40000000
+    s['av'] = {}
+    s['keys'] = {k: v for k, v in s['keys'].items() if not k.startswith('XenonAltiVec')}
 
 
 def fault(s, f):
@@ -71,14 +110,30 @@ def fault(s, f):
     elif f == 'one':    s['ncpu'] = s['avail'] = 1                # one processor (av-speed's like-for-like check)
     elif f == 'btnum':  s['btnum'] = True                      # not a fault: kern.boottime as a bare number
     elif f == 'fourth': s['ppe'].append([0x01a3e000, 3, 0xD0088891])
+    elif f == 'l3q':    profile_l3q(s)
+    elif f == 'l3t':    profile_l3t(s)
+    elif f == 'qhide':  s['vectorunit'] = 1; a['VectorUnitHidden'] = 0
+    elif f == 'qunit':  a['UnitOn'] = 0
+    elif f == 'qopt':   s['optaltivec'] = 1
+    elif f == 'qcomm':  s['commpage'] |= 1
+    elif f == 'qgest':  s['gestalt'] |= 0x10
+    elif f == 'qkeys':  s['keys']['XenonAltiVecStageTicks'] = 'No'
+    elif f == 'qstage': s['stage_off'] = True                    # the parts 2 % over HookTicks, kept by later steps
+    elif f == 'qoid':   a['VectorUnitHidden'] = 0; s['vectorunit'] = 1; a['VectorUnitHandlerBefore'] = 0
     else: sys.exit('unknown fault ' + f)
 
 
 def step(s, name):
     a = s['av']
-    if not s.get('no_rise'):
-        a['EmulatedUser'] += 250000; a['EmulatedCold'] += 900; a['ProgramTraps'] += 250000
-    if not s.get('no_claim') and name != 'desktop':
+    if not s.get('no_rise') and 'EmulatedUser' in a:
+        a['EmulatedUser'] += 250000; a['EmulatedCold'] += 900; a['ProgramTraps'] += 250000; a['HookTicks'] += 600000
+        if 'StageDecide' in a:
+            stages(s)
+            if s.get('stage_off'):
+                a['StageEmu'] += a['HookTicks'] // 50
+        if s.get('forms') is not None:
+            s['forms']['vmsumshs'] = s['forms'].get('vmsumshs', 0) + 250000
+    if not s.get('no_claim') and name != 'desktop' and 'ColdClaimed' in a:
         a['ColdClaimed'] += 1400; a['ColdOwnerCleared'] += 300; a['ColdLockWaits'] += 2
     if s.pop('bad_next', False):
         s['crash']['avmig.crash.log'] = 'Exception:  EXC_BAD_INSTRUCTION (0x0002)\n'
@@ -123,7 +178,12 @@ def write(d, s):
     put_file(os.path.join(d, 'dmesg.txt'), '\n'.join(s['dmesg']) + '\n')
     put_file(os.path.join(d, 'ioreg-pe.txt'), '+-o XenonPE  <class XenonPE, registered, matched, active, busy 0, retain 12>\n'
              + ''.join('    | |   "%s" = %s\n' % (n, v) for n, v in sorted(s['keys'].items()))
-             + ''.join('    | |   "XenonAltiVec%s" = %d\n' % (n, v) for n, v in sorted(s['av'].items())))
+             + ''.join('    | |   "XenonAltiVec%s" = %d\n' % (n, v) for n, v in sorted(s['av'].items()))
+             + ('    | |   "XenonAltiVecForms" = {%s}\n' % ','.join('"%s"=%d' % kv for kv in sorted(s['forms'].items()))
+                if s.get('forms') is not None and s['av'] else ''))
+    cp = bytearray(256)
+    cp[0x20:0x24] = struct.pack('>I', s.get('commpage', 0)); cp[0x24] = s.get('commpageav', 0)
+    put_file(os.path.join(d, 'commpage'), bytes(cp))
     put_file(os.path.join(d, 'ioreg-smc.txt'), ''.join('    | |   "SMCTemp%s" = %d\n' % (n, v)
                                                        for n, v in zip(('CPU', 'GPU', 'EDRAM', 'Chassis'), s['temp'])))
     if s['panic']:
