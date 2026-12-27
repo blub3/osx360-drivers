@@ -28,6 +28,9 @@ mk "$C" step v2; run v3-v2 0 - "$L3V/l3v-check.sh" v3 "$C/run" v2 claimed
 mk "$C" step desktop; run v3-desktop 0 - "$L3V/l3v-check.sh" v3 "$C/run" desktop
 run v3-again 2 - "$L3V/l3v-check.sh" v3 "$C/run" desktop          # a label twice: refused
 run v1-again 2 - "$L3V/l3v-check.sh" v1 "$C/run"                  # V1 twice into one OUTDIR: refused
+# 2b. the same with kern.boottime as a bare number
+newcase pass-btnum btnum; run v1 0 - "$L3V/l3v-check.sh" v1 "$C/run"
+mk "$C" step v2; run v3-v2 0 - "$L3V/l3v-check.sh" v3 "$C/run" v2 claimed
 # 3. V1 faults, one planted each
 for f in nofeat2:V1d ncpus2:V1d kernel:V1d fourth:V1d wronghook:V1b notinst:V1a vec0:V1c keys:V1e gui:V1f panic:V1f lockbusy:V1g; do
   newcase "v1-${f%%:*}" "${f%%:*}"; run v1 1 "${f#*:}" "$L3V/l3v-check.sh" v1 "$C/run"; done

@@ -27,7 +27,7 @@ my $crashglob = $ENV{CRASHGLOB} || '/Library/Logs/CrashReporter/*.crash.log /Use
 my $paniclog = $ENV{PANICLOG} || '/Library/Logs/panic.log';
 sub one { my $v = `$_[0]`; $v = '' unless defined $v; chomp $v; $v =~ s/\s+$//; return $v; }
 print "PROBE l3v-probe 1 ", scalar(localtime), "\n";
-my $bt = one('sysctl -n kern.boottime'); $bt = $1 if $bt =~ /sec = (\d+)/;
+my $bt = one('sysctl -n kern.boottime'); $bt = $bt =~ /sec = (\d+)/ ? $1 : $bt =~ /^(\d+)/ ? $1 : 'unread';   # either form
 print "BOOT $bt\n";
 printf "NCPU %s %s\n", one('sysctl -n hw.ncpu'), one('sysctl -n hw.availcpu');
 printf "VECTORUNIT %s\n", one('sysctl -n hw.vectorunit');

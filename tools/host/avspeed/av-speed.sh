@@ -1,26 +1,43 @@
 #!/bin/bash
 # av-speed.sh OUTDIR LABEL [N]: platform's AltiVec speed measurements on the running Xbox profile
-# (avoff, avcold, or a profile with XenonAltiVecTrapPages). Needs the desk claimed (it runs
-# programs, no load, no restart). Every result goes to OUTDIR/LABEL.txt with this PC's time.
-#   1. the state: boot, processors (must be 1), hw.vectorunit, the XenonAltiVec counters
-#   2. avcost N: the full cost of one trapped word (meaningful where the 22 trap: avcold, avemu)
+# (avoff, avcold, a profile with XenonAltiVecTrapPages, and since 2026-12-27 l3v against the default l3t
+# with three processors: queue row 225, V4). Needs the desk claimed by platform (it runs programs, no
+# load, no restart); refuses without it. Every result goes to OUTDIR/LABEL.txt with this PC's time.
+#   1. the state: boot, processors (recorded; av-speed-compare.py wants the same count on both runs),
+#      hw.vectorunit, the boot kind (desk.sh state), the XenonAltiVec counters
+#   2. avcost N: the full cost of one trapped word (meaningful where the 22 trap: avcold, avemu, l3v).
+#      Skipped where hw.vectorunit is 0 (l3t, avoff): there Tiger gives no process the vector unit, so
+#      every vector word of avcost would be refused (a crash report, no number)
 #   3. cgbench 5: the same CoreGraphics work, ms per kind and round
-#   4. TextEdit and Preview: activate and quit, 3 times each, seconds (the console user's session)
+#   4. TextEdit and Preview: activate (the first one launches) and quit, 3 times each, seconds
 #   5. the counters again; XenonAltiVecTrapPages if the key is on
-# The binaries come from the G5 (~/osx360-build/platform/avspeed/, built there) via this PC.
+# The binaries come from the G5 (~/osx360-build/platform/avspeed/, built there) via this PC; their MD5s
+# are in the GO line (avcost 3cb7ea83, cgbench 0ae8069e on 2026-12-27).
+# Judge two runs with av-speed-compare.py (V4). Dry run: DESK, SSH and SCP may name stubs
+# (tools/host/l3v/dry/run-dry-avspeed.sh does it).
 export LC_ALL=C; set -u
 out=${1:?usage: av-speed.sh OUTDIR LABEL [N]}; lab=${2:?label}; n=${3:-200000}
+here=$(cd "$(dirname "$0")" && pwd)
+DESK=${DESK:-$here/../../../../../coordination/xbox/desk.sh}
+SSH=${SSH:-ssh}; SCP=${SCP:-scp}
+case "$lab" in *[!A-Za-z0-9_-]*) echo "FAIL: label '$lab' (letters, digits, _ and - only)"; exit 2;; esac
+bash "$DESK" check platform > /dev/null 2>&1 || { echo "REFUSED: platform does not hold the desk"; exit 3; }
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=10"
 R='osx360-platform/avspeed'; f="$out/$lab.txt"; mkdir -p "$out"
+[ -e "$f" ] && { echo "FAIL: $f exists; use a new LABEL"; exit 2; }
 say() { echo "$(date '+%F %T') $*" | tee -a "$f"; }
-x() { ssh $S xbox "$@" 2>&1 | while IFS= read -r l; do say "[$1] $l"; done; }
-reg='ioreg -w0 -c XenonPE | grep "\"XenonAltiVec" | sed "s/^[ |]*//" | egrep "EmulatedUser|EmulatedCold|HookTicks|RefusedNoVec|Mismatch|TrapPages" | tr "\n" " "'
+x() { $SSH $S -n xbox "$2" 2>&1 | while IFS= read -r l; do say "[$1] $l"; done; }
+reg='ioreg -w0 -c XenonPE | grep "\"XenonAltiVec" | sed "s/^[ |]*//" | egrep "EmulatedUser|EmulatedCold|ColdClaimed|HookTicks|RefusedNoVec|RefusedIntsOn|ColdRefused|Mismatch|TrapPages" | tr "\n" " "'
 tmp=$(mktemp -d)
-scp -q $S g5:osx360-build/platform/avspeed/avcost g5:osx360-build/platform/avspeed/cgbench "$tmp/" || { say "FAIL: no binaries on the G5"; exit 2; }
-ssh $S xbox "mkdir -p $R" && scp -q $S "$tmp/avcost" "$tmp/cgbench" "xbox:$R/" || { say "FAIL: copy to the Xbox"; exit 2; }
-say "GO $lab: avcost $n, cgbench 5, two apps 3 times; binaries $(md5sum "$tmp/avcost" "$tmp/cgbench" | cut -c1-8 | tr '\n' ' ')"
-x state "echo boot \$(sysctl -n kern.boottime | sed 's/.*} //') cpus \$(sysctl -n hw.ncpu)/\$(sysctl -n hw.availcpu) vectorunit \$(sysctl -n hw.vectorunit) \$(uptime | sed 's/.*load/load/'); $reg"
-x avcost "$reg; echo; cd $R && ./avcost $n; $reg"
+$SCP -q $S g5:osx360-build/platform/avspeed/avcost g5:osx360-build/platform/avspeed/cgbench "$tmp/" || { say "FAIL: no binaries on the G5"; exit 2; }
+$SSH $S -n xbox "mkdir -p $R" && $SCP -q $S "$tmp/avcost" "$tmp/cgbench" "xbox:$R/" || { say "FAIL: copy to the Xbox"; exit 2; }
+vu=$($SSH $S -n xbox 'sysctl -n hw.vectorunit' 2>/dev/null)
+case "$vu" in 0|1) ;; *) say "FAIL: hw.vectorunit not read ('$vu')"; exit 2;; esac
+say "GO $lab: avcost $n$([ "$vu" = 0 ] && echo ' (skipped: hw.vectorunit 0)'), cgbench 5, two apps 3 times; binaries $(md5sum "$tmp/avcost" "$tmp/cgbench" | cut -c1-8 | tr '\n' ' ')"
+say "[desk] $(bash "$DESK" state platform 2>&1 | tail -1)"
+x state "echo boot \$(sysctl -n kern.boottime | sed 's/.*{ sec = \\([0-9]*\\).*/\\1/; s/[^0-9].*//') cpus \$(sysctl -n hw.ncpu)/\$(sysctl -n hw.availcpu) vectorunit \$(sysctl -n hw.vectorunit) \$(uptime | sed 's/.*load/load/'); $reg"
+if [ "$vu" = 1 ]; then x avcost "$reg; echo; cd $R && ./avcost $n; $reg"
+else say "[avcost] skipped: hw.vectorunit 0 (no process gets the vector unit here)"; fi
 x cgbench "$reg; echo; cd $R && ./cgbench 5; $reg"
 for app in TextEdit Preview; do
   x "$app" "for i in 1 2 3; do perl -MTime::HiRes=time -e '\$t=time; system(q{osascript}, q{-e}, q{tell application \"$app\" to activate}); printf qq{activate %.2f s\n}, time-\$t; \$t=time; system(q{osascript}, q{-e}, q{tell application \"$app\" to quit}); printf qq{quit %.2f s\n}, time-\$t'; sleep 2; done"

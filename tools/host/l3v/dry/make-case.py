@@ -6,7 +6,8 @@ file at the kernel's addresses), system.log, dmesg.txt, ioreg-pe.txt, ioreg-smc.
     make-case.py CASEDIR step NAME   changes the counters as a step of the sitting would (after V2, after the
                                      desktop, a soak look) on the state already in CASEDIR, then writes the files again
 Faults (each breaks one criterion; run-dry.sh names which): nofeat2 ncpus2 kernel wronghook notinst vec0 keys gui
-panic lockbusy mismatch noclaim norise badinstr hot boot fourth. Run with python3 -I.
+panic lockbusy mismatch noclaim norise badinstr hot boot fourth one; btnum (not a fault: kern.boottime as
+a bare number, the other form Tiger's sysctl may print). Run with python3 -I.
 """
 import json
 import os
@@ -62,6 +63,8 @@ def fault(s, f):
     elif f == 'badinstr': s['bad_next'] = True                   # the next step adds an EXC_BAD_INSTRUCTION
     elif f == 'hot':    s['temp'][0] = 8012                      # CPU over SC-1's 80.00
     elif f == 'boot':   s['reboot_next'] = True                  # the next step is on another boot
+    elif f == 'one':    s['ncpu'] = s['avail'] = 1                # one processor (av-speed's like-for-like check)
+    elif f == 'btnum':  s['btnum'] = True                      # not a fault: kern.boottime as a bare number
     elif f == 'fourth': s['ppe'].append([0x01a3e000, 3, 0xD0088891])
     else: sys.exit('unknown fault ' + f)
 

@@ -1,0 +1,5 @@
+#!/bin/bash
+# fake osascript -e 'tell application "APP" to activate|quit': sleeps DRY_LAUNCH_APP (default 0.30) s for an
+# activate, 0.05 s for a quit, and logs the call
+a=$2; app=$(echo "$a" | sed -n 's/.*application "\([A-Za-z]*\)".*/\1/p'); echo "osascript $app ${a##* }" >> "$DRYCASE/osascript.log"
+case "$a" in *activate) v=DRY_LAUNCH_$app; /bin/sleep "${!v:-0.30}";; *quit) /bin/sleep 0.05;; esac

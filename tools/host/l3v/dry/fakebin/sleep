@@ -1,0 +1,3 @@
+#!/bin/bash
+# fake sleep: DRY_SLEEP (when set) instead of the asked time, so that dry runs of waiting loops are quick
+exec /bin/sleep "${DRY_SLEEP:-$1}"
