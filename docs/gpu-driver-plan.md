@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-27 05:35–06:00: the morning's play row; why the demo saves 5.5 %; the texture group; the second game
+### 2026-12-27 05:31–05:35: the morning's play row; why the demo saves 5.5 %; the texture group; the second game
 
 - **Row 217 (written, nothing staged):** the morning's play with r50d AppG 7773c39c and `streams shared`, staged by
   `q3-play-stage.sh ... 0 1` (c4a361e: a fourth argument STREAMS puts the word into both confs; dry run 0 ssh calls). The
