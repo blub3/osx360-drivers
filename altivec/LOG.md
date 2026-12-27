@@ -2099,6 +2099,34 @@ The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:
   `EnableHardwareMouse=1`, and no key removes the attribute.
 - **Report:** `altivec/docs/KOTOR-FIRST-START.md` (`8ba6455`). Both points went to the lead at 00:26 and 00:33.
 
+## 2026-12-27 08:48 to 08:56: AltiVec to the default, the write-up; the migration load `avmig` (the lead, 08:48)
+
+The owner's question (read by the lead at 08:46:54): when does AltiVec come to the default. Host and G5 only; no
+look at the Xbox (the owner plays).
+
+- **The write-up:** `altivec/docs/ALTIVEC-TO-DEFAULT.md` on `altivec/to-default` `7df92a1`, from `main` `de7e1a2`.
+  It covers AV-1 to AV-8, the pieces K1 to K5 with their owners, the sittings S1 to S3, and the criteria D1 to D6
+  for the default.
+- **`avmig`** (its part 5, item 1): `altivec/avmig/` on `altivec/to-default`. Threads (default 6) each load fixed
+  inputs into v20 to v22 (non-volatile in the ABI, VRSAVE all ones), give the processor away (yield, spin, sleep
+  1 to 500 us; or yield then one native word), then run one of the 22 as the first vector word. Every result, the
+  VSCR word and v20 to v22 after the form are checked against `av_emu`. The sequence per thread is seeded, so the
+  output but the S line is fixed. Without `hw.vectorunit` 1 it refuses to run (exit 4).
+
+### Pass criteria, written at 08:56 before the first run (the G5)
+
+| | Criterion |
+|---|---|
+| M1 | Two builds from clean give the same MD5; `make check` passes: cputype 18, subtype 0; no vector word outside `avmig_ops.o`; 0 warnings |
+| M2 | `avmig` (6 threads, 20,000 iterations each, modes `nyszY`): exit 0, `E 0`, 120,000 iterations done, every one of the 22 drawn at least 4,000 times, 0 mismatches |
+| M3 | A second run: output identical to the first except the S line |
+| M4 | `-P 8,100` (vmsumshs, set 100): exit 0 "found exactly", drawn above 0, 0 mismatches elsewhere |
+| M5 | `-R` (v21 cleared): exit 1, the register count at least 99 % of the iterations |
+| M6 | `-t 1 -m n` (no yield, one thread) and `-t 12`: exit 0, 0 mismatches |
+
+Not testable on the G5: the refusal without a vector unit (exit 4), and the cold path itself (the G5's forms do
+not trap). What M2 to M6 show is that the check is sound and what the reference is.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
