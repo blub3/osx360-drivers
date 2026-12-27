@@ -1,0 +1,10 @@
+# scene 2: open and close a menu, five times (Finder's File menu)
+osa tell application "Finder" to activate
+move 900 400 200
+loop
+click 98 11
+sleep 800
+key escape
+sleep 400
+until 8
+move 1915 700 200

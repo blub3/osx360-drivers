@@ -10,6 +10,7 @@
 
 #include <IOKit/IOService.h>
 #include <IOKit/IOFilterInterruptEventSource.h>
+#include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOSyncer.h>
 #include <IOKit/pci/IOPCIDevice.h>
 
@@ -52,6 +53,15 @@ private:
   XenonSMCTempStatus  _tempStatus;
   bool                _tempStatusPresent;
 
+  // Sensor poll (off unless kXenonSMCSensorPollKey). _tempReply and _tempReplies are written by
+  // the interrupt filter and read by the poll, both under _lock.
+  IOTimerEventSource  *_sensorTimer;
+  UInt32              _sensorIntervalMS;
+  UInt32              _sensorRequests;
+  UInt32              _sensorWriteFailures;
+  UInt32              _tempReplies;
+  XenonSMCMessage     _tempReply;
+
   IOLock           *_hdmiI2CLock;
   bool              _hdmiI2CPending;
   bool              _hdmiI2CReady;
@@ -88,6 +98,9 @@ private:
   IOReturn cancelPowerOff(void);
   IOReturn ejectTray(void);
   IOReturn muteAudio(bool mute);
+  void startSensorPoll(void);
+  void pollSensors(IOTimerEventSource *sender);
+  void publishSensors(const XenonSMCMessage &reply);
 
   // Platform functions.
   static int peHaltRestart(unsigned int type);

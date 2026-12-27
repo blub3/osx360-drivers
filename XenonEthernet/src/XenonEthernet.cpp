@@ -136,6 +136,29 @@ IOReturn XenonEthernet::disable(IONetworkInterface *interface) {
 }
 
 //
+// Fetches the interface's statistics buffer. Tiger's IONetworkInterface takes the packet
+// and error counts of the BSD interface (netstat -i) only from this buffer: at each
+// flushInputQueue() it hands ifnet_input() the change of inputPackets, inputErrors and
+// collisions, at each output the change of outputPackets and outputErrors. The bytes it
+// counts itself. Without the buffer the driver still runs, uncounted.
+// Overrides IONetworkController::configureInterface().
+//
+bool XenonEthernet::configureInterface(IONetworkInterface *netif) {
+  IONetworkData *data;
+
+  if (!super::configureInterface(netif)) {
+    return false;
+  }
+
+  data = netif->getParameter(kIONetworkStatsKey);
+  _netStats = (data != NULL) ? (IONetworkStats *) data->getBuffer() : NULL;
+  if (_netStats == NULL) {
+    XESYSLOG("No interface statistics buffer: packets are not counted");
+  }
+  return true;
+}
+
+//
 // Creates a new IOWorkLoop instance. Called during IONetworkController::start().
 // Overrides IONetworkController::createWorkLoop().
 //

@@ -1,0 +1,305 @@
+/*
+ * xenos_texture.c: see xenos_texture.h (roadmap G-05, first form).
+ */
+#include "xenos_texture.h"
+#include "xenos_gld_state.h"
+#include "xenos_cmd.h"
+#include <math.h>
+#include <string.h>
+
+enum {
+  GL_ALPHA_ = 0x1906, GL_RGB_ = 0x1907, GL_RGBA_ = 0x1908, GL_LUMINANCE_ = 0x1909, GL_LUMINANCE_ALPHA_ = 0x190a, GL_BGRA_ = 0x80e1,
+  GL_UNSIGNED_BYTE_ = 0x1401, GL_4444 = 0x8033, GL_5551 = 0x8034, GL_8888 = 0x8035, GL_565 = 0x8363, GL_565_REV = 0x8364,
+  GL_4444_REV = 0x8365, GL_1555_REV = 0x8366, GL_8888_REV = 0x8367,
+  GL_NEAREST_ = 0x2600, GL_LINEAR_ = 0x2601, GL_NEAREST_MIPMAP_NEAREST_ = 0x2700, GL_LINEAR_MIPMAP_NEAREST_ = 0x2701,
+  GL_NEAREST_MIPMAP_LINEAR_ = 0x2702, GL_LINEAR_MIPMAP_LINEAR_ = 0x2703,
+  GL_CLAMP_ = 0x2900, GL_REPEAT_ = 0x2901, GL_CLAMP_TO_EDGE_ = 0x812f, GL_MIRRORED_REPEAT_ = 0x8370
+};
+enum { kWrap = 0, kMirror = 1, kClampLastTexel = 2 };      /* the fetch constant's clamp field [guess: a2xx names] */
+
+static const char *const names[XT_REASONS] = {
+  "ok", "not a 2D texture", "format", "size", "levels", "wrap mode", "border colour", "filter", "trilinear", "projective", "LOD range",
+  "level changes under perspective"};
+const char *xenos_texture_name(XenosTextureReason r) { return r < XT_REASONS ? names[r] : "?"; }
+
+int xenos_texture_base(uint32_t f) {
+  switch (f) {
+    case GL_ALPHA_: case 0x803b: case 0x803c: case 0x803d: case 0x803e: return XT_ALPHA;                      /* ALPHA4 to ALPHA16 */
+    case GL_LUMINANCE_: case 1: case 0x803f: case 0x8040: case 0x8041: case 0x8042: return XT_LUMINANCE;
+    case GL_LUMINANCE_ALPHA_: case 2: case 0x8043: case 0x8044: case 0x8045: case 0x8046: case 0x8047: case 0x8048: return XT_LUMINANCE_ALPHA;
+    case 0x8049: case 0x804a: case 0x804b: case 0x804c: case 0x804d: return XT_INTENSITY;
+    case GL_RGB_: case 3: case 0x2a10: case 0x804f: case 0x8050: case 0x8051: case 0x8052: case 0x8053: case 0x8054: return XT_RGB;
+    case GL_RGBA_: case 4: case 0x8055: case 0x8056: case 0x8057: case 0x8058: case 0x8059: case 0x805a: case 0x805b: return XT_RGBA;
+    default: return -1;
+  }
+}
+
+/* The components of a format in memory order (0 R, 1 G, 2 B, 3 A; a luminance is stored as R), how many. */
+static int components(uint32_t format, int order[4]) {
+  switch (format) {
+    case GL_ALPHA_: order[0] = 3; return 1;
+    case GL_LUMINANCE_: order[0] = 0; return 1;
+    case GL_LUMINANCE_ALPHA_: order[0] = 0; order[1] = 3; return 2;
+    case GL_RGB_: order[0] = 0; order[1] = 1; order[2] = 2; return 3;
+    case GL_RGBA_: order[0] = 0; order[1] = 1; order[2] = 2; order[3] = 3; return 4;
+    case GL_BGRA_: order[0] = 2; order[1] = 1; order[2] = 0; order[3] = 3; return 4;
+    default: return 0;
+  }
+}
+
+/* A packed type: its bits, the width of each component in format order, reversed (the first component in the lowest bits). */
+static int packed(uint32_t type, uint32_t n, uint32_t *bits, const uint8_t **widths, int *reversed) {
+  static const uint8_t w565[3] = {5, 6, 5}, w4444[4] = {4, 4, 4, 4}, w5551[4] = {5, 5, 5, 1}, w8888[4] = {8, 8, 8, 8};
+  *reversed = type == GL_565_REV || type == GL_4444_REV || type == GL_1555_REV || type == GL_8888_REV;
+  switch (type) {
+    case GL_565: case GL_565_REV: *bits = 16; *widths = w565; return n == 3;
+    case GL_4444: case GL_4444_REV: *bits = 16; *widths = w4444; return n == 4;
+    case GL_5551: case GL_1555_REV: *bits = 16; *widths = w5551; return n == 4;
+    case GL_8888: case GL_8888_REV: *bits = 32; *widths = w8888; return n == 4;
+    default: return 0;
+  }
+}
+
+uint32_t xenos_texture_pixel_bytes(uint32_t format, uint32_t type) {
+  int order[4];
+  const uint8_t *widths;
+  uint32_t bits;
+  int reversed;
+  const int n = components(format, order);
+  if (n == 0) return 0;
+  if (type == GL_UNSIGNED_BYTE_) return (uint32_t)n;
+  return packed(type, (uint32_t)n, &bits, &widths, &reversed) ? bits / 8 : 0;
+}
+
+static uint32_t widen(uint32_t v, uint32_t bits) {
+  const uint32_t max = (1u << bits) - 1;
+  return (v * 510 + max) / (2 * max);          /* round(v * 255 / max) */
+}
+
+uint32_t xenos_texture_texel(uint32_t format, uint32_t type, XenosTextureBase base, const uint8_t *p) {
+  uint32_t c[4] = {0, 0, 0, 255};              /* GL's defaults for missing components (section 3.6.4) */
+  int order[4], i;
+  const int n = components(format, order);
+  if (type == GL_UNSIGNED_BYTE_) {
+    for (i = 0; i < n; i++) c[order[i]] = p[i];
+  } else {
+    const uint8_t *widths;
+    uint32_t bits, word, at;
+    int reversed;
+    if (!packed(type, (uint32_t)n, &bits, &widths, &reversed)) return 0;
+    word = bits == 16 ? (uint32_t)p[0] << 8 | p[1] : (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+    at = reversed ? 0 : bits;
+    for (i = 0; i < n; i++) {
+      uint32_t field;
+      if (reversed) { field = word >> at & ((1u << widths[i]) - 1); at += widths[i]; }
+      else { at -= widths[i]; field = word >> at & ((1u << widths[i]) - 1); }
+      c[order[i]] = widen(field, widths[i]);
+    }
+  }
+  switch (base) {
+    case XT_ALPHA: return c[3] << 24;
+    case XT_LUMINANCE: return 0xFF000000u | c[0] << 16 | c[0] << 8 | c[0];
+    case XT_LUMINANCE_ALPHA: return c[3] << 24 | c[0] << 16 | c[0] << 8 | c[0];
+    case XT_INTENSITY: return c[0] << 24 | c[0] << 16 | c[0] << 8 | c[0];
+    case XT_RGB: return 0xFF000000u | c[0] << 16 | c[1] << 8 | c[2];
+    default: return c[3] << 24 | c[0] << 16 | c[1] << 8 | c[2];
+  }
+}
+
+static float real(const uint8_t *p) {
+  const uint32_t word = xgs32(p);
+  float value;
+  memcpy(&value, &word, 4);
+  return value;
+}
+
+void xenos_texture_read(const uint8_t *c, XenosTextureInfo *out) {
+  uint32_t k;
+  memset(out, 0, sizeof *out);
+  out->internal = xgs16(c + XGS_T_INTERNAL);
+  out->wrapS = xgs16(c + XGS_T_WRAP_S);
+  out->wrapT = xgs16(c + XGS_T_WRAP_T);
+  out->minFilter = xgs16(c + XGS_T_MIN);
+  out->magFilter = xgs16(c + XGS_T_MAG);
+  out->base = xgs16(c + XGS_T_BASE);
+  out->maxLevel = xgs16(c + XGS_T_MAX_LEVEL);
+  for (k = 0; k < 4; k++) out->border[k] = real(c + XGS_T_BORDER + 4 * k);
+  out->minLod = real(c + XGS_T_MIN_LOD);
+  out->maxLod = real(c + XGS_T_MAX_LOD);
+  out->bias = real(c + XGS_T_BIAS);
+  for (k = 0; k < XT_MAX_LEVELS; k++) {
+    const uint8_t *l = c + XGS_T_LEVEL_STEP * k;
+    XenosTextureLevel *v = &out->level[k];
+    v->revision = xgs32(l + XGS_T_REVISION);
+    v->width = xgs16(l + XGS_T_WIDTH);
+    v->height = xgs16(l + XGS_T_HEIGHT);
+    v->client = l[XGS_T_CLIENT + 3] & 1;
+    v->row = xgs16(l + XGS_T_ROW);
+    v->format = xgs16(l + XGS_T_FORMAT);
+    v->type = xgs16(l + XGS_T_TYPE);
+    v->picture = xgs32(l + XGS_T_PICTURE);
+  }
+}
+
+static int knownWrap(uint32_t w) { return w == GL_REPEAT_ || w == GL_CLAMP_ || w == GL_CLAMP_TO_EDGE_ || w == GL_MIRRORED_REPEAT_; }
+static int mipmapped(uint32_t f) { return f >= GL_NEAREST_MIPMAP_NEAREST_ && f <= GL_LINEAR_MIPMAP_LINEAR_; }
+
+XenosTextureReason xenos_texture_check(const XenosTextureInfo *t, uint32_t *top) {
+  const uint32_t b = t->base;
+  const XenosTextureLevel *l;
+  uint32_t bytes, k, p = 0, q;
+  if (b >= XT_MAX_LEVELS) return XT_LEVELS;
+  l = &t->level[b];
+  if (!knownWrap(t->wrapS) || !knownWrap(t->wrapT)) return XT_WRAP;
+  if ((t->magFilter != GL_NEAREST_ && t->magFilter != GL_LINEAR_) ||
+      (t->minFilter != GL_NEAREST_ && t->minFilter != GL_LINEAR_ && !mipmapped(t->minFilter))) return XT_FILTER;
+  if (!(t->minLod <= t->maxLod)) return XT_LOD;
+  if (l->width == 0 || l->height == 0 || l->picture == 0) return XT_LEVELS;
+  if (l->width > XT_MAX_SIZE || l->height > XT_MAX_SIZE || l->row < l->width) return XT_SIZE;
+  bytes = xenos_texture_pixel_bytes(l->format, l->type);
+  if (bytes == 0 || xenos_texture_base(t->internal) < 0) return XT_FORMAT;
+  /* [guess] a client picture of 3-byte pixels whose rows may carry padding that is no whole pixel: GLEngine's row (in pixels)
+     cannot say it (run g05r had none) */
+  if (l->client && bytes == 3 && l->width * 3 % 4) return XT_FORMAT;
+  while ((l->width > l->height ? l->width : l->height) >> (p + 1)) p++;
+  q = mipmapped(t->minFilter) ? (b + p < t->maxLevel ? b + p : t->maxLevel) : b;
+  if (q >= XT_MAX_LEVELS) return XT_LEVELS;
+  for (k = b + 1; k <= q; k++) {
+    const XenosTextureLevel *v = &t->level[k];
+    const uint32_t w = l->width >> (k - b) ? l->width >> (k - b) : 1, h = l->height >> (k - b) ? l->height >> (k - b) : 1;
+    if (v->width != w || v->height != h || v->format != l->format || v->type != l->type || v->picture == 0 || v->row < w) return XT_LEVELS;
+    if (v->client && bytes == 3 && w * 3 % 4) return XT_FORMAT;
+  }
+  *top = q;
+  return XT_OK;
+}
+
+uint32_t xenos_texture_pitch(uint32_t width) { return (width + 31) & ~31u; }
+uint32_t xenos_texture_rows(uint32_t height) { return (height + 31) & ~31u; }
+uint32_t xenos_texture_bytes(uint32_t width, uint32_t height) { return xenos_texture_pitch(width) * xenos_texture_rows(height) * 4; }
+
+void xenos_texture_convert(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *pixels, uint32_t *tiled, uint32_t pitch) {
+  const uint32_t bytes = xenos_texture_pixel_bytes(l->format, l->type);
+  uint32_t x, y;
+  for (y = 0; y < l->height; y++)
+    for (x = 0; x < l->width; x++)
+      tiled[((y / 32) * (pitch / 32) + x / 32) * 1024 + xenos_tile_word(x % 32, y % 32)] =
+          xenos_texture_texel(l->format, l->type, base, pixels + (y * l->row + x) * bytes);
+}
+
+static XenosTextureReason clampMode(uint32_t wrap, uint32_t filter, uint32_t *out) {
+  if (wrap == GL_REPEAT_) *out = kWrap;
+  else if (wrap == GL_MIRRORED_REPEAT_) *out = kMirror;
+  else if (wrap == GL_CLAMP_TO_EDGE_ || (wrap == GL_CLAMP_ && filter == 0)) *out = kClampLastTexel;
+  else return wrap == GL_CLAMP_ ? XT_BORDER : XT_WRAP;
+  return XT_OK;
+}
+
+XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
+                                        const float s[3], const float tc[3], XenosTextureChoice *out) {
+  static const float one[3] = {1, 1, 1};
+  return xenos_texture_choose_w(t, unitBias, x, y, s, tc, one, out);
+}
+
+/* An upper bound of |(W (S_x - s Q_x), H (T_x - t Q_x))| / Q over the triangle for one direction (gS = S_x, gT = T_x, gQ = Q_x):
+   s and t take their extremes at the corners (each a ratio of affine functions with Q > 0), the numerators are linear in s
+   and t, and Q is at least its smallest corner value. */
+static double perspectiveScale(double gS, double gT, double gQ, const double sr[2], const double tr[2], double w, double h,
+                               double qMin) {
+  const double a = fmax(fabs(gS - sr[0] * gQ), fabs(gS - sr[1] * gQ)), b = fmax(fabs(gT - tr[0] * gQ), fabs(gT - tr[1] * gQ));
+  return sqrt(a * w * a * w + b * h * b * h) / qMin;
+}
+
+XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
+                                          const float s[3], const float tc[3], const float rw[3], XenosTextureChoice *out) {
+  uint32_t q, b = t->base, level, filter;
+  const int perspective = rw[0] != 1.0f || rw[1] != 1.0f || rw[2] != 1.0f;
+  XenosTextureReason r = xenos_texture_check(t, &q);
+  double area, lambda = -1e30, c, fraction = 0;
+  if (r != XT_OK) return r;
+  area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  if (area != 0 && perspective) {
+    /* S = s/w, T = t/w and Q = 1/w are planes over the window; rho's upper bound over the triangle (perspectiveScale). */
+    const double w = t->level[b].width, h = t->level[b].height;
+    double S[3], T[3], g[3][2], sr[2] = {s[0], s[0]}, tr[2] = {tc[0], tc[0]}, qMin = rw[0];
+    int i;
+    for (i = 0; i < 3; i++) {
+      if (!(rw[i] > 0)) return XT_PERSPECTIVE;
+      S[i] = (double)s[i] * rw[i];
+      T[i] = (double)tc[i] * rw[i];
+      if (s[i] < sr[0]) sr[0] = s[i];
+      if (s[i] > sr[1]) sr[1] = s[i];
+      if (tc[i] < tr[0]) tr[0] = tc[i];
+      if (tc[i] > tr[1]) tr[1] = tc[i];
+      if (rw[i] < qMin) qMin = rw[i];
+    }
+    {
+      const double *v[3] = {S, T, NULL};
+      const double Q[3] = {rw[0], rw[1], rw[2]};
+      v[2] = Q;
+      for (i = 0; i < 3; i++) {                                  /* d/dx and d/dy of the plane through the corners' values */
+        g[i][0] = ((v[i][1] - v[i][0]) * ((double)y[2] - y[0]) - (v[i][2] - v[i][0]) * ((double)y[1] - y[0])) / area;
+        g[i][1] = (((double)x[1] - x[0]) * (v[i][2] - v[i][0]) - ((double)x[2] - x[0]) * (v[i][1] - v[i][0])) / area;
+      }
+    }
+    {
+      const double ax = perspectiveScale(g[0][0], g[1][0], g[2][0], sr, tr, w, h, qMin);
+      const double ay = perspectiveScale(g[0][1], g[1][1], g[2][1], sr, tr, w, h, qMin);
+      const double rho = ax > ay ? ax : ay;               /* at least rho anywhere on the triangle */
+      if (rho > 0) lambda = log2(rho);
+    }
+  } else if (area != 0) {
+    /* The texture coordinates are a plane over the window (w is 1): their constant derivatives, in texels of the base level. */
+    const double w = t->level[b].width, h = t->level[b].height;
+    const double dsdx = (((double)s[1] - s[0]) * ((double)y[2] - y[0]) - ((double)s[2] - s[0]) * ((double)y[1] - y[0])) / area;
+    const double dsdy = (((double)x[1] - x[0]) * ((double)s[2] - s[0]) - ((double)x[2] - x[0]) * ((double)s[1] - s[0])) / area;
+    const double dtdx = (((double)tc[1] - tc[0]) * ((double)y[2] - y[0]) - ((double)tc[2] - tc[0]) * ((double)y[1] - y[0])) / area;
+    const double dtdy = (((double)x[1] - x[0]) * ((double)tc[2] - tc[0]) - ((double)x[2] - x[0]) * ((double)tc[1] - tc[0])) / area;
+    const double ax = sqrt(dsdx * w * dsdx * w + dtdx * h * dtdx * h), ay = sqrt(dsdy * w * dsdy * w + dtdy * h * dtdy * h);
+    const double rho = ax > ay ? ax : ay;
+    if (rho > 0) lambda = log2(rho);
+  }
+  lambda += (double)t->bias + unitBias;                         /* [guess: no limit on the bias] */
+  if (lambda > t->maxLod) lambda = t->maxLod;
+  if (lambda < t->minLod) lambda = t->minLod;
+  c = t->magFilter == GL_LINEAR_ && (t->minFilter == GL_NEAREST_MIPMAP_NEAREST_ || t->minFilter == GL_NEAREST_MIPMAP_LINEAR_) ? 0.5 : 0;
+  if (lambda <= c) {                                            /* magnification (under perspective: everywhere) */
+    level = b;
+    filter = t->magFilter == GL_LINEAR_;
+  } else if (perspective && !(!mipmapped(t->minFilter) && (t->minFilter == GL_LINEAR_) == (t->magFilter == GL_LINEAR_))) {
+    return XT_PERSPECTIVE;                                      /* the level or the filter could change across the triangle */
+  } else if (!mipmapped(t->minFilter)) {
+    level = b;
+    filter = t->minFilter == GL_LINEAR_;
+  } else if (t->minFilter == GL_NEAREST_MIPMAP_NEAREST_ || t->minFilter == GL_LINEAR_MIPMAP_NEAREST_) {
+    if (lambda <= 0.5) level = b;
+    else if (b + lambda <= q + 0.5) level = (uint32_t)ceil(b + lambda + 0.5) - 1;
+    else level = q;
+    filter = t->minFilter == GL_LINEAR_MIPMAP_NEAREST_;
+  } else {
+    if (b + lambda >= q) level = q;
+    else {                                                    /* GL's d1 = floor(base + lambda), d2 = d1 + 1, frac(lambda) */
+      level = b + (uint32_t)floor(lambda);
+      fraction = lambda - floor(lambda);
+    }
+    filter = t->minFilter == GL_LINEAR_MIPMAP_LINEAR_;
+  }
+  out->level = level;
+  out->level2 = fraction > 0 ? level + 1 : level;
+  out->fraction = (float)fraction;
+  out->filter = filter;
+  out->lambda = (float)lambda;
+  if ((r = clampMode(t->wrapS, filter, &out->clampS)) != XT_OK || (r = clampMode(t->wrapT, filter, &out->clampT)) != XT_OK) return r;
+  return XT_OK;
+}
+
+void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const XenosTextureChoice *c, uint32_t out[6]) {
+  /* As libxenos' texture() for a tiled ARGB surface (format 6, byte order 0, channels Y Z W X), with GL's clamp modes and one
+     filter for magnification and minification (the level is chosen already, so the GPU's own choice must not matter). */
+  out[0] = 1u << 31 | (xenos_texture_pitch(width) >> 5) << 22 | (c->clampT & 7) << 13 | (c->clampS & 7) << 10;
+  out[1] = (gpu & 0xFFFFF000u) | 6;
+  out[2] = (height - 1) << 13 | (width - 1);
+  out[3] = 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10 | (c->filter & 1) << 19 | (c->filter & 1) << 21;
+  out[4] = 0;
+  out[5] = 0x00000200;
+}

@@ -13,8 +13,9 @@
 // This function runs in the primary interrupt context.
 //
 bool XenonSMC::filterInterrupt(IOFilterInterruptEventSource *intEventSource) {
-  XenonSMCMessage message;
-  bool            needSecondary;
+  XenonSMCMessage   message;
+  IOInterruptState  ints;
+  bool              needSecondary;
 
   //
   // Handle power button press here, need to notify SMC within a short
@@ -62,10 +63,14 @@ bool XenonSMC::filterInterrupt(IOFilterInterruptEventSource *intEventSource) {
       }
       break;
 
-    // Get temperature response.
+    // Get temperature response. Only the sensor poll asks for it; it reads these under _lock.
     case kXenonSMCCommandGetTemp:
+      ints = IOSimpleLockLockDisableInterrupt(_lock);
       memcpy(&_tempStatus, &message.temp, sizeof(_tempStatus));
+      _tempReply = message;
+      _tempReplies++;
       _tempStatusPresent = true;
+      IOSimpleLockUnlockEnableInterrupt(_lock, ints);
       break;
 
     case XENON_HDMI_I2C_COMMAND:
@@ -365,4 +370,98 @@ IOReturn XenonSMC::muteAudio(bool mute) {
   message.data[0] = mute ? 0 : 1;
 
   return writeMessage(&message);
+}
+
+//
+// Starts the sensor poll: a timer on the driver's work loop that asks for the temperatures at a
+// fixed pace. Read only. A failure here leaves the driver running as before, without the poll.
+//
+void XenonSMC::startSensorPoll(void) {
+  OSNumber  *number;
+  UInt32    seconds;
+
+  number  = OSDynamicCast(OSNumber, getProperty(kXenonSMCSensorSecondsKey));
+  seconds = (number != NULL) ? number->unsigned32BitValue() : kXenonSMCSensorSecondsDefault;
+  if (seconds < kXenonSMCSensorSecondsMin) {
+    seconds = kXenonSMCSensorSecondsMin;
+  } else if (seconds > kXenonSMCSensorSecondsMax) {
+    seconds = kXenonSMCSensorSecondsMax;
+  }
+  _sensorIntervalMS = seconds * 1000;
+
+  _sensorTimer = IOTimerEventSource::timerEventSource(this,
+    OSMemberFunctionCast(IOTimerEventSource::Action, this, &XenonSMC::pollSensors));
+  if ((_sensorTimer == NULL) || (getWorkLoop()->addEventSource(_sensorTimer) != kIOReturnSuccess)) {
+    XESYSLOG("Sensor poll not started");
+    OSSafeReleaseNULL(_sensorTimer);
+    return;
+  }
+
+  setProperty("SMCSensorSeconds", seconds, 32);
+  _sensorTimer->setTimeoutMS(kXenonSMCSensorFirstMS);
+  XESYSLOG("Sensor poll every %u s (get temperature only)", (unsigned int) seconds);
+}
+
+//
+// Sensor poll timer, on the work loop. Publishes the reply to the previous request, then sends
+// the next "get temperature" message. Nothing else is ever sent from here.
+//
+void XenonSMC::pollSensors(IOTimerEventSource *sender) {
+  XenonSMCMessage   message;
+  XenonSMCMessage   reply;
+  IOInterruptState  ints;
+  UInt32            replies;
+  bool              present;
+
+  bzero(&reply, sizeof(reply));
+  ints    = IOSimpleLockLockDisableInterrupt(_lock);
+  present = _tempStatusPresent;
+  if (present) {
+    reply = _tempReply;
+    _tempStatusPresent = false;
+  }
+  replies = _tempReplies;
+  IOSimpleLockUnlockEnableInterrupt(_lock, ints);
+
+  if (present) {
+    publishSensors(reply);
+  }
+
+  bzero(&message, sizeof(message));
+  message.command = kXenonSMCCommandGetTemp;
+  if (writeMessage(&message, kXenonSMCSensorWriteTimeout) == kIOReturnSuccess) {
+    _sensorRequests++;
+  } else {
+    _sensorWriteFailures++;
+  }
+
+  setProperty("SMCSensorRequests", _sensorRequests, 32);
+  setProperty("SMCSensorReplies", replies, 32);
+  setProperty("SMCSensorWriteFailures", _sensorWriteFailures, 32);
+
+  sender->setTimeoutMS(_sensorIntervalMS);
+}
+
+//
+// Hundredths of a degree Celsius from the reply's two bytes (whole degrees, 1/256 degree),
+// as XenonSMCTempStatus names them. A shift, no division.
+//
+static inline UInt32 XenonSMCCentiCelsius(UInt8 whole, UInt8 fraction) {
+  return ((((UInt32) whole << 8) | fraction) * 100) >> 8;
+}
+
+//
+// Publishes one "get temperature" reply in the device registry: the four temperatures in
+// hundredths of a degree Celsius, the byte XenonSMCTempStatus calls the fan's target speed
+// (as it is, unit unknown), and the whole reply as it came.
+//
+void XenonSMC::publishSensors(const XenonSMCMessage &reply) {
+  const XenonSMCTempStatus &temp = reply.temp;
+
+  setProperty("SMCTempCPU",     XenonSMCCentiCelsius(temp.cpuTemp, temp.cpuTempFraction), 32);
+  setProperty("SMCTempGPU",     XenonSMCCentiCelsius(temp.gpuTemp, temp.gpuTempFraction), 32);
+  setProperty("SMCTempEDRAM",   XenonSMCCentiCelsius(temp.edramTemp, temp.edramTempFraction), 32);
+  setProperty("SMCTempChassis", XenonSMCCentiCelsius(temp.chassisTemp, temp.chassisTempFraction), 32);
+  setProperty("SMCFanTargetRaw", temp.fanTargetSpeed, 8);
+  setProperty("SMCTempReply", (void *) &reply, sizeof(reply));
 }

@@ -1,0 +1,2 @@
+rsvcheck format 1
+rsvcheck words=88 taken=88 equal=88 bad=0

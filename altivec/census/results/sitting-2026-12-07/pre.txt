@@ -1,0 +1,26 @@
+--- 2026-12-07 09:19:31 pre
+boottime: 1796631249
+P3 pass: 26 files equal to the G5 build
+P1 pass: one processor
+P2 pass: hw.vectorunit 0, no hw.optional.altivec
+--- 2026-12-07 09:19:36 link check of: g00 g01 g02 g03 g04 g05 g06 g07 g08 g09 g10 g11 g12
+--- 09:19:39 g00: kextload -n -t -z
+--- 09:19:44 g01: kextload -n -t -z
+--- 09:19:49 g02: kextload -n -t -z
+--- 09:19:54 g03: kextload -n -t -z
+--- 09:19:59 g04: kextload -n -t -z
+--- 09:20:04 g05: kextload -n -t -z
+--- 09:20:09 g06: kextload -n -t -z
+--- 09:20:14 g07: kextload -n -t -z
+--- 09:20:19 g08: kextload -n -t -z
+--- 09:20:24 g09: kextload -n -t -z
+--- 09:20:29 g10: kextload -n -t -z
+--- 09:20:34 g11: kextload -n -t -z
+--- 09:20:39 g12: kextload -n -t -z
+--- 09:20:44 g00: kextload -n -z -s sym -a fish.goldfish64.osx360.AVCensus@0x1e4bd000
+--- 09:20:46 g12: kextload -n -z -s sym -a fish.goldfish64.osx360.AVCensus@0x1e4bd000
+--- kextstat afterwards: AVCensus lines
+P4 pass: 13 bundles valid, -s exit 0 for g00 and g12, no AVCensus loaded
+--- 2026-12-07 09:20:49 end
+HEALTH PASS
+PRE PASS

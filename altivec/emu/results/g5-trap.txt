@@ -1,0 +1,103 @@
+== G5: 12:36  up  6:02, 1 user, load averages: 0.57 0.73 0.58
+rm -rf build
+mkdir -p build
+gcc-4.0 -O1 -Wall -W -o build/gen src/gen.c
+build/gen instructions.tsv build
+gen: 459 stubs
+mkdir -p build
+gcc-4.2 -arch ppc -O2 -Wall -W -Werror -mkernel -c -o build/av_emu.o emu/av_emu.c
+gcc-4.0 -arch ppc -isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4 -mcpu=750 -O1 -Wall -W -force_cpusubtype_ALL -Ibuild -Iemu -c -o build/avtest.o src/avtest.c
+gcc-4.0 -arch ppc -isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4 -mcpu=750 -O1 -Wall -W -force_cpusubtype_ALL -c -o build/harness.o src/harness.s
+gcc-4.0 -arch ppc -isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4 -mcpu=750 -O1 -Wall -W -force_cpusubtype_ALL -c -o build/stubs.o build/stubs.s
+gcc-4.0 -arch ppc -isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4 -force_cpusubtype_ALL -static-libgcc -o build/avtest build/avtest.o build/harness.o build/stubs.o build/av_emu.o
+sh tools/check-build.sh build
+check-build: Apple Inc version cctools-698.1~1, GNU assembler version 1.38
+B1 pass: 459 of 459 stub words equal the assembler's
+B2 pass: 459 of 459 stub words are named with the list's mnemonic by otool
+   pass: avtest -list gives the same 459 words
+B3 pass: cputype 18, cpusubtype 0; needs only /usr/lib/libSystem.B.dylib 
+B4 pass: avtest.o holds 0 mnemonics of the list (124 distinct mnemonics)
+   pass: in avtest, AltiVec instructions are only in _av_run, _av_pre_* and _av_stubs
+forms av_emu takes: 35
+plain: exit 0 
+plain run: 0 s
+one-dst: avtest: emulated 4 traps (context without all registers 0, refused 0) exit 0 
+one-dstt: avtest: emulated 4 traps (context without all registers 0, refused 0) exit 0 
+one-dss: avtest: emulated 4 traps (context without all registers 0, refused 0) exit 0 
+one-dssall: avtest: emulated 1 traps (context without all registers 0, refused 0) exit 0 
+one-dstst: avtest: emulated 4 traps (context without all registers 0, refused 0) exit 0 
+one-dststt: avtest: emulated 4 traps (context without all registers 0, refused 0) exit 0 
+one-mfvscr: avtest: emulated 4 traps (context without all registers 0, refused 0) exit 0 
+one-mtvscr: avtest: emulated 12 traps (context without all registers 0, refused 0) exit 0 
+one-vaddcuw: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmhaddshs: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmhraddshs: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmladduhm: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmsummbm: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmsumshm: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmsumshs: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmsumubm: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmsumuhm: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmsumuhs: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmulesb: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmulesh: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmuleub: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmuleuh: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmulosb: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmulosh: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmuloub: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vmulouh: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vpkpx: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vsubcuw: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vsumsws: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vsum2sws: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vsum4sbs: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vsum4shs: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vsum4ubs: avtest: emulated 163 traps (context without all registers 0, refused 0) exit 0 
+one-vupkhpx: avtest: emulated 96 traps (context without all registers 0, refused 0) exit 0 
+one-vupklpx: avtest: emulated 96 traps (context without all registers 0, refused 0) exit 0 
+all1: avtest: emulated 4304 traps (context without all registers 0, refused 0) exit 0 
+all2: avtest: emulated 4304 traps (context without all registers 0, refused 0) exit 0 
+nowrite: avtest: emulated 4304 traps (context without all registers 0, refused 0) exit 0 
+12:37  up  6:02, 1 user, load averages: 1.14 0.84 0.62
+T1 pass: the plain run is byte-identical to reference/g5.txt (SHA-1 8f2e6b09a4bdcaa3b1916aa0068c7e59b8e6e1f5)
+T2 pass: 35 of 35 forms, each forced alone, give the reference byte for byte with 0 refused
+   form            traps  output
+   dst                 4  identical
+   dstt                4  identical
+   dss                 4  identical
+   dssall              1  identical
+   dstst               4  identical
+   dststt              4  identical
+   mfvscr              4  identical
+   mtvscr             12  identical
+   vaddcuw           163  identical
+   vmhaddshs         163  identical
+   vmhraddshs        163  identical
+   vmladduhm         163  identical
+   vmsummbm          163  identical
+   vmsumshm          163  identical
+   vmsumshs          163  identical
+   vmsumubm          163  identical
+   vmsumuhm          163  identical
+   vmsumuhs          163  identical
+   vmulesb           163  identical
+   vmulesh           163  identical
+   vmuleub           163  identical
+   vmuleuh           163  identical
+   vmulosb           163  identical
+   vmulosh           163  identical
+   vmuloub           163  identical
+   vmulouh           163  identical
+   vpkpx             163  identical
+   vsubcuw           163  identical
+   vsumsws           163  identical
+   vsum2sws          163  identical
+   vsum4sbs          163  identical
+   vsum4shs          163  identical
+   vsum4ubs          163  identical
+   vupkhpx            96  identical
+   vupklpx            96  identical
+T3 pass: all 35 forms at once, run 1: output identical, counts (4304, 0, 0, 0) (sum of T2: 4304)
+T3 pass: all 35 forms at once, run 2: output identical, counts (4304, 0, 0, 0) (sum of T2: 4304)
+T4 pass: the control without write-back differs in 29 forms, expected 29; counts (4304, 0, 0, 0)

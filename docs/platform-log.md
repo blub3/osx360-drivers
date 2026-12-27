@@ -4,6 +4,61 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**CP-6, panic records (2026-12-06, 11:58):** the study is in the entry "2026-12-06: CP-6 study" below. The lead's answers of 11:33 (`coordination/notes/platform.md`):
+- the candidate's branch starts from `de8093b`;
+- the Ethernet sink is the `network` thread's (NW-4).
+
+Done:
+- What the sink needs is in `coordination/notes/network.md` (11:52).
+- The platform side is on `platform/cp6-panic-record` (own worktree `worktrees/drivers-platform-cp6`):
+  - `5b5af81` (`shared:`, `include/XenonPanicSink.h`);
+  - `de3e68d`: XenonPlatform 0.0.5d6, panic sinks behind `XenonPanicSinks`. Built from clean on the G5 (`~/osx360-build/platform/cp6`): 0 warnings, MD5 `98fa8f34…` on two clean builds, kernel imports identical to the booting XenonPlatform (501). A rebuild of `de8093b` gives the booting `9b71124e` byte for byte.
+- Test profile `psink` (`XPSK.MKE` `fe9b63c3…`, `PSINK.ELF` `11d4e983…`):
+  - composed by the rule;
+  - Tiger's `mkextunpack` shows only XenonPlatform changed;
+  - Tiger's link checks pass (12:10).
+
+  It is not staged. Its criteria were written before any run (entry "CP-6 candidate" below); stage 1 is proposed to the lead as a queue entry.
+- The altivec note of 10:08 is answered in `coordination/notes/altivec.md` (12:03).
+
+- Stage 2 tools are built on the host: the test kext `XenonPanicTest` (`8c98c34`) and the listener `panic-listen.py` (`ca82ca1`, self-test PASS).
+
+Next for CP-6:
+1. Tiger's link check of `XenonPanicTest`: **done, pass** (13:34, a no-load check while `audio`'s claim was not quiet).
+   - `kextload -n -t -z`: exit 0, "appears to be valid".
+   - `kextload -n -z -s` at `0x1e4bd000`: exit 0, 0 undefined symbols.
+   - Binary `9da80b7c…` as built; `kextstat` afterwards: not loaded.
+2. The `network` thread's answer about the sink.
+3. Stage 1 of `psink` when the lead puts it in a sitting.
+
+**Since 21:49 (lead):** `psink` is replaced by **`psinkr`**, CP-6 on the default `rfsh1` (`platform/cp6-rfsh1`, XenonPlatform 0.0.5d7 `dc24fd67…`, `XPSR.MKE` `57b4152c…`). `smcwat` is replaced by **`smcwr`** (`XSWR.MKE` `02eac81d…`). Both are composed and checked on the PC and the G5, and Tiger's checks wait for a desk without a quiet claim. The sensor poll merges cleanly into `main`, with the poll off by default. Entry "My test archives composed again on `XRF1.MKE`" below.
+
+After that, the platform track has nothing left in the host lane that is worth doing before the network sink exists. SC-1's second half needs a six-processor profile and the owner.
+
+**SC-4, the clock (2026-12-06, 13:15):** the time base study and the method are in the entry "2026-12-06: Time base study (SC-4)" below.
+- The firmware declares 50,000,000 Hz.
+- libxenon declares 3,192,000,000/64 = 49,875,000 Hz.
+- A first run started at 13:22:31 on the `gdvfix` boot of 13:15:57. That boot ends early for the `audio` thread's `tw1` start (the owner at 13:22: "We can do this."), so that run only records what it gets.
+- The valid hour runs on the day's last `gdvfix` boot, on the lead's word: `clock-rate.sh -n 7 -i 600` (`platform/sc3-smc-watch` `4a9a487`), looks only, at least 5 minutes after SSH answers, never under a `quiet` claim. The decision rules (A, B, C) were written before it.
+- Tiger's checks of `XSMW.MKE` (SC-3) and `XenonPanicTest` (CP-6) passed at 13:34 (entries below).
+- **The second run** (16:43:54 to 17:44:03, on the lead's 16:44, on the `gdvfix` boot of 16:37:32):
+  - 4 looks over 1,806 s; end fit −2,512.9 ppm, residual 0.001 s; −2,514.7 ppm with `ntpd`'s zero point; 49,874,350 Hz.
+  - Five of the six rules pass. The first fails: 5 looks over 3,000 s were needed. Look 1 fell under a quiet claim, and the boot ended before 17:32 for `rfsh1`.
+  - So it decides nothing. The two boots agree within 10 ppm, and both lie in decision A's band.
+  - **Next:** the lead decides whether A stands on the two boots or the hour is repeated, as the rule says, on a boot that runs an hour without a restart. Either way the value goes to `firmware`.
+- **The third run, valid: decision A** (18:22:33 to 19:22:51, on the lead's 18:22, on the `au5` boot of 17:56:14, under the amendment of 18:22):
+  - 7 looks over 3,617 s; end fit **−2,513.3 ppm**, largest residual 0.005 s, standard error 1.3 ppm; **49,874,334 Hz**. All six rules pass.
+  - `ntpd`'s own two polls, without SSH, give −2,512.1 ppm.
+  - The value goes to `firmware`: `XBOX360_TIMEBASE_FREQ` 49875000. That is their change and their console test. Afterwards the same run should give about −13 ppm (the rule: |slope| ≤ 100 ppm).
+  - The record is in the SC-4 entry below, "The third run's record".
+
+**Desktop slowness (2026-12-06, 13:30; cut down at 16:55):** the plan is in the entry "Where the time goes on the default desktop" below. The cut-down version is in the entry "The screen copy with interrupts off" (lead 16:44). That entry also covers why the copy runs under `gdvfix` but not under `smp6c`, and the six-processor panic path.
+- The G5 half of W1 is done.
+- Stages 0 to 2 wait for the `gpu` thread's fix of the copy and its passing test. Before it, every CPU-bound number is inflated 1.7 to 2.4 times.
+- After it, stage 0 runs on a boot that has been up for at least 5 minutes, with no claim on the desk. Stages 1 and 2 need the lead's word; stage 2 also needs the `gpu` thread's word.
+
+**SC-1 and SC-2 (2026-12-06, branch `platform/sc1-sensors`):** XenonSMC 0.0.5d2 with a read-only temperature poll is built, link-checked on Tiger and composed into the test profile `smcsen` (`SMCSEN.ELF` + `XSMS.MKE`, entry below). The lead staged it on the stick at 11:39 on the owner's word. In block P of the sitting (`session-baseline/2026-12-06-threads-sitting/RUN-SHEET.md`), **all seven criteria passed** (1 to 6 at 11:57 to 12:08; 7, the power-off, at 12:17 by the lead's report; entry below). Next: the change of `xbox-health.sh` (proposed to the lead), then SC-1's second half (temperatures under six threads and the GPU, never under `gdvfix`/`gpudev`). Public sources read at about 10:10 (entry below): the `0x07` layout matches the driver, the fan byte is the controller's own fan target (0 to 100), and XeLL's `main.c` sends no fan message. Open: the scale of the fraction byte.
+
 Task 1 (pmap dcbz patcher) is merged into `main` (`ae01a6d`). Open follow-ups: a faster path for the CoreGraphics fill routines, and a Finder launch measurement.
 
 Task 2: SMP, branches `claude/smp` in both repos (OpenBIOS from `codex/usb2-ssd-boot`). Design: `docs/smp-design.md`.
@@ -34,6 +89,1093 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-06: My test archives composed again on `XRF1.MKE`; the sensor poll's merge into `main` checked (lead 21:49)
+
+The lead at 21:49, after the owner's 21:48: "Can you bring every thread back to live who is currently waiting for something?" Host lane only. Nothing was loaded, staged or restarted.
+
+### What `rfsh1` means for `psink`
+
+`XRF1.MKE` (`a19b45b8…`) is `XGDV.MKE` with only XenonPlatform replaced. Read from the archive at 21:51:
+- the executable is `b8b590fa…`, built from `bdee019` (`gpu/xenos-driver`);
+- its plist has four keys on that `XGDV.MKE`'s lacks: `XenonFBRefreshInterrupts`, `XenonFBRefreshBand16`, `XenonFBRefreshFastLoop`, `XenonFBRefreshTiming`.
+
+`psink` replaces that same kext. Its XenonPlatform 0.0.5d6 (`98fa8f34…`) was built from `de8093b` plus the panic sinks, so it carries the old copy: the whole screen with interrupts off. Put into `XRF1.MKE` as it is, it would bring `gdvfix`'s slow copy back. The drivers would then be the same as `XPSK.MKE`'s, which is not a test on the default.
+
+So the panic sinks need a new build that also has `rfsh1`'s copy. It is branch `platform/cp6-rfsh1`, from `platform/cp6-panic-record` (`ca82ca1`):
+- `c62c342`, a `shared:` commit: `XenonPE_GPU.cpp` byte for byte from `bdee019`. It is the only XenonPlatform file that changes between `de8093b` and `bdee019`. The panic sinks change other files (`XenonPE.cpp`, `XenonPE.hpp`, `XenonPE_Panic.cpp`, the Makefile), so the two changes meet only in the build.
+- `119121c`: version 0.0.5d7, so that `kextstat` tells it apart from 0.0.5d6.
+
+**Build** (G5, `~/osx360-build/platform/`, trees from `git archive`, from clean, the command line above):
+- **Reference:** `bdee019` gives XenonPlatform `b8b590fae1aa9e36719e1cf762cd703f` (146,872 bytes), byte-identical to the one in `XRF1.MKE`. 0 warnings.
+- **The candidate** 0.0.5d7 (`119121c`): `dc24fd670a610ca1dd25cc6a716c047b` (152,764 bytes), the same MD5 on two clean builds. 0 warnings.
+- **Kernel imports:** 501. The list is the same as `rfsh1`'s XenonPlatform and as 0.0.5d6's (`diff` empty), and none is outside the boot union.
+
+### The profiles (composed, not staged)
+
+The files are on the G5 in `~/osx360-build/platform/rf-out/`, with `MD5SUMS`.
+
+| Profile | File | MD5 | Made from |
+| --- | --- | --- | --- |
+| `psinkr` | `XPSR.MKE` (444,832 bytes) | `57b4152cac03eab6ac6f30e5fa3aa467` | `XRF1.MKE` with only XenonPlatform replaced (`repack_kext.py`: the other seven byte-identical) |
+| | its XenonPlatform plist | `e4d14d68dbabf8d93ed19386fb117dd5` | `XRF1.MKE`'s plist (`61534ef0…`): version `0.0.5` → `0.0.5d7` (2 lines), `XenonPanicSinks` `true` after `XenonPanicScreen` (2 lines) |
+| | `PSINKR.ELF` | `1935d913b4f827fad88ec613bb54aaf6` | `GDVFIX.ELF` (`18949a37…`) with `XGDV.MKE` → `XPSR.MKE` (3 bytes differ); the same file comes from `RFSH1.ELF` (`45f8849d…`) with `XRF1.MKE` → `XPSR.MKE` |
+| `smcwr` | `XSWR.MKE` (409,952 bytes) | `02eac81d8fe6361c2cfea98a1409c392` | `XRF1.MKE` with only XenonSMC replaced by `smcwat`'s 0.0.5d3, unchanged (executable `e8f5e94f…`, plist `a0be9392…`); the other seven byte-identical |
+| | `SMCWR.ELF` | `6575154002d2ab8ca08644dd6b463215` | `GDVFIX.ELF` with `XGDV.MKE` → `XSWR.MKE` (3 bytes); the same file from `RFSH1.ELF` |
+
+- **Size.** The archives grow because `repack_kext.py` appends the new kext and leaves the old bytes unreferenced. `XRF1.MKE` already carries `XGDV.MKE`'s XenonPlatform that way. `XPSR.MKE` takes 109 pages, as many as `pmappad`'s 444,352 bytes, which booted on 2026-11-24 (with an older firmware). No size limit is known.
+- **Not composed again:** `smcsen` (`XSMS.MKE`). It passed in block P, and its next step is the merge, not another run.
+- **Withdrawn, never staged:** `XPSK.MKE`/`PSINK.ELF` and `XSMW.MKE`/`SMCWAT.ELF`. They stay on the G5.
+- **Names:** `PSINKR.ELF`, `XPSR.MKE`, `kboot.conf.before-psinkr.bak`, `SMCWR.ELF`, `XSWR.MKE`, `kboot.conf.before-smcwr.bak`. None is on the stick (its list after the `au6` start, 343 files) or reserved in `THREADS.md`.
+- **Tiger's checks** (`mkextunpack`, `kextload -n -t -z`, the link at addresses) wait for a desk without a quiet claim. At 21:53 `audio` held it with `quiet=yes`.
+
+**Criteria, amended before any run:**
+- **`psinkr`:** stage 1's criteria (entry "CP-6 candidate" below) hold with three changes:
+  - XenonPlatform **0.0.5d7** instead of 0.0.5d6;
+  - "as `rfsh1` otherwise" instead of "as `gdvfix` otherwise";
+  - a new **3b, the copy in bands runs**: the lead's ping, 600 at 20 ms with nothing loaded, gives 600 of 600 with the longest at most 40 ms (the `au6` sheet's figure; `rfsh1` gave 8.4 ms, `gdvfix` 290 ms).
+- **`smcwr`:** `smcwat`'s criteria 1 to 7 hold unchanged. The limits (CPU 66 °C and the others) were set just above block P's idle values. Those were measured on `gdvfix`, where the copy kept the processor about 59% busy. On `rfsh1` the idle temperatures may be lower, so the load may need longer to reach 66 °C. Criterion 4 already covers that: it is then open, not failed.
+
+### The sensor poll's merge into `main` (checked 21:53 to 21:55)
+
+- **Range:** `main` `94e63e8` up to the tip of `platform/sc1-sensors` (the commit that carries this entry). `main` is the merge base, so there is nothing to reconcile.
+- **Code:** one commit, `c595497`: XenonSMC 0.0.5d2, in `Info.plist`, `Makefile`, `XenonSMC.cpp`/`.hpp`, `XenonSMCRegs.hpp`, `XenonSMC_Private.cpp` and `tools/smc-sensors.sh`. The other 29 commits, this entry's included, touch only `docs/platform-log.md`.
+- **Clean** (`git merge-tree`):
+  - `main` with the branch: no conflict, and the result is the branch's own tree.
+  - The branch with `bdee019`: no conflict. XenonSMC comes from the branch and XenonPlatform from `bdee019`. Since `main`'s base `9f0c40b`, the `gpu` line up to `bdee019` has touched neither XenonSMC nor this log.
+  - The branch with the tip of `gpu/xenos-driver` (`72d99f5`): no conflict.
+- **What `main` would build:** the merged tree's XenonSMC, built on the G5 from clean, gives `ee7fc9cc54d8005adac73ccb8e7d0691` (55,016 bytes, 0 warnings). That is byte-identical to the 0.0.5d2 that passed all seven criteria of block P.
+- **The poll after the merge: off.** The plist has `XenonSMCSensorPoll` `false` (and `XenonSMCSensorSeconds` 10), and `start()` polls only when the key is the boolean true. So a build of `main` with its own plist sends nothing new to the system controller. Only a test profile's archive turns the poll on.
+- **The stick does not change:** `XRF1.MKE`'s XenonSMC stays 0.0.5d1 (`27d3948f…`) until an archive is composed from `main`.
+- **Not in it:** SC-3 (0.0.5d3, `platform/sc3-smc-watch`) and CP-6.
+- The keys `stats` reads (its note of 18:41) are as in `c595497`.
+
+### The next sitting (for the owner)
+
+Both profiles can go in one sitting, `psinkr` first, then `smcwr`, each a start from the eject button with one processor.
+
+What you do:
+- say go for the stick and for each shutdown;
+- press eject twice, each time when the light is off, with the television on;
+- in the second boot, press the controller sync button once when asked.
+
+It takes about 40 minutes, about 5 of them with your hands.
+
+The risk is low:
+- Each profile changes one driver of the default and adds nothing to the kernel's imports.
+- `psinkr`'s panic sinks have no sink to call yet (that needs the `network` side).
+- `smcwr` reads the temperatures every 10 s as in block P, which passed. It writes log lines, never sends `0x88`, `0x89`, `0x94` or `0x9A`, and its 3 minutes of load warm the processor by a few degrees.
+- If a start gives no SSH after 5 minutes, you switch off, and the `.bak` file goes back with the stick in the PC, as in every sitting today.
+
+## 2026-12-06: The screen copy with interrupts off, read against xnu-792; the desktop plan cut down; every place that turns interrupts off (lead 16:44)
+
+Host lane, 16:45 to 16:56. Nothing ran on the Xbox for it. The finding being checked is the lead's: `session-baseline/2026-12-06-threads-sitting/FINDING-framebuffer-refresh.md`.
+
+**Sources.**
+- xnu-792.24.17, read on the web on the owner's terms of 12:24 (public source, nothing saved). The functions read:
+  - `rtclock_intr`;
+  - `ml_init_lock_timeout`;
+  - the simple lock's spin and `hw_lock_lock`;
+  - `pmap_unnest`;
+  - `cpu_signal` and `cpu_signal_handler`;
+  - `mapping_free` and `mapping_adjust`;
+  - the quantum timer (`processor->quantum_timer`);
+  - `clock_delay_until`.
+- Not read:
+  - `clock_deadline_for_periodic_event`;
+  - the quantum timer's callback;
+  - the `tlbie` broadcast in `hw_vm.s`;
+  - which simple lock variant the release kernel uses;
+  - `pmap_switch` (what processor 0's user pmap pointer holds while a kernel thread runs);
+  - `IOTimerEventSource`;
+  - `IOUSBHIDDriver`.
+- Our own sources: `main` `94e63e8`.
+
+### Who runs the copy, and how long (read, then arithmetic)
+
+Read:
+- `XenonPE::start()` starts the copy unconditionally (`XenonPE.cpp:36`, the first timer in 20 ms).
+- `handleFramebufferTimer()` copies first, then arms the next copy for 500 ms (`XenonPE_GPU.cpp:15-16`). So one cycle is the copy W plus 500 ms.
+- Only one caller stops the copy: `XenosController::start()` in XenonCoreGraphics (`XenosController.cpp:312-313`, "Discontinue platform expert framebuffer services"). Its own refresh turns no interrupts off (list (c) below).
+- `XGDV.MKE`, the mkext of `gdvfix`, holds 8 kexts (Tiger's `mkextunpack`, 13:34). None of them is XenonCoreGraphics:
+  - IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest;
+  - XenonPCI, XenonPlatform, XenonSATA, XenonSMC.
+- So under `gdvfix` nothing ever stops the copy.
+- The copy with interrupts off is in the initial commit (`67d9566`, `git log -S`), so `smp6c` had the same code.
+
+Arithmetic, from the finding's numbers:
+- **The copy's share.** The sheet's loop takes 2.41 s under `smp6c`. If the copy takes the share f of the processor, the loop takes 2.41 s / (1 − f):
+  - 41% at 720p (4.08 s);
+  - 59% at 1080p (5.94 s);
+  - 58% on 12-05 (5.72 s).
+
+  For comparison: `kernel_task` showed 59% at 1080p, and the ping's cycle at 720p (0.29 s of about 0.79 s) gives 37%. `top`'s 27% at 720p is lower; I did not read how `top` counts.
+- **The copy's length W.** With the cycle W + 500 ms, a share of 59% gives W ≈ 0.72 s at 1080p, and 37% to 41% gives W ≈ 0.29 to 0.35 s at 720p. That is about 0.32 to 0.35 µs per pixel.
+- **`smp6c`.** Its loop took 2.42 s with one processor (entry 2026-11-25), so the copy did not take the processor there.
+
+Guessed: the finding's open question ("why the loop is 2.41 s under `smp6c`") has this answer: `smp6c`'s mkext had XenonCoreGraphics, and XenosController stopped the copy when it started. Not checked. A look at `smp6c`'s mkext on the stick, its kext list, would settle it.
+
+### (a) What one window with interrupts off does (W = 0.29 s at 720p, about 0.7 s at 1080p)
+
+| Kernel part | Read | What a window does (guessed from the read, unless marked) |
+| --- | --- | --- |
+| The time base and the decrementer | The time base counts in hardware. `rtclock_intr` takes "now" at entry, runs what is due, and arms the next deadline from "now". The 100 Hz tick runs once per interrupt; missed ticks are not replayed. | The decrementer's exception waits while EE is off (PowerPC architecture, not read in a Xenon manual; the decrementer would need 2^31 ticks, 43 s, to lose it). One interrupt at the window's end serves everything that came due. **The clock loses nothing:** `mach_absolute_time` and the calendar come from the time base. So the copy does not cause the 0.25% (as the finding says). |
+| Timer calls (thread wait deadlines, `thread_call`, `IOTimerEventSource`, the quantum) | Served from the decrementer interrupt of the processor they are queued on | Each one due inside the window runs at its end, late by up to W. A periodic timer that arms the next firing from "now" loses the firings inside the window and does not catch up. Example: the `audio` thread's 200 µs timer got 39% of its ticks at 1080p, where interrupts were on about 41% of the time. **Device interrupts:** all of them go to processor 0 only, also with six processors (`XenonSMP.cpp:279`, read), so every device waits for the window. |
+| The quantum (10 ms) | A timer call per processor (`processor->quantum_timer`), armed when a thread takes the processor; its expiry asks for preemption on the way out of the interrupt | It cannot expire inside the window. Nothing preempts the copy, whatever its priority: real-time threads (Core Audio, HID events) included. At the window's end the quantum is overdue, so the copy's thread is preempted at once if anything is runnable. And everything that woke during the window is runnable at that moment, each at the tail of its priority's queue, in the order of its deadline. |
+| `IODelay` | As in section 3 of the SC-4 entry: a wait of 8 × `sched_cswtime` or more blocks until a wait deadline; it spins only with preemption or interrupts off. | A blocked `IODelay` whose deadline falls inside a window returns only after the window. |
+
+**Does it fit the 65.7 ms? No, not directly.** Arithmetic and guessed:
+- **A window inside the wait makes it at least W long.** With one processor, the thread that calls `IODelay(10000)` is running when its wait starts, so no window is open then. A window can start only during the wait, while the processor is free. Its deadline then lies inside the window, and the timer fires at the window's end. So the call lasts at least W:
+  - 0.29 s at 720p;
+  - about 0.72 s at 1080p;
+  - about 0.1 s even for a 640 × 480 screen, at 0.33 µs per pixel.
+
+  65.7 ms is shorter than all of these.
+- **The chance for one `IODelay(10000)`.** A window starts within the 10 ms only if the wait began in the last 10 ms of the 500 ms rest: about 2%. So about 98% of such calls are untouched, and about 2% last W or longer. The copy predicts two groups, never 55.7 ms extra.
+- **Section 3's guess stands:** 5 to 6 quanta of other runnable threads at the same priority. The copy can add to it only indirectly: after each window, everything that woke during it is runnable at once, and a wait that ends just after a window queues behind that crowd. Not measured.
+- **A test, for the `audio` thread, not mine.** Many `IODelay(10000)` calls in a row, with the copy on. The copy predicts about 2% at W or longer and the rest near 10 ms. A spread over 10 to 70 ms points to the run queue. The same again after the fix.
+
+**With six processors: the window outlasts the kernel's lock time-out (a likely cause of the 12-05 panics).**
+
+Read:
+- `LockTimeOut` is 0.25 s (`ml_init_lock_timeout`: `NSEC_PER_SEC >> 2` in absolute time). `MutexSpin` is 10 µs.
+- `pmap_unnest()` works through the other processors whose `ppUserPmapVirt` is the pmap being unnested. For each it calls `cpu_signal(i, SIGPcpureq, CPRQsegload, 0)`, then waits with `hw_cpu_wcng(&…ruptStamp[1], tstamp, LockTimeOut)` for that processor's next interrupt. If none comes within 0.25 s: `panic("pmap_unnest: Other processor (%d) did not see interruption request\n", i)`.
+- `cpu_signal()`: the sender gives up after about 0.5 ms and returns `KERN_FAILURE`. That is no panic.
+- Other panics on a time-out:
+  - a simple lock spun on longer than `LockTimeOut` panics with "simple lock (0x…) deadlock detection, pc=0x…";
+  - `hw_lock_lock` panics with "timeout on attempt to acquire lock";
+  - `mapping_free` and `mapping_adjust` panic on a `hw_lock_to` time-out.
+
+Guessed:
+- **The path.** The copy holds no spin lock (`XenonPE_GPU.cpp:59-73` takes none), so the lock time-outs would need another holder. The direct path is `pmap_unnest`:
+  - processor 0 takes no interrupt for 0.3 to 0.7 s, so its `ruptStamp` does not move;
+  - a second processor that unnests a pmap processor 0 last used waits 0.25 s and panics.
+
+  Not read: whether processor 0's `ppUserPmapVirt` still names a user pmap while a kernel thread runs the copy (`pmap_switch`), and how often `pmap_unnest` runs on a desktop.
+- **It fits the record of 12-05,** but it is not proven: no panic text was photographed.
+  - Six processors under `gpudev` panicked within 20 to 55 s, twice. The copy was running there: the same 8 kexts without XenonCoreGraphics.
+  - `smp6c` ran two hours with six processors, and its copy was not on the processor (loop 2.42 s).
+- **Prediction:** the panic text reads "pmap_unnest: Other processor (0) did not see interruption request".
+- **A test that would decide it** (a sitting, the lead's and the owner's call; never `gpudev`/`gdvfix` as they stand): six processors on a profile that differs from a passing one only by the copy cut into bands of under 0.1 s each. Until then the rule of section 12 stands.
+
+**Keystrokes** (guessed; `IOUSBHIDDriver` not read):
+- A USB keyboard answers the host's polls with its current state. The controller polls in hardware, but the next read is queued only after Tiger has handled the last one.
+- So during a window, a key pressed and released after the first completed read is never seen.
+- At five keystrokes a second and a window of 0.3 to 0.7 s, most windows hold such a key. That fits the owner's "not even all keystrokes are registered".
+
+### (b) The desktop plan, cut down to what is left once the copy is fixed
+
+**Nothing of stages 1 and 2 runs before the fix.**
+- Every CPU-bound number is now inflated by 1 / (1 − f): 1.7 times at 720p, 2.4 times at 1080p.
+- The A1 baseline of 2026-12-04 has the copy in it as well.
+- The "before" is the lead's record: the loop, `kernel_task` and the ping.
+
+**The precondition** comes from the fix's own test (the `gpu` thread's criteria, not set here). In L0.2 at rest, `kernel_task` must be under 5%. Otherwise suspect 8 stays open and the rest waits.
+
+Dropped or changed:
+- **Suspect 8 (background work):** it was mostly the copy. Kept as one check in L0.2 (`kernel_task` and the top three at rest); no run of its own.
+- **A1 is no longer the reference.** W4's pass "within 10% of A1" becomes "the three runs within 10% of each other". The difference to A1 is then the copy's share of each scene: a direct answer to the owner.
+- **Scene 2 is dropped:** WindowServer used 0.43 s of 8.70 s there, so it is waiting, not work. Scenes 3 and 6 stay.
+- **W5:** TextEdit and Safari only (Calculator dropped); the cold launch and 3 warm ones.
+- **W2:** on the Xbox only (the G5's `sudo` needs a password), compared with what USB 2.0 can carry.
+- **W1 stays on the Xbox.** The finding's loop (2,500,000 additions, 2.41 s under `smp6c`) is not W1's program, so it gives no ratio to the G5's 2.19 s.
+
+What is left, about 16 minutes on the console instead of about 20, plus one sitting:
+- **Stage 0, looks, about 2 minutes:** L0.1 to L0.6 as written. L0.3 and L0.6 stay because they are cheap.
+- **Stage 1, the claim, about 8 minutes:** W1 on the Xbox, 3 runs of each program; W2, 3 runs.
+- **Stage 2, the claim and the `gpu` thread's word, about 6 minutes:**
+  - W4: scenes 3 and 6, 3 runs each, with `iostat`, `vm_stat` and `ps`;
+  - W5;
+  - W6: `sample`, for suspects 4 and 5.
+- **Stage 3, a sitting:** W7 on `smp6c`, which gives suspect 2. Its loop also checks the fix: the fixed `gdvfix` boot should run the sheet's loop within 5% of `smp6c`'s 2.41 s, so 2.53 s or less. Proposed to the `gpu` thread as one of its numbers.
+- **W8:** only if L0.5 shows the trap counter off.
+
+### (c) Every place in our drivers that turns interrupts off (`main` `94e63e8`)
+
+Found by `git grep` for:
+- `ml_set_interrupts_enabled(false|FALSE)`;
+- `IOSimpleLockLockDisableInterrupt`;
+- `mtmsr`/`mtmsrd`;
+- `disableInterrupt`;
+- `IOInterruptState`.
+
+The lengths are read from the code, or measured where marked.
+
+**XenonPlatform:**
+
+| Where | What | How long | When |
+| --- | --- | --- | --- |
+| `XenonPE_GPU.cpp:59-73` `refreshFramebuffer` | The whole screen, pixel by pixel | **0.29 s at 720p, about 0.7 s at 1080p** (measured by the lead) | Every W + 500 ms, from the boot to the shutdown, unless XenonCoreGraphics stops it |
+| `XenonPE_Patcher.cpp:82-94` `_xenonPageHasDcbz` (asm) | The fast scan of one page: EE, FP, DR and VEC off, 1,024 loads | About 10 µs per page (entry 2026-11-23) | Each new executable user page, with the fast scan on |
+| `XenonPE_Patcher.cpp:609-627` (via `ml_phys_read`) | The slow scan and the patch: interrupts off inside each `ml_phys_read` for one word | One load each (on for the rest; about 405 µs per page in all) | Pages with a hit, and 1 in 16 clean pages in statistics builds |
+| `XenonPE_Patcher.cpp:193-195` `flushPatchCount` | One increment under `sFlushPatchLock` | Nanoseconds | Each flush machine call |
+| `XenonPE_Patcher.cpp:217` | The machine call enters with interrupts off and turns them on as its first step | A few instructions | Each flush machine call |
+| `XenonPE_Patcher.cpp:288-305`, under the lock of `:316-323` | Installs the flush patch: the stub words, one `ppcCalls` entry, one branch, the icache | Microseconds | Once per boot |
+| `XenonPE_Patcher.cpp:373-378` | Installs the emulation counter: 3 words | Microseconds | Once per boot |
+| `XenonPE_Patcher.cpp:384` `recordPatchedWord` | One log entry under `sPmapStatsLock` | Nanoseconds | Statistics builds, at most 128 entries |
+| `XenonPE_Patcher.cpp:423-425` `serializeProperties` | A copy of the statistics struct | Nanoseconds | Each `ioreg` read, statistics builds |
+| `XenonPE_Patcher.cpp:645` | The statistics of one page | Nanoseconds | Each scanned page, statistics builds |
+| `XenonPE_Patcher.cpp:740-748` `routeFunction` | 4 words and the icache | Microseconds | Once per routed function, at start |
+| `XenonSMP.cpp:267` | Parks a secondary processor: its own interrupts stay off until it is started again | As long as it is parked | Only with the SMP keys, never on processor 0 |
+| `XenonSMP.cpp:289-296` `XenonSMPIdle` | The idle spin | 10 µs (500 ticks) | Only with `XenonSMPIdleLow` |
+
+**The other kexts of `gdvfix`:**
+- XenonSMC:
+  - `XenonSMC_Private.cpp:133-147` `writeMessage`: the lock is held only to check the FIFO again and write 4 words. The wait is outside the lock since `smp6c`.
+  - `:152-159`, `:168-182`, `:185-203`, the HDMI I²C exchange: the lock is dropped around each `IOSleep(1)`.
+  - `:214-` `readMessage`: 4 reads.
+- XenonPCI (`XenonPCI.cpp:82, 101, 117, 136, 152, 171`): one configuration access under `_lock` each (`:82-85` read; the others have the same form).
+- XenonAudio (`XenonAudioDevice.cpp:301`): `disableInterrupt(0)` masks its own interrupt source, not the processor.
+
+**Not in `gdvfix`:**
+- `XenonAudioProbe` and `XenonSMPProbe`: probe kexts.
+- XenonCoreGraphics: no interrupts-off site at all.
+
+**Result:** only `refreshFramebuffer` holds interrupts off for long. It is longer than the next one, a page scan of about 10 µs, by a factor of about 30,000 to 70,000.
+
+## 2026-12-06: Where the time goes on the default desktop: a measurement plan (written before any run)
+
+The owner asked at 13:17: "Could it be that some kind of loaded driver is missing and therefore the xbox is so super slow?" The lead asked at 13:20 for a plan to answer it. The aim is one table that says, measured, how much of the slowness comes from each suspect:
+- one processor of six;
+- no drawing by the GPU;
+- no AltiVec;
+- the USB disk;
+- 285 MB of memory;
+- plus three suspects of mine: the core's own speed, the emulated `dcbz` in CoreGraphics' fills, and background work.
+
+Written at 13:30, before any run. Nothing ran for it yet.
+
+### What is already known (records, not new runs)
+
+- **The software desktop's baseline:** the `gpu` thread's run A1 (`gpu-work/a02/baseline.txt`, 2026-12-04, its `scenes.sh` with `desk-drive`, 3 runs per scene). Medians of wall time and WindowServer CPU time:
+
+  | Scene | Wall | WindowServer CPU |
+  | --- | --- | --- |
+  | 2, menu | 8.70 s | 0.43 s |
+  | 3, move a window | 16.57 s | 7.84 s |
+  | 4, resize | 17.78 s | 4.48 s |
+  | 6, Dock magnification | 18.91 s | 14.49 s |
+  | 7, genie | 8.92 s | 1.00 s |
+
+  So in the Dock scene WindowServer alone takes 77% of the wall time, and in the window move 47%.
+- **App launches** (entry 2026-11-23, fast scan on), warm medians: Terminal 1.11 s, TextEdit 1.36 s, Safari 1.85 s, Calculator 1.64 s.
+- **An emulated `dcbz`** costs about 1.4 µs (entry 2026-11-23: 1,365.9 ns against 6.0 ns on the G5).
+  - All 41 patched words are in CoreGraphics' fill routines (`CGSFillDRAM64` 34, `vec128CGSFill8by1` 4, `vec128CGSFillDRAM64` 2, `CGSFillDRAM8by1` 1).
+  - A TextEdit launch had up to 191,094 traps (about 0.27 s).
+  - Arithmetic, not measured: a full 1280 × 720 fill through `CGSFillDRAM64` would be 115,200 traps, about 0.16 s.
+- **Memory:** `hw.memsize` 285,212,672 (272 MiB) on `gdvfix` (the `firmware` thread's sheet).
+- **The G5,** the reference: 2 × 2.0 GHz, AltiVec, 9.5 GiB (13:25).
+
+### The suspects, and how each one's share is measured
+
+**The fixed work.** Every share below is a share of the wall time of the fixed work (W4 and W5, defined in the next section).
+- A suspect **explains** the slowness at 20% or more, **contributes** at 5% to 20%, and does **not** matter below 5%.
+- The work is **CPU-bound** if `iostat` shows less than 5% idle during it.
+- It is **I/O-bound** if more than 30% is idle while the disk transfers.
+
+| # | Suspect | Measured by | The share |
+| --- | --- | --- | --- |
+| 1 | The core's own speed (not a driver) | W1: the same CPU-only programs on the Xbox and on the G5 | The time ratio. It scales everything else. |
+| 2 | One processor of six | `iostat` idle during W4/W5, and per-process CPU times (`ps` before and after); later W7 on `smp6c` | Upper bound: CPU time of everything but the busiest process / wall. Measured: W7's wall time against W4/W5's. |
+| 3 | No drawing by the GPU (no Quartz Extreme; L0.5 checks) | WindowServer's CPU time in W4 | Upper bound: WindowServer CPU / wall |
+| 4 | The emulated `dcbz` in CoreGraphics' fills (platform) | `sample` (W6): share of samples in `CGSFill*` and `vec128CGSFill*`. The kernel's emulation is counted at the user's address. Then W8's trap count × 1.4 µs, if the counter is on (L0.5) | traps × 1.4 µs / wall, or the sample share |
+| 5 | No AltiVec (`hw.vectorunit` 0; the code takes its scalar paths) | `sample` (W6): share of samples in routines with vector versions (`bcopy`/`memcpy`/`memset`/`bzero`, `CGSBlt*`, `CGSFill*`, `CGSConvert*`, `vImage*`, other `vec128*` names). The G5 shows which ones it runs with vectors. | Upper bound: that share × (1 − 1/k). k is the vector speedup, unknown on the Xenon, so k = 2 and k = 4 are given as a range. |
+| 6 | The USB disk | W2: raw read rate against the G5's disk. `iostat` during W4/W5: seconds idle while the disk transfers. Cold minus warm launch (W5) | idle-with-transfer seconds / wall; cold − warm / cold |
+| 7 | 285 MB of memory | `vm_stat` pageins and pageouts during W4/W5; swap files | pageouts > 0 means paging. Share: pageins × W2's time per 4 KiB / wall |
+| 8 | Background work (Spotlight's `mds`, `kextcache`, crash reports, …) | L0.2 and L0.6 at rest; CPU time of processes that are not part of the work, during W4/W5 | their CPU time / wall |
+
+**Whether a driver is missing** is answered by L0.4 and L0.5 alongside the table:
+- the USB disk at high speed or not (480 or 12 Mbit/s);
+- Quartz Extreme reported;
+- the trap counter and the fast scan on;
+- the kext list against `gdvfix`'s.
+
+### The runs, in stages
+
+**Stage 0: looks only.** Allowed whenever no claim says `quiet=yes`, about 2 minutes. To keep its clock looks undisturbed, not within a minute of an SC-4 look: SC-4 looks at :22:31 plus multiples of 10 minutes.
+- L0.1: `desk.sh state` names the boot: kind, uptime, profile.
+- L0.2 at rest, 60 s, nobody at the console:
+  - `iostat -w 5 -c 13` (CPU user/sys/idle and the disk);
+  - `top -l 2 -s 30 -n 12 -o cpu`;
+  - `ps -axo pid,time,command` at both ends.
+- L0.3 memory: `vm_stat` at both ends of L0.2; `sysctl hw.memsize vm.swapusage`; `ls -l /private/var/vm`.
+- L0.4 disk and USB: `df -k /`; `diskutil list`; `ioreg -p IOUSB -w0 -l` (product names and device speeds).
+- L0.5 configuration:
+  - `sysctl hw.ncpu hw.availcpu hw.vectorunit hw.cpufrequency hw.cachelinesize`;
+  - `kextstat` (count, non-Apple list);
+  - `ioreg -l -w0 -c XenonPE` (the pmap properties: trap counter, fast scan);
+  - `system_profiler SPDisplaysDataType` (Quartz Extreme);
+  - whether Tiger's `ps` has `utime` and `stime`.
+- L0.6: the processes that took the most CPU time since the boot (`ps -axo time,command`, sorted).
+
+**Stage 1: the claim, no drawing, no restart,** about 10 minutes, on `gdvfix`.
+- W1, CPU only, 3 runs each on the Xbox and on the G5 (its load checked first):
+  - `perl -e '$s=0; for $i (1..3000000) { $s += ($i*$i) % 7 } print $s'`;
+  - `gzip -9 -c` of a fixed 16 MiB file made by `perl` in `/tmp` (read once before, so it is cached), to `/dev/null`.
+  - Pass: the three runs within 5% of each other; the reported number is the median ratio.
+- W2, disk: `sudo dd if=/dev/rdiskN of=/dev/null bs=1048576 count=256` (read only, the system SSD's whole-disk node from L0.4), 3 runs. The same on the G5's system disk.
+
+**Stage 2: the claim, and the `gpu` thread's word (it is drawing),** about 8 minutes, the same boot as stage 1.
+- W4: scenes 2, 3 and 6 of the `gpu` thread's `scenes.sh` (its tool and its `desk-drive`, unchanged), 3 runs each. Alongside: `iostat -w 1`, `vm_stat` and `ps -axo pid,time,command` before and after each run (nothing heavy runs during it). Pass: the walls within 10% of A1's medians above, or the difference named.
+- W5: launches of TextEdit, Safari and Calculator. The first launch since the boot is the cold one, then 3 warm ones. Time to the first window by `osascript`, as on 2026-11-23, with the same recording.
+- W6, apart from the timed runs because `sample` slows what it watches:
+  - `sudo sample WindowServer 10` during scene 3 and during scene 6;
+  - `sample` of TextEdit during a launch;
+  - on the G5, `sample` of its WindowServer during a comparable window move only if its console is logged in. Otherwise the names of its vector routines come from `nm` on its CoreGraphics.
+
+**Stage 3: a sitting, only on the lead's and the owner's word (restarts).**
+- W7: stages 1 and 2 on `smp6c`, six processors (never more processors on `gdvfix`/`gpudev`). This gives suspect 2 measured.
+- W8: if L0.5 shows the trap counter off on `gdvfix`, the same scenes on a profile with `XenonPmapStats` on, to count traps per scene. That profile is composed by the rule, from `gdvfix`'s mkext with one key changed. If the counter is on already, W8 is part of stage 2.
+
+**What it cannot show:**
+- what a GPU-drawn desktop would do: suspect 3 gives an upper bound only; the `gpu` thread's composite runs give the rest;
+- the vector speedup on the Xenon (k is a range);
+- six processors' contention inside a core (only W7 shows the sum).
+
+The results go into this log, with one table, and a note to the lead.
+
+### Results so far
+
+**W1 on the G5,** 13:28 (load 0.01; perl 5.8.8, gzip 1.3.10). Input `b4bb2cca15919b198020802174304fee`, 16,777,216 bytes; its `gzip -9` output is `8dc42fb1…`.
+
+| | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- |
+| perl loop (real / user) | 2.186 / 2.175 s | 2.193 / 2.179 s | 2.199 / 2.187 s |
+| `gzip -9` of 16 MiB (real / user) | 6.638 / 6.616 s | 6.640 / 6.617 s | 6.640 / 6.617 s |
+
+Each set is within 1%. The perl result is 7707678 in all three runs.
+
+**W2 on the G5 is dropped.** Its `sudo` asks for a password, so its raw disk cannot be read. The Xbox's raw rate will be compared with what USB 2.0 can carry instead.
+
+## 2026-12-06: Time base study (SC-4): where Tiger's rate comes from, what it changes, why `IODelay(10000)` took 65.7 ms; SC-4's method
+
+Host lane only, 12:58 to 13:15. Nothing ran on the Xbox: `network` held the desk with `quiet=yes`, and the lead asked for nothing on the console until it sends word. My gated clock run of 12:44 was stopped at 12:58. It had two looks, in two different boots, so it gives no rate.
+
+**Sources.**
+- xnu-792.24.17 (Tiger 10.4.11's kernel), read on the web with the owner's terms of 12:24 (public source, nothing saved): `osfmk/ppc/rtclock.c`, `osfmk/kern/clock.c`, `osfmk/kern/sched_prim.c`, `osfmk/kern/sched.h`, `osfmk/kern/thread.c`, `pexpert/gen/bootargs.c`, `iokit/Kernel/IOLib.c`, `IOService.cpp`, `IOServicePrivate.h`, `IOStartIOKit.cpp`, `bsd/kern/bsd_init.c`, `kern_sysctl.c`. The pages show no line numbers, so the functions are named instead.
+- libxenon: `libxenon/drivers/ppc/timebase.h` and `drivers/time/time.c` (github.com/Free60Project/libxenon, master).
+- Not found: the Free60 Linux device tree for the Xenon (404). Xenia has no constant: its guest tick rate is the host's.
+- Our own sources: `main` `94e63e8` and the boot archive `XGDV.MKE`.
+
+### 1. Where Tiger takes the time base rate from on this machine
+
+Read:
+1. **OpenBIOS** declares `XBOX360_TIMEBASE_FREQ 50000000` (`arch/ppc/xbox360/xbox360.h:26`) and writes it into the CPU node as `timebase-frequency` (`init.c:572-583`). The same tree says `clock-frequency` 3,200,000,000 and `bus-frequency` 200,000,000 (the lead's note to `firmware`, 12:41).
+2. **Tiger copies the value:** `pe_identify_machine()` (pexpert, ppc) copies `timebase-frequency` from the node of type `cpu` into `gPEClockFrequencyInfo`. Nothing in Tiger measures or corrects it. `hw.tbfrequency` shows it: 50,000,000 (the `audio` note of 12:43).
+3. **`rtclock.c` derives its divisors once,** in `timebase_callback`: `numer = timebase_den * NSEC_PER_SEC`, `denom = timebase_num`, `rtclock_sec_divisor = timebase_num / timebase_den`. It refuses only a `den` outside 1 to 4 or a `num` below `den`, so 49,875,000 would be accepted.
+4. **Every conversion uses that divisor:**
+   - `absolutetime_to_microtime`, `clock_get_calendar_microtime`: ticks / `rtclock_sec_divisor`;
+   - `clock_interval_to_absolutetime_interval`: interval × `rtclock_sec_divisor`;
+   - `mach_timebase_info` hands `numer`/`denom` to user programs.
+5. **XenonPlatform neither reads nor changes the rate** (`git grep` on `main`). It only replaces `cpu_sync_timebase` for SMP ("all six time bases are already synchronized in hardware", `XenonSMP.hpp:40`). Two constants assume 50 MHz:
+   - `kXenonPanicSinkTicksPerMs` 50000;
+   - the patcher's scan times ("50 MHz timebase ticks", `XenonPE_Patcher.cpp:38`).
+6. **libxenon,** the Free60 library for the console's homebrew, uses `#define PPC_TIMEBASE_FREQ (3192000000LL/64LL)`, which is 49,875,000 Hz. Its `udelay` counts with it.
+7. **Other sources disagree.** The `firmware` thread read more at fixed commits (its note to the lead, 13:11):
+   - XeLL-Reloaded's `source/lv1/time.c` and its `xenon.dts` say 50,000,000, and so does the Xbox 360 Linux patch.
+   - libxenon itself had 49,875,000 in 2009, 50 MHz from 2010, and 49,875,000 again since 2011-09-13 ("preciser frequency").
+   - None of them shows a measurement.
+
+So the sources disagree by 0.25%, and the console must decide (SC-4).
+
+### 2. What a wrong declared rate changes
+
+Read: if the real rate is r and Tiger is told 50 MHz, every conversion between ticks and time is off by the factor r / 50 MHz. The hardware is not affected: the time base and the decrementer count at the real rate; only Tiger's reading of them is wrong. At 49,875,000 Hz:
+
+| What | Effect (read: the path; the size is arithmetic) |
+| --- | --- |
+| The calendar: `date`, `gettimeofday`, file times, `system.log` | Slow by 0.25%: 9.0 s per hour, 3 min 36 s per day. Set from the SMC only once per boot, then never corrected (details below). |
+| `kern.boottime` | The SMC's whole seconds at that call (`rtclock_boottime`, `kern_sysctl.c` `KERN_BOOTTIME` → `boottime_sec()`). The uptime counts slow as well. |
+| Every wait and timeout: `IODelay`, `IOSleep`, timers, `thread_call`, `nanosleep`/`select`, lock time-outs, the scheduler's 10 ms quantum | Each deadline is now + interval × `rtclock_sec_divisor`, so each lasts 0.25% longer in real time (10 s → 10.025 s) |
+| User programs that convert `mach_absolute_time` (Core Audio's host time, animation timing) | Off by the same 0.25% |
+| `hw.tbfrequency`, and `hw.cpufrequency`/`hw.busfrequency` if the core clock is 3.192 GHz | Show the declared values (cosmetic) |
+
+The calendar in detail (read):
+- It is set once per boot: `bsd_init()` calls `IOKitResetTime()`. That waits for the `IORTC` resource (XenonSMC publishes it) and for `IONVRAM` (XenonPE publishes it, so there is no 30 s wait), then calls `clock_initialize_calendar()`.
+- `clock_initialize_calendar()` is the only caller of `PEGetGMTTimeOfDay` (the comment there says "at boot or wake"). That ends in `XenonPE::getGMTTimeOfDay` → `PE_read_write_time_of_day` → XenonSMC `0x04`.
+- `settimeofday` and `adjtime` (`date`, `ntpd`) change the calendar. XenonSMC's write of the time sends nothing (entry SC-1 below), so the SMC keeps its own time.
+
+Guessed:
+- None of these effects harms anything at 0.25%, except the calendar, which runs 9 s an hour slow.
+- Core Audio's HAL would see the audio clock 0.25% fast against host time (48,120 Hz for 48,000 Hz) and correct for it with its rate scalar. I did not read that.
+
+### 3. Why `IODelay(10000)` could last 65.7 ms
+
+The `audio` thread's measurement (its note of 12:43, `au1`, one processor): `mftb` read around `IODelay(10000)` counted 3,285,846 ticks, which is 65.7 ms at 50 MHz.
+
+Read: the path of `IODelay`.
+- `IODelay(us)` is `delay_for_interval(us, kMicrosecondScale)` (`IOLib.c`). That computes the deadline (now + interval in ticks at the declared rate) and calls `clock_delay_until` (`clock.c`).
+- `clock_delay_until` spins (`machine_delay_until`, a loop on `mach_absolute_time`) only in three cases: the wait is shorter than 8 × `sched_cswtime`, preemption is disabled, or interrupts are off. Otherwise it calls `assert_wait_deadline(deadline - sched_cswtime)` and `thread_block`: **the thread leaves the processor.**
+- `sched_cswtime` is one context switch, measured once by `time_cswitch()`.
+
+Read: how the thread gets the processor back.
+- At the deadline the timer wakes it: `thread_timer_expire` → `clear_wait_internal` → `thread_go` → `thread_setrun(SCHED_PREEMPT | SCHED_TAILQ)`. That puts it at the **tail** of its priority's run queue.
+- It takes the processor at once only with a strictly higher priority. At equal priority it waits until the running thread is past its first timeslice (`csw_needed` in `sched.h`, `csw_check`: `>` on the first timeslice, `>=` after).
+- The quantum is 10 ms (`DEFAULT_PREEMPTION_RATE` 100).
+- Drivers' `start()` runs on IOKit's config threads (`IOService::startCandidate`). There are up to 32 of them (`kMaxConfigThreads`, 4 only with `LESS_THREAD_CREATE`). They are made by `IOCreateThread` → `kernel_thread_start` with priority −1, which means the kernel task's priority. So the drivers that start in parallel share one priority. The value of that priority was not read.
+
+Read: what the measurement can show. A correct `IODelay(10000)` lasts 500,000 ticks by construction, because its deadline is computed at the declared rate. So this method compares the time base with itself. At best it returns 50,000,000, whatever the real rate.
+
+Guessed: the cause.
+- 65.7 ms is 10 ms of waiting plus about 55.7 ms in the run queue. During the boot, with one processor, other config threads were runnable at the same priority (SATA, DVD, Ethernet, framebuffer and USB drivers starting).
+- Each of them holds the processor for up to one quantum before the woken thread gets in. Five or six quanta account for the 55.7 ms.
+- A thread that spins, or that keeps interrupts off, makes it longer: with interrupts off, even the timer interrupt waits.
+- This agrees with the `audio` thread's reading: the measuring thread lost the processor.
+
+Guessed: what it is not.
+- Not a time base running 6.6 times fast. The time base is a hardware counter. The kernel writes it only in `cpu_init`, when a parked processor starts again (entry 2026-11-25 below), and that does not happen with one processor. The calendar of that boot was 3.8 s behind the PC after 1,541 s, which is what −0.25% predicts.
+- The `system.log` stamp 12:19:32 is probably when `syslogd` took the line from the kernel's buffer, not when the measurement ran. I did not read `syslogd`.
+
+Guessed: the `audio` thread's new form (`audio/au1-silence-start`: eight `IODelay(1000)`, the shortest counts).
+- 1 ms is still far above 8 context switches, so each wait still blocks.
+- It still compares the time base with itself: about 50,000 ticks per millisecond, up to one `sched_cswtime` short, because the wait ends at deadline − `sched_cswtime`.
+- So a value like 49,9xx,000 from it would not be evidence for the real rate. Only an outside clock shows that.
+
+### 4. The lead's three remarks of 12:54 (on `c595497`)
+
+1. The poll's send wait is 10000 steps of `IODelay(1)` (`kXenonSMCSensorWriteTimeout`; the default for other messages is 10,000,000 steps, "10 s").
+   - Read: 1 µs is below 8 × `sched_cswtime`, so each step spins and never blocks.
+   - The work loop can lose the processor only at the end of its quantum.
+   - So the wait lasts at least 10 ms, is bounded by the count, and was not measured on the console.
+   - Said at the constant in a comment, `platform/sc3-smc-watch` `d35bc12`. The comment changes no code: no `__LINE__` in the sources; not rebuilt.
+2. `smcsen` booted the key-on path. The key-off path of 0.0.5d2 was read, not booted. A default archive with 0.0.5d2 needs a test of its own.
+3. No source gives the scale of the fraction byte. Until one does, the published hundredths are sure to the whole degree only; `SMCTempReply` keeps the raw bytes.
+
+### 5. SC-4's method, with numbers, written before the measurement
+
+**What is measured.** The slope of (the Xbox's calendar − the PC's clock) over one hour of one boot. If the real rate is r, the slope is r / 50,000,000 − 1, so r = 50,000,000 × (1 + slope).
+- r = 49,875,000 (libxenon) gives −2500 ppm, which is −9.0 s in the hour.
+- r = 50,000,000 (OpenBIOS) gives 0.
+- The earlier evidence:
+  - the lead's −19 s over 8,583 s (−2210 ppm);
+  - my reading of the `quick.sh` pairs of the 09:28 boot, about −24 s over 8,514 s (−2800 ppm). Those pairs carry a bias of 1 to 5 s.
+
+**Conditions.**
+- The chain's last boot (`gdvfix`), any uptime, on the lead's word.
+- Looks only, never under another thread's `quiet` claim: the tool checks the desk before each look and skips it.
+- The PC's clock is synchronized by NTP (the tool records it at the start and the end).
+
+**The run:**
+```sh
+XenonSMC/tools/clock-rate.sh -n 7 -i 600 OUT   # platform/sc3-smc-watch, 4a9a487
+```
+- 7 looks, one every 600 s, 0 to 3,600 s.
+- Each look is one SSH command of about 1.2 to 1.6 s. It reads `kern.boottime` and counts `ntpd` processes, then reads the time with perl's `Time::HiRes` as its last step.
+- Each look adds one SSH login to the Xbox's logs. Nothing is sent to the SMC.
+
+**Precision.**
+- The reading is the last step before the reply, so the "end" offset (Xbox − PC after the reply) has only the reply's travel and the SSH close in it. My guess is under 0.05 s of spread.
+- With 7 looks over 3,600 s, Σ(t − t̄)² = 1.008 × 10⁷ s², so σ(slope) = σ(look) / 3,175 s:
+  - about 16 ppm for 0.05 s (the end fit);
+  - about 60 to 90 ppm for the midpoint fit (0.2 to 0.3 s of spread from the round trip).
+- Even a worst case of ±0.8 s per look, each error with the sign that hurts most, would leave ±570 ppm (0.8 s × Σ|t − t̄| of 7,200 s / 1.008 × 10⁷ s²). That is far from the 2,500 ppm between the two candidates.
+- On 7 synthetic looks (true −2500 ppm, round trips 1.2 to 1.6 s, 0 to 10 ms of jitter at the end) the tool gave −2499.2 ppm (end) and −2514.1 ppm (midpoint).
+
+**Valid only if:**
+- at least 5 looks fall in one boot (the same `boot` field) and span at least 3,000 s;
+- `ntpd` is 0 in every look (amended at 13:47: no look shows a system peer; see the amendment below);
+- the PC is synchronized at the start and the end;
+- the largest residual of the end fit is at most 0.2 s;
+- the end and midpoint slopes agree within 300 ppm.
+
+Otherwise the numbers are reported and nothing is decided. If a `quiet` claim takes away so many looks that fewer than 5 remain, the run is repeated.
+
+**Decision:**
+- **A:** end slope −2500 ± 200 ppm.
+  - The real time base is 49,875,000 ± 10,000 Hz.
+  - The finding goes to `firmware` (`XBOX360_TIMEBASE_FREQ` 49875000, their change and their console test).
+  - After the change, the same run should give |slope| ≤ 100 ppm.
+- **B:** |slope| ≤ 200 ppm. The declared 50 MHz is right and the morning's loss had another cause (to be found; no firmware change).
+- **C:** anything else. Report r = 50,000,000 × (1 + slope) and run again before any change.
+
+**The SMC's clock as a second witness, without sending anything new.**
+- Read: within a boot the kernel never reads the SMC's clock again (section 2). Reading it would mean sending `0x04` from a tool or a second driver, which is not allowed and not needed.
+- What remains: the end fit's offset at the boot time (`boot` field) is the SMC's error at that boot, less the truncation to whole seconds (0 to 1 s).
+- Expected (a guess): within ±1 s.
+- Today's two looks, taken with −2500 ppm, both give about +0.05 to +0.07 s at their boots:
+  - `au1`: end offset −3.800 s at 1,541 s;
+  - `nw1t`: end offset −0.267 s at 134 s.
+- These are consistent, but two looks in two boots cannot fix the rate, because each boot has its own unknown intercept. They are not a measurement.
+
+**With the `firmware` thread's test.**
+- The `firmware` thread's criteria for its candidate (`claude/timebase-rate` `1618c50`, which declares 49,875,000; `session-baseline/2026-12-06-timebase/criteria.md`, 13:10) need an hour of drift on `gdvfix` (R0) and an hour on the candidate (R1).
+- Their criteria say this method governs where the two differ. So this run is their R0, and the same tool gives R1. Their P9 (R1 − R0 = +2506 ± 250 ppm) reads directly from the end slopes.
+- The difference: their P10 accepts 49,875,000 if |R1| ≤ 600 ppm, a band set by whole-second readings. With millisecond readings this method separates the candidates at ±200 ppm (decision A).
+- Example: the morning's record (−2210 ppm, if confirmed to ±20 ppm) would pass their P10 (R1 about +290 ppm) and give C here. That would mean a real rate near 49,889,000 that neither source names.
+- Which value is then declared is the `firmware` thread's, the lead's and the owner's call.
+
+The second way in the earlier plan (a tool that prints `mftb`) is dropped. The calendar read to the millisecond carries the same information through the declared rate.
+
+**Amendment, 13:47, before the valid run: `ntpd` runs on the Xbox.**
+
+A look at 13:41:39 on the `gdvfix` boot of 13:15:57, after the first clock run's one look reported `ntpd 1`:
+- `ntpd -c /private/etc/ntp-restrict.conf -f /var/run/ntp.drift -p /var/run/ntpd.pid`, started 13:16:37 (`TIMESYNC=-YES-`).
+- Server `time.euro.apple.com minpoll 12 maxpoll 17`, which means one poll every 4,096 s at the most.
+- `ntpq -pn`: one peer, `17.253.14.37`, stratum 1, reach 1, last poll 1,499 s before, offset 0.107 ms, no system peer.
+- No drift file.
+- So `ntpd` has polled once since its start and does not adjust the clock.
+
+Read (general `ntpd` behaviour, not read in Tiger's source): `ntpd` slews or steps the clock only once it has chosen a system peer, which takes several polls. At 4,096 s per poll, that is hours. The morning's 19 s loss in 2 h 23 min fits: the clock was not corrected then.
+
+The amended rules:
+- **Validity:** the rule "`ntpd` is 0 in every look" becomes "no look shows a system peer (tally `*` or `o`)". The tool records `ntpd`'s peer line at every look (`325d348`: tally, reach, offset, seconds since the poll) and warns if a system peer appears.
+- **A second witness, better than the SMC's:**
+  - `ntpd`'s first poll after the boot measures the Xbox's offset against a stratum 1 server, to about a millisecond.
+  - On this boot that was +0.107 ms at about 13:16:40, so the clock was within 0.1 ms of NTP time 43 s after the boot. Who set it so exactly is not read: the SMC gives whole seconds only, so something synchronized it at the start.
+  - The end fit's intercept at that poll must agree with `ntpd`'s offset within 0.1 s. Otherwise the run is reported, not decided.
+- **The SMC's witness above is withdrawn:** the clock is set early in each boot to better than the SMC's whole second, so the intercepts of +0.05 and +0.07 s say nothing about the SMC.
+
+**Evidence from this boot** (not the measurement: one look against `ntpd`'s zero point):
+- end offset −2.403 s at PC time 1796560352.4, 952 s after the poll;
+- so −2.403 s / 952 s = −2,523 ppm, ±55 ppm if the end offset is good to 0.05 s (a guess).
+- That is inside decision A's band and 300 ppm from the morning's −2,210 ppm. The valid hour decides.
+
+**The first run's record** (ended 14:22:57; `sc4-gdvfix-1315.txt` in my scratchpad):
+- Look 1 was skipped under a quiet claim.
+- Looks 2 and 3 fell on the boot of 13:15:57, 602 s apart: end offsets −2.403 s and −3.914 s.
+- Looks 4 to 7 got no answer: the Xbox was restarting into `tw1`, or was off.
+- End fit over the two looks: **−2,509 ppm**. The midpoint fit gives −1,752 ppm, because look 3's round trip was 2.1 s.
+- From `ntpd`'s zero point, look 3 gives −3.914 s / 1,555 s = −2,518 ppm.
+- The tool's "ntpd ran" line comes from the old code, which this instance still ran. The amended rule replaces it: no system peer was seen.
+- Not the valid measurement, which needs 5 looks over at least 3,000 s.
+
+**The second run's record** (the lead's 16:44, "start the SC-4 hour now on this boot"):
+- Run: `clock-rate.sh -n 7 -i 600` (`325d348`), 16:43:54 to 17:44:03.
+- Output: `sc4-gdvfix-1637.txt` in my scratchpad, MD5 `9ae471a7…`.
+- The boot: `gdvfix`, 16:37:32, one processor, 1280x720, so the screen copy took about 40% (entry "The screen copy with interrupts off").
+
+| Look | PC time (end) | Boot | Round trip | End offset | `ntpd` peer line |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 16:43:55 | | | skipped: `audio` held the Xbox with `quiet=yes` | |
+| 2 | 16:53:56 | 16:37:32 | 1.282 s | −2.402 s | no tally, reach 1, +3.482 ms, 950 s ago |
+| 3 | 17:03:58 | 16:37:32 | 1.887 s | −3.915 s | the same poll, 1550 s ago |
+| 4 | 17:14:00 | 16:37:32 | 2.289 s | −5.429 s | the same poll, 36 min ago |
+| 5 | 17:24:01 | 16:37:32 | 1.336 s | −6.939 s | the same poll, 46 min ago |
+| 6 | 17:34:03 | **17:32:14** (`rfsh1`) | 1.738 s | −0.231 s | another poll, −1.528 ms, 81 s ago |
+| 7 | 17:44:03 | | | skipped: `audio` held the Xbox with `quiet=yes` | |
+
+The fits of the 16:37:32 boot (looks 2 to 5, 1,806 s):
+- **End fit: −2,512.9 ppm, largest residual 0.001 s.**
+- Midpoint fit: −2,466.2 ppm, largest residual 0.280 s; the round trips vary from 1.28 to 2.29 s.
+- `ntpd`'s only poll on this boot was 31.9 s after the boot, offset +3.482 ms. So the Xbox's clock was 3.5 ms behind.
+- The end fit gives −0.009 s at that poll, 5.5 ms from `ntpd`'s value.
+- From `ntpd`'s zero point:
+  - looks 2 to 5 give −2,518.4, −2,516.6, −2,515.8 and −2,514.8 ppm;
+  - a fit through the zero point and the 4 looks gives −2,514.7 ppm over 2,758 s, largest residual 0.002 s.
+- In Hz: 50,000,000 × (1 − 0.0025129) = **49,874,350 Hz**. That is 13 ppm below libxenon's 49,875,000, about what a crystal's tolerance allows (a guess; no data sheet read).
+
+The rules written before the run:
+
+| Rule | Result |
+| --- | --- |
+| At least 5 looks in one boot over at least 3,000 s | **Fail:** 4 looks over 1,806 s. Look 1 was skipped under a quiet claim, and the boot ended between 17:24:01 and 17:32:14 (the restart into `rfsh1`). With `ntpd`'s zero point as a fifth point: 2,758 s, still short. |
+| No system peer in any look | Pass: no tally in any look, reach 1 |
+| The PC synchronized at the start and the end | Pass |
+| The end fit's largest residual at most 0.2 s | Pass: 0.001 s |
+| The end and midpoint fits within 300 ppm | Pass: 47 ppm apart |
+| The end fit at `ntpd`'s first poll within 0.1 s of `ntpd`'s offset | Pass: 5.5 ms apart |
+
+**So by the rule written before it, this run decides nothing, and the rule says to repeat it.** The numbers lie in decision A's band (−2,500 ± 200 ppm).
+
+What the two runs together show (arithmetic):
+- The first run (boot 13:15:57, 1080p, the copy at about 59%) gave −2,509 ppm (end fit, two looks) and −2,518 ppm (from `ntpd`'s zero point).
+- This run (720p, the copy at about 40%) gave −2,513 and −2,515 ppm.
+- **The two boots agree within 10 ppm, with very different shares of time with interrupts off.** That is the measured form of what the source says: the copy does not change the clock's rate.
+- The spread the rule allowed for was much larger than what was measured:
+  - The residuals are 1 to 2 ms, against the 50 ms the method guessed and the 0.2 s it allows.
+  - With 4 looks over 1,806 s, Σ(t − t̄)² = 1.81 × 10⁶ s², so a 2 ms error per look gives σ(slope) ≈ 1.5 ppm.
+  - The 3,000 s minimum was set for errors of 50 ms and more.
+- Whether to accept A on these two boots, or to repeat the hour as the rule says, is the lead's call. It is not decided here.
+
+Look 6 (the `rfsh1` boot, 109 s after its start) gives no rate:
+- It is a single look.
+- It is earlier than the method's "at least 5 minutes after SSH answers".
+- From that boot's `ntpd` poll it would give −2,860 ppm over 81 s. That figure is not a measurement: the poll's age is whole seconds and was read before the time.
+
+**Amendment, 18:22, before the third run: a boot that is not the base state.** The lead asked at 18:22 for the hour on the `au5` boot of 17:56:14:
+- the default set, with XenonPlatform from `XRF1.MKE` (`bdee019`: the screen copy in bands of 16 rows, interrupts on, longest burst 8.3 ms);
+- XenonAudio from `audio/au1-silence-start` `dbd30c4`;
+- the firmware is `GDVFIX.ELF`'s with another archive name.
+
+The method named "the chain's last boot (`gdvfix`)". The run measures the real time base rate against the declared one. Three things could make the profile matter:
+1. **The declared rate.** Read: Tiger copies it once from the firmware's `timebase-frequency`. My look at 18:22:07 shows `hw.tbfrequency: 50000000`, the same as `gdvfix`'s.
+2. **The real rate.** It comes from the console's crystal and clock chain. No driver sets it (guessed; nothing in our sources writes a clock generator).
+3. **Anything that writes the time base or the calendar during the run.** Read, by `git diff origin/main` of the two changed kexts:
+   - `bdee019` only reads the time base (`mftbu`/`mftb` in the panic record);
+   - `dbd30c4` only reads it (`mftbu`, its delay counts).
+
+   Neither has an `mttb`, a calendar write or a call to `settimeofday`/`adjtime`. The other six kexts are `XGDV.MKE`'s. `ntpd` runs as before: one peer, no tally, reach 1, polled 1,521 s before my look, offset +2.965 ms.
+
+So the profile does not matter for the rate: read for 1 and 3, guessed for 2.
+- **The condition now reads:** a boot whose firmware declares 50,000,000 Hz and whose drivers write neither the time base nor the calendar.
+- **The other rules stand,** including 5 looks in one boot over at least 3,000 s.
+
+**What the profile does change: the long deaf windows are gone.** My expectation, written before the run:
+- **Rate:** the same as runs 1 and 2 within ±10 ppm, so −2,513 ± 10 ppm. The source says windows with interrupts off do not change the rate, and runs 1 and 2 already agreed at 59% and 40% of time with interrupts off.
+- **End fit scatter:** unchanged, a residual of about 1 to 2 ms.
+  - The reading is taken while perl runs, so never inside a window.
+  - A window would have to start in the few milliseconds between the reading and the reply leaving, about 0.5% of looks.
+  - So the long windows hardly touched the end offset even before.
+- **Midpoint fit scatter:** smaller. The round trip (the SSH login) was lengthened by the windows: 1.28 to 2.29 s in run 2, residual 0.280 s. Without them, I expect round trips within about 0.3 s of each other, and a midpoint residual under 0.15 s.
+
+The run: `clock-rate.sh -n 7 -i 600` (`325d348`), started 18:22:33, output `sc4-au5-1756.txt` in my scratchpad.
+
+**The third run's record** (18:22:33 to 19:22:51; output MD5 `f9ae614a…`):
+- Looks only. No look was skipped: the `stats` thread's claim of 18:52 to 19:14 was not quiet.
+- The owner waited for the hour's end before the shutdown (desk note of 18:47: "Wait until 19:25").
+
+| Look | PC time (end) | Round trip | End offset | Residual (end fit) | `ntpd` peer line |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 18:22:34 | 1.007 s | −3.910 s | +1.5 ms | no tally, reach 1, +2.965 ms, 1,548 s ago |
+| 2 | 18:32:35 | 1.306 s | −5.422 s | +0.8 ms | the same poll |
+| 3 | 18:42:39 | 3.542 s | −6.937 s | +2.7 ms | the same poll |
+| 4 | 18:52:44 | 4.877 s | −8.465 s | −5.1 ms | the same poll |
+| 5 | 19:02:45 | 1.046 s | −9.976 s | −5.4 ms | the same poll |
+| 6 | 19:12:47 | 1.867 s | −11.481 s | +2.3 ms | no tally, **reach 3**, **+10,326.4 ms**, 454 s ago |
+| 7 | 19:22:51 | 3.951 s | −12.998 s | +3.2 ms | the same second poll, 1,057 s ago |
+
+The fits:
+- **End fit:** −2,513.3 ppm over 3,617 s.
+  - Largest residual 0.005 s; residual standard deviation 4.0 ms.
+  - Standard error of the slope 1.3 ppm (Σ(t − t̄)² = 1.017 × 10⁷ s²).
+- **Midpoint fit:** −2,292.8 ppm, largest residual 1.174 s.
+- **In Hz:** 50,000,000 × (1 − 0.0025133) = **49,874,334 Hz ± about 65 Hz**. That is 13 ppm below libxenon's 49,875,000.
+- **`ntpd`'s first poll** came 28.6 s after the boot, +2.965 ms. The end fit gives −0.011 s there, 8 ms from `ntpd`'s value.
+- From that zero point, the seven looks give −2,514.3 to −2,517.6 ppm.
+- **`ntpd`'s second poll** (19:05:12 on the PC, 4,128 s after the boot: one `minpoll` of 4,096 s after the first) measured the Xbox **10.326 s behind** the stratum 1 server. The end fit gives −10.339 s there.
+- **`ntpd` alone,** from its two polls with no SSH involved: (−10.326 + 0.003) s / 4,109 s = **−2,512.1 ppm**.
+- Reach 3 and still no tally: `ntpd` chose no system peer and corrected nothing. A step at its second poll would show as a jump between looks 5 and 6. The residuals show none.
+
+The rules (the amendment of 18:22 and the six written before the first run):
+
+| Rule | Result |
+| --- | --- |
+| A boot whose firmware declares 50,000,000 Hz and whose drivers write neither the time base nor the calendar | Pass (the amendment above) |
+| At least 5 looks in one boot over at least 3,000 s | Pass: 7 over 3,617 s |
+| No system peer in any look | Pass |
+| The PC synchronized at the start and the end | Pass |
+| The end fit's largest residual at most 0.2 s | Pass: 0.005 s |
+| The end and midpoint fits within 300 ppm | Pass: 220 ppm apart |
+| The end fit at `ntpd`'s first poll within 0.1 s of `ntpd`'s offset | Pass: 8 ms apart |
+
+**Valid. Decision A:** the end slope −2,513.3 ppm lies in −2,500 ± 200 ppm.
+- **The time base runs at 49,874,334 Hz,** inside 49,875,000 ± 10,000.
+- **The finding goes to `firmware`:** `XBOX360_TIMEBASE_FREQ` 49875000, their change and their console test.
+- **After the change:** the same run should give |slope| ≤ 100 ppm; expected about −13 ppm, 1.1 s a day, which `ntpd` takes over once it has a system peer.
+- **Declaring the measured 49,874,334 instead** is a choice for `firmware`, the lead and the owner. It would be this console's value, not the design's.
+
+**The expectations of 18:22 against the result:**
+- **Rate, −2,513 ± 10 ppm:** met, −2,513.3 ppm.
+- **End fit scatter, about 1 to 2 ms:** not met as written. The residuals are up to 5.4 ms, standard deviation 4.0 ms. That is still 40 times inside the rule, and it does not follow the round trip (look 5: 1.046 s, −5.4 ms; look 4: 4.877 s, −5.1 ms). The cause is not known.
+- **Midpoint fit scatter, round trips within 0.3 s and a residual under 0.15 s:** failed. The round trips ran from 1.007 to 4.877 s, with a residual of 1.174 s.
+  - Guessed cause: load, not the screen copy.
+  - The `stats` thread saw at 18:53 to 18:54: ScreenSaverEngine at 53 to 57% CPU, `kernel_task` at 31 to 34%, the machine 98 to 99% busy, load about 2. XenonStats also ran from 18:52 to 19:14.
+  - The slow looks are 3, 4 and 7 (18:42, 18:52, 19:22).
+
+**The three runs side by side:**
+
+| Run | Boot | Time with interrupts off | Looks, span | End fit | From `ntpd`'s zero point | Largest end residual |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `gdvfix` 13:15:57, 1080p | about 59%, windows about 0.7 s | 2, 602 s | −2,509 ppm | −2,518 ppm | (2 points) |
+| 2 | `gdvfix` 16:37:32, 720p | about 40%, windows about 0.29 s | 4, 1,806 s | −2,512.9 ppm | −2,514.7 ppm | 0.001 s |
+| 3 | `au5` 17:56:14, 1080p | the copy in bands, longest burst 8.3 ms | 7, 3,617 s | −2,513.3 ppm | −2,514.3 to −2,517.6 ppm | 0.005 s |
+
+- **The rate:** the same within 4 ppm across 59%, 40% and no long windows. Measured: the screen copy does not change the clock's rate, as the source says.
+- **The scatter:** not smaller without the windows.
+  - The end offset never depended on them: the reading cannot fall inside a window.
+  - The round trip depends on the load, which was higher in run 3.
+- **The morning's −2,210 ppm** (the lead's −19 s over 8,583 s) is 300 ppm off. It was read in whole seconds, and its start was not measured to a second. Guessed: the readings, not the clock.
+
+## 2026-12-06: SC-3, first part: XenonSMC logs the controller's own messages and temperature limits (built, not loaded)
+
+**Branch.** `platform/sc3-smc-watch`, from `platform/sc1-sensors` `6d2109a`, so that the tested branch stays as it passed. Its own worktree is `worktrees/drivers-platform-sc3`. The change is commit `75111c5`, XenonSMC 0.0.5d3.
+
+**What it does.** Read only. Nothing new is sent: the poll's `0x07` is still the only message, and the never-send list is untouched. Each part has a key, off by default.
+- **`XenonSMCLogAsync`: the controller's own messages.**
+  - The interrupt filter copies every `0x83` message the controller sends by itself into an 8-entry ring, under the existing lock. It does not log in the filter.
+  - `handleInterrupt` logs each one on the work loop, with a name: `System controller message 83 70 …: THERMAL SHUTDOWN TRIGGERED: …`. The other names are power button, sync button, tilt switch, infrared button, soft reset acknowledged, AV cable change and eject button.
+  - It publishes `SMCAsyncMessages` and `SMCAsyncLast`. Messages beyond the ring's 8 are counted as lost.
+  - The existing handling of power, sync and tilt is unchanged.
+- **`XenonSMCTempLimitCPU/GPU/EDRAM/Chassis`: temperature limits** (whole degrees from 30 to 110, otherwise none; only with the poll on).
+  - The driver logs once when a temperature reaches its limit, and once when it is back more than 3.00 °C below it.
+  - It publishes `SMCTempOverLimit` (a bit per sensor) and `SMCTempLimitCrossings`.
+
+**Build.** G5, `~/osx360-build/platform/sc3/src`, from clean twice: 0 warnings, `e8f5e94fd432c0e7a4b2b50531a658be` (61,444 bytes) both times. Kernel imports: 380, identical to the tested 0.0.5d2's (none added, all in the union of `XGDV.MKE`).
+
+**Test profile `smcwat`** (composed, not staged; files on the G5 in `~/osx360-build/platform/sc3/out/` with `MD5SUMS`):
+
+| File | MD5 | Made from |
+| --- | --- | --- |
+| `XSMW.MKE` (354,272 bytes) | `325dcbe6259c74ddd0617130c22e55de` | `XGDV.MKE` with only XenonSMC replaced (`repack_kext.py`: the other seven byte-identical) |
+| XenonSMC plist in it | `a0be93922330f71188140b560624c415` | the built plist (`f8b33135…`) with the poll on, logging on, and the limits CPU 66, GPU 62, eDRAM 58, chassis 40 °C (6 lines) |
+| `SMCWAT.ELF` | `ee46f90365fe77774c1b1b32288bbe19` | `GDVFIX.ELF` with the mkext name `XSMW.MKE` (3 bytes differ) |
+
+The limits sit just above the idle values of block P (CPU 65.0, GPU 61.2, eDRAM 56.7, chassis 37.8 °C), so that a short load crosses at least the CPU's. **Tiger's checks: pass** (2026-12-06, 13:34 to 13:35, on the `gdvfix` boot of 13:15:57, no-load checks while `audio`'s claim was not quiet; files in `~/osx360-platform/sc3/`).
+- `XSMW.MKE` `325dcbe6…`: `mkextunpack` exit 0, 8 kexts.
+  - IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonPlatform and XenonSATA have their executables and plists identical to `XGDV.MKE`'s.
+  - Only XenonSMC differs: executable `e8f5e94f…`, plist `a0be9392…`, both as built.
+- `kextload -n -t -z`: exit 0, "appears to be valid".
+- `kextload -n -z -s` with IOPCIFamily at `0x1925b000` and XenonSMC at `0x1e4bd000`: exit 0, 0 undefined symbols, symbol file 27,224 bytes. The booting XenonSMC as control: exit 0, 18,804 bytes.
+- Nothing loaded: `kextstat` shows only the booting XenonSMC 0.0.5d1.
+- The first attempt at 13:34:04 failed only because Tiger's `mkextunpack -d` needs its folder to exist.
+
+### Pass criteria for `smcwat` (written 2026-12-06 at about 12:50, before any run)
+
+One start from the eject button, one processor, about 20 minutes, the owner at the console.
+
+1. **Boot:**
+   - the seven drivers with XenonSMC **0.0.5d3**, one processor, no `panic.log`;
+   - the kind of boot written down.
+2. **Armed.** In this boot's `system.log` (counted without the `sudo:` lines), exactly 1 line each:
+   - `Logging the system controller's own messages (0x83)`;
+   - `Temperature limits: CPU 66, GPU 62, eDRAM 58, chassis 40 C`;
+   - `Sensor poll every 10 s`.
+
+   In `ioreg`, `SMCAsyncMessages` is 0 before step 3.
+3. **A message of the controller's own.** The owner presses the **sync button** once; the PC notes the time. It is harmless: it pairs wireless controllers, and XenonSMC only notes it.
+   - Within 2 s, `system.log` has exactly 1 line `System controller message 83 13 …: sync button`.
+   - `SMCAsyncMessages` = 1.
+   - No other new line from XenonSMC.
+4. **A limit, crossed both ways.**
+   - Load: 3 minutes of one busy loop (`yes > /dev/null`), started over SSH, then stopped.
+   - Within 2 polls (20 s) of the first read with CPU ≥ 66.00 °C, there is exactly 1 line `CPU temperature … reached its limit of 66 C`. While the CPU stays above, no second line.
+   - Within 10 minutes after the load, exactly 1 line `… is back below its limit of 66 C`, at a read below 63.00 °C.
+   - `SMCTempLimitCrossings` ≥ 1, and `SMCTempOverLimit` back to 0 at the end.
+   - If the CPU does not reach 66 °C in 3 minutes: write down the highest value. That is not a failure of the code, but criterion 4 is then open.
+5. **Answers:** `SMCSensorWriteFailures` 0, and replies ≥ requests − 1, as in block P.
+6. **Regressions:** the health check with 0 failures.
+7. **Power-off:** `sudo shutdown -h now` switches the console off within 60 s.
+
+`83 70` itself cannot be provoked safely; criterion 3 tests its path with the sync button.
+
+### A clean shutdown above a second limit: design only, for the owner to decide
+
+**What it would be.** Second limits per sensor (keys `XenonSMCTempShutdown…`). When a sensor stays above its second limit for 2 polls in a row, Mac OS X shuts down by itself in an orderly way.
+
+**How. My recommendation is the user-space path:**
+- The driver only publishes a flag.
+- A small StartupItem shell script on the Xbox reads it with `ioreg` every 10 s and runs `shutdown -h now`. That is the same orderly path as the owner's own shutdown: disks unmounted, logs written.
+- A shutdown started from the kernel (`PEHaltRestart`) skips the unmount.
+- `IOPMrootDomain`'s over-temperature notice puts the system to sleep, which this console does not support.
+
+**What could go wrong:**
+1. **A wrong reading.** A bad byte or a parsing fault shuts down a working console, and every restart needs the owner (Aurora). Remedy: 2 polls in a row, and a sanity range: a value above 110 °C or a jump of more than 10 °C in one poll counts as a fault, not as heat.
+2. **Limits too low.** The console switches off during normal work, for example GPU work under six processors. Remedy: set the limits only after SC-1's second half has measured the temperatures under load.
+3. **Limits too high.** The controller's own thermal shutdown comes first (its threshold is not known; no public source gives it). Then the clean shutdown never fires, and it does no harm.
+4. **After `83 70`.** A clean shutdown needs about 20 to 30 s, and the controller switches off within about 5 s. So the second limit must sit below the controller's own; `83 70` itself only allows a log line.
+5. **The watcher fails or is not installed.** Nothing happens, as today. No harm, but no protection.
+6. **A shutdown at an awkward moment.** For example during a write to the boot stick or another thread's sitting: the stick's protocol assumes no unplanned stops. Remedy: the watcher logs into `system.log` 30 s before it shuts down, and the owner can switch it off with a key.
+
+**Needs the owner's decision:** whether the console may switch itself off at all, and at which limits. A proposal for the limits would follow SC-1's second half.
+
+## 2026-12-06: CP-6 candidate, XenonPlatform 0.0.5d6 with panic sinks (built, not loaded)
+
+**Branch and base.** `platform/cp6-panic-record`, from `de8093b`, as the lead decided at 11:33. Its own worktree is `worktrees/drivers-platform-cp6`.
+- `5b5af81`, a `shared:` commit: `include/XenonPanicSink.h`, the interface. It holds the three platform functions, the test flag, 4 slots, the 50 MHz time base and the function type.
+- `de3e68d`: the change in XenonPlatform.
+
+**The change.**
+- **Registration.** Drivers register and remove a sink through `callPlatformFunction` (`XenonPanicSinkRegister`, `XenonPanicSinkUnregister`). The writers take an `IOSimpleLock`. At a panic the list is read without a lock: a slot's function is set last and cleared first.
+- **At a panic.** `savePanicInfo` writes the RAM record and draws the screen exactly as before, then calls each sink once. A flag makes sure no sink is called twice, even if a sink panics.
+- **The test call.** `XenonPanicSinkTest` calls the sinks with a sample text and the test flag, without a panic.
+- **The key.** All of this is behind `XenonPanicSinks`, which is off by default. Without the key, nothing changes. With `XenonPanicScreen` alone, the path is the same as before.
+- `ioreg` shows `XenonPanicSinkCount`.
+
+**Build.** G5, `~/osx360-build/platform/cp6` (rsync of the worktree), from clean, the command line of the build notes:
+- **Reference first.** `de8093b` built the same way gives XenonPlatform `9b71124e6f00dde001ca378363d16a85`, byte-identical to the booting one in `XGDV.MKE`.
+- **The candidate.** 0 warnings, `98fa8f34d6a24c6b0626ec88172c17b7` (145,412 bytes). A second clean build gives the same MD5.
+- **Kernel imports** (`nm -u`): 501, the same list as the booting XenonPlatform (`diff` empty). The rule that XenonPlatform takes no new import is kept.
+
+**Test profile `psink` (built, not staged, not loaded).** The files are on the G5 in `~/osx360-build/platform/cp6-out/`, with `MD5SUMS`.
+
+| File | MD5 | Made from |
+| --- | --- | --- |
+| `XPSK.MKE` (386,048 bytes) | `fe9b63c3e96fc1b8ba61fcc5cdb93407` | `XGDV.MKE` (`cdddf867…`) with only XenonPlatform replaced (`repack_kext.py`: the other seven byte-identical) |
+| XenonPlatform plist in it | `42000ae25d5edf625cd50cd8f160ba4d` | the booting plist (`e5dbfadb…`): version `0.0.5` → `0.0.5d6` (2 lines) and `XenonPanicSinks` `true` added after `XenonPanicScreen` (2 lines) |
+| `PSINK.ELF` | `11d4e98392874277ff231bde2f36ce58` | `GDVFIX.ELF` (`18949a37…`) with the mkext name `XGDV.MKE` → `XPSK.MKE` (3 bytes differ) |
+
+**Tiger's checks on the Xbox.** Done at 12:09 to 12:10, a look while the desk was free, under `smcsen`, nothing loaded. The files are in `~/osx360-platform/cp6/`.
+- **`mkextunpack` of `XPSK.MKE`:** 8 kexts.
+  - Executables and plists of IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonSATA and XenonSMC are identical to `XGDV.MKE`'s (unpacked in `~/osx360-platform/sc1/xgdv`).
+  - Only XenonPlatform differs: executable `98fa8f34…` against `9b71124e…`, plist `42000ae2…` against `e5dbfadb…`.
+- **`kextload -n -t -z`:** exit 0, "appears to be valid".
+- **`kextload -n -z -s sym -a fish.goldfish64.osx360.XenonPlatform@0x1e4bd000`:** exit 0, 0 undefined symbols, symbol file 81,700 bytes. The booting XenonPlatform linked the same way as a control: exit 0, 77,400 bytes.
+- **`kextstat` afterwards:** the same seven project drivers.
+
+**Test tools for stage 2** (12:20 to 12:24, host only, on `platform/cp6-panic-record`):
+- **`XenonPanicTest` 0.0.1d1** (`8c98c34`). A kext in no mkext, loaded by hand only in a sitting. Its key `XenonPanicTestAction` chooses what it does on start:
+  - `none` (the default): it only logs;
+  - `sinks`: it calls `XenonPanicSinkTest` and shows `XenonPanicTestResult`;
+  - `panic`: it provokes a panic, only together with `XenonPanicTestConfirm` = `panic on purpose`.
+
+  Built on the G5 from clean twice: 0 warnings, `9da80b7cdf9baa723734e2df9a24debb` (31,840 bytes), plist `96c7a804…`. Its 356 kernel imports are all in the union of `XGDV.MKE`. The first build imported `OSString::metaClass` (from `OSDynamicCast`), which no booting kext imports; replaced by a comparison through `OSSymbol`. Kept in `~/osx360-build/platform/cp6-out/XenonPanicTest.kext`. Tiger's link check is still to do (the Xbox is in the `audio` block).
+- **Build lesson.** `getPlatform()->callPlatformFunction("…", …)` does not compile: `IOPlatformExpert` overrides only the `OSSymbol` form and so hides the C string form. The call goes through an `IOService *`. The header comment is fixed in `2fe1ef1`, a `shared:` commit with a comment only; XenonPlatform rebuilt from clean is still `98fa8f34…`. The network note is corrected.
+- **`XenonPanicTest/tools/panic-listen.py`** (`ca82ca1`): the listener for the PC, standard library only. It listens on UDP 6666 and sends nothing, puts the `XPNC` frames of one panic together, writes the text to a file and keeps every datagram in a log. `--selftest` over loopback: a 4,920-byte text in 4 frames, sent out of order with one foreign datagram, came back byte-identical: PASS.
+
+### Pass criteria (written 2026-12-06 at about 12:05, before any run)
+
+**Stage 1: one start of `psink`.** One processor and no panic; a sitting with one start from the eject button.
+1. **Boot.**
+   - The desktop appears.
+   - `desk.sh state` shows the seven project drivers with XenonPlatform **0.0.5d6**, one processor and no `panic.log`.
+   - The kind of boot is written down.
+2. **Armed.** In this boot's `system.log` (counted in a copy, without the `sudo:` lines):
+   - exactly 1 line `Panic sinks on (4 slots)`;
+   - the line `Panic screen armed: … record mapped …` and "No panic record from before this boot", as under `gdvfix`.
+
+   In `ioreg`, XenonPE shows `XenonPanicSinkCount = 0`: no sink exists without the network side.
+3. **As `gdvfix` otherwise.** The health check with 0 failures: SSH, WindowServer, Finder, Dock, loginwindow, crash logs unchanged, no panic log, an 8 MiB Ethernet round trip, audio.
+4. **Power-off.** `sudo shutdown -h now` switches the console off within 60 s.
+
+**Stage 2: with the `network` thread's sink.** This comes later. It needs:
+- its branch;
+- a small test kext that calls `XenonPanicSinkTest`, and later `panic()`;
+- the owner at the console.
+
+Criteria:
+
+5. **Without a panic.**
+   - After XenonEthernet starts, `XenonPanicSinkCount` is 1.
+   - `XenonPanicSinkTest` gives frames on the PC's listener within 1 s: 1 of 1 for the sample text, which is under 1,400 bytes.
+   - The text is byte-identical.
+   - SSH works afterwards.
+6. **A provoked panic.**
+   - The panic screen shows the text as today, and the console hangs without a restart.
+   - The listener receives all frames within 2 s of the panic.
+   - The reassembled text equals the text on the screen, compared by the first line and the backtrace line.
+   - After the restart through Aurora, the next boot passes the health check.
+
+## 2026-12-06: CP-6 study, why a panic leaves nothing and what could survive
+
+This entry is a study. Nothing was built, loaded or changed on the Xbox or the stick.
+
+**Why nothing is left today**
+
+1. **Tiger's kernel.** Sources: xnu-792.24.17, `osfmk/ppc/model_dep.c` `Debugger()`, `iokit/Kernel/IOPlatformExpert.cpp` and `iokit/Kernel/IONVRAM.cpp`. At a panic, `Debugger()` does the following:
+   - packs the panic text (`packAsc`);
+   - calls `PESavePanicInfo` with at most 2040 bytes;
+   - stops the other processors;
+   - draws the panic dialog (`draw_panic_dialog`);
+   - calls `PEHaltRestart(kPEHangCPU)`.
+2. **On a PowerPC Mac.**
+   - `IODTNVRAM::savePanicInfo` keeps the text in the NVRAM image.
+   - `IODTPlatformExpert::haltRestart` writes NVRAM to flash before it hangs.
+   - At the next boot, IODTNVRAM publishes `aapl,panic-info` under `/options`.
+   - Tiger's crashreporterd turns that into `/Library/Logs/panic.log`.
+3. **Here.**
+   - **No NVRAM.** `nvram -p` fails with `0xE00002C7` (unsupported), so the text is stored nowhere and nothing is published at the next boot.
+   - **No boot-args.** No `debug=` setting means no debugger and no core dump over the network.
+   - **The screen.** It belongs to the framebuffer driver. Under `gdvfix`/`gpudev`, XenonPE's own `savePanicInfo` (`XenonPE_Panic.cpp`, only on `gpu/xenos-driver` `de8093b`, which builds the booting XenonPlatform `9b71124e`) does two things:
+     - draws the text with `_iso_font` (the owner saw it twice on 2026-12-05);
+     - writes a record to RAM at `0x08100000` (16 KiB, magic `0x58504E43`).
+4. **The RAM record does not survive.**
+   - Every restart goes through Aurora and XeLL.
+   - Every boot since 2026-11-15 logged "No panic record from before this boot". That includes the boots at 08:24:30 and 08:45:14 on 2026-12-05, which came right after the two panics of that morning (`session-baseline/2026-12-05-xell-low-load/RECORD.md`).
+   - An eject start comes from power off, so it cannot keep RAM either.
+
+**Ways a record could survive** (needs and risks)
+
+| Way | Needs | Risk | Verdict |
+| --- | --- | --- | --- |
+| Screen (exists in `gdvfix`) | The owner at the console, a photo | No record a machine can read. Lost at the restart. The draw waits up to 100 ms for the GPU ring | Keep as it is |
+| RAM read by the next boot | A start that keeps memory | Disproved for restarts through Aurora (above). Only a warm path in XeLL/OpenBIOS that does not clear `0x08100000` could change that; that is the firmware thread's area, and Aurora is not ours | No work |
+| Disk | Polled USB EHCI and mass storage with interrupts off | Tiger has no polled USB storage path. A new one is large and could corrupt the system disk | No |
+| Network (FD-5/NW-4) | A sender in XenonEthernet, called by the platform expert through a hook, plus a listener on the owner's PC that writes the file | The ring may be mid-use when the panic hits, so the sender must take no lock and spin with a timebase limit. A stuck ring loses only the record | **First** |
+| Serial (FD-2) | A wire soldered to the board's UART (PD-4, the owner's decision) | Low: the SMC UART at `0xEA001000` (`+0x10` out data, `+0x18` status) is polled by nature and is what XeLL uses | Second, if PD-4 says yes |
+
+**Why the network sender is possible.** Read from `XenonEthernet_Regs.hpp`, `XenonEthernet_HW.cpp` and `XenonEthernet_TransmitReceive.cpp`:
+- The hardware has one TX ring of 16-byte little-endian descriptors (`TxDescAddr` at `0x04`).
+- Each descriptor has an owner flag and an end bit (bit 31 of the length) on the last slot.
+- A send is kicked by setting `TxControl | Poll` (bit 4 at `0x00`).
+
+A panic sender could work like this:
+1. At start, reserve a physically contiguous buffer and build the Ethernet, IP and UDP headers there.
+2. At the panic, copy the text in and fill the descriptor at the hardware's next index.
+3. Set the owner flag, kick, and wait for the owner flag to clear, for at most about 100 ms of timebase.
+4. Send a UDP broadcast in several frames of about 1400 bytes each, numbered.
+
+The platform expert would get a "panic sink" list that a driver fills. That adds no kernel import. XenonEthernet is the network thread's, so the sink there needs its agreement. The hook in XenonPE is the platform's. The same hook with a UART sink is a few lines once PD-4 allows a wire.
+
+**Open for the lead**
+- **Base branch.** A candidate for the default profile must contain `de8093b`'s XenonPlatform, by the composition rule. Its branch should start from `de8093b`, not from `main`. This is a deviation from section 7 of `CLAUDE.md` and is the lead's call.
+- **Ownership of the Ethernet sink.**
+
+**Test of a candidate** (draft; it needs a sitting, because a provoked panic needs the owner and a restart):
+- A test kext or a key provokes one panic.
+- Pass:
+  - the listener receives all frames within 2 s of the panic;
+  - the reassembled text equals the text on the screen;
+  - the next boot under `gdvfix` passes `xbox-health.sh`.
+
+## 2026-12-06: SC-1 and SC-2, what XenonSMC asks and shows; a read-only temperature poll (built, not loaded)
+
+Branch `platform/sc1-sensors` (from `main`, `94e63e8`). Host lane while the owner was away (09:45 to about 11:45): looks on the Xbox and no-load checks only; nothing loaded, the stick not changed.
+
+State of every look below (`desk.sh state`, 09:48): booted 2026-12-06 09:28:15 on `gdvfix` (firmware handle `07e69a14`), `kboot.conf` `4a2b53e8…` with `default=gdvfix`, the seven project drivers with XenonSMC 0.0.5d1, one processor, no `panic.log`, driver cache used. The desk was free.
+
+### What XenonSMC sends to the system controller today
+
+Source: the code on `main` (`94e63e8`), `XenonSMC/src/*.cpp`.
+
+| Message | Bytes | When |
+| --- | --- | --- |
+| `0x99` ring light | `99 00 00` (override off) | once, in `start` (`startLEDBootAnimation` → `setLEDState(false, 0)`) |
+| `0x8C` power light | `8C 01`, then `8C 01 01` | once each, in `start` (same function: "disable power LED overrides", "start animation") |
+| `0x04` get RTC | `04` | when the kernel reads the time of day (`peReadWriteTimeDay`, `kPEReadTOD`); the reply is milliseconds since 2001-11-15 (`kXenonSMCRTCBase`). Writing the time (`kPEWriteTOD`) sends nothing (SC-4) |
+| `0x82` power | `82 04 31` restart, `82 01` power off | `PE_halt_restart` |
+| `0x82` power | `82 04 33` cancel | in the interrupt filter when the power button's message (`83 11`) arrives; the secondary handler then restarts (`rebootPowerOff(true)`) |
+| `0x8B` tray | `8B 60` | `XenonDVDDevice` eject (`kXenonFuncSMCEject`) |
+| `0x8D` audio | `8D 01` | `muteAudio(false)`, called by `XenonAudioDevice.cpp:406` |
+| `0x11` HDMI I2C | `11 …` to devices `0xbd`/`0xf0` only | `callPlatformFunction("XenonSMCTestHDMII2C")`, used by `XenonFramebufferTest` |
+
+**Never sent:** `0x07` get temperature, `0x0A` tray status, `0x0F` AV status, `0x12` version, `0x16` IR address, `0x17` tilt, `0x85` set RTC. No fan message is defined in `XenonSMCRegs.hpp` at all.
+
+The firmware of the default entry, OpenBIOS `b0d742c` (`GDVFIX.ELF`), sends only `0x82` (restart, power off) and `0x11` (HDMI I2C at start) (`arch/ppc/xbox360/init.c`, every use of `XBOX360_SMC_BASE`).
+
+### What it keeps
+
+- `_tempStatus` and `_tempStatusPresent`: the interrupt filter fills them if a `0x07` reply arrives, and nothing reads them (`grep` over the tree). Nothing asks, so they stay empty (code).
+- `_rtcValue` for `getRTC`; the power, sync and tilt flags, which only lead to debug lines; the HDMI I2C reply (code).
+
+### What it shows
+
+- **Device registry:** the `XenonSMC` node (under `pci1414,580d@A`) has only its personality: `IOClass`, `IOPCIMatch` `0x580D1414`, `IOProviderClass`, `CFBundleIdentifier`, `IOProbeScore` 1000, `IOMatchCategory`. `IOResources` has `IORTC` = XenonSMC (`publishResource`). Measured 09:49 (`ioreg -w 0 -c XenonSMC`, `-c IOResources`).
+- **Logs:** 0 lines with "smc" in `system.log` and in `dmesg` (09:49). `XEDBGLOG` prints only with the boot argument `-xesmcdbg` (`XenonCommon.hpp`, `checkKernelArgument("-xe" a "dbg")`), which this machine cannot pass; `XESYSLOG` is used only for errors in `start` (code).
+- **sysctl:** no key with smc, temp, fan or therm (09:49).
+- **So no temperature and no fan value can be read today.** `XenonSMC/tools/smc-sensors.sh` against the running driver: no values, exit 1 (09:56:05).
+
+### Who controls the fans while Tiger runs (SC-1, first part)
+
+- None of the project's software sends a fan or thermal message: not XenonSMC, not OpenBIOS `b0d742c` (both above, code). So while Tiger runs, the fans are under the system controller's own control, with whatever XeLL and the stages before it left set.
+- There is no XeLL or libxenon source in the repositories or on the owner's PC (searched 2026-12-06). Public pages, read 2026-12-06 about 10:10 after the owner's "Yes to both" (09:49, quoted with the time by the lead in `coordination/xbox/queue.md`: threads may read public documentation and source code on the web). No file was saved. The pages are sources to name, not proof of this console's behaviour:
+  - **W1** smc360, "CPU-to-SMC IPC", `https://raw.githubusercontent.com/wurthless-elektroniks/smc360/main/docs/ipc.md` (the page calls itself incomplete and possibly different between SMC program revisions).
+  - **W3** libxenon, `https://raw.githubusercontent.com/Free60Project/libxenon/master/libxenon/drivers/xenon_smc/xenon_smc.c` and `.h`.
+  - **W4** xell-reloaded, `https://raw.githubusercontent.com/Free60Project/xell-reloaded/master/source/lv2/main.c` and `source/lv1/main.c`.
+  (The W numbers are those of `osx360/docs/FD-1-RESTART-STUDY.md`, section 8, which read the same pages.)
+- **XeLL:** W4's `lv2/main.c` calls only `xenon_smc_set_led(0, 0)` and `xenon_smc_start_bootanim()` (plus the SMC's interrupt registers); `lv1/main.c` calls none. No fan, thermal-mode or temperature call in either. Not read: XeLL's other files (the loader). The XeLL that Aurora starts here is most likely the older `xell-2f.bin` build (FD-1 study, section 2.5), so W4's master is a close source, not the console's exact code.
+- **So the fans follow the target the system controller computes itself:** W1 says the `0x07` reply's byte 9 "will always be the one computed by the SMC" and does not show an override. The project sends no override (`0x89`, `0x94`) and no thermal mode (`0x88`); XeLL's `main.c` none either (W4).
+- **Fan messages in W1, none of them sent or ever to be sent from a test without the owner:** `0x88` "set thermal modes" (bit 1 forces thermal protection: fans at full speed for 5 s, then power down with a red ring, error 0030; libxenon's `xenon_smc_set_fan_algorithm` sends `0x88`, W3), `0x89` and `0x94` fan target overrides (`0x94` removed on the Slim, W1), `0x9A` system error (overheat bit). **No message reads the measured fan speed** (W1, W3).
+- **Unsolicited:** W1 lists `83 70` "thermal shutdown triggered" (Trinity and later): the SMC has started its thermal shutdown and the CPU goes off within about 5 s. XenonSMC's filter ignores unknown `0x83` messages (code), so Tiger would not log it. For SC-3.
+- **The `0x07` reply, checked against W1 and W3:** byte 0 echoes `07`; bytes 1–2, 3–4, 5–6, 7–8 are fraction and whole degrees Celsius of CPU, GPU, eDRAM and chassis (W1); libxenon reads each pair as `byte1 | byte2 << 8` (W3). This is what `XenonSMCTempStatus` says. Byte 9 is "fan target speed (maximum = 100)" (W1), the byte the driver publishes as `SMCFanTargetRaw`. **Not given by either source:** the scale of the fraction byte. The driver takes 1/256 degree (`XenonSMCTempStatus`'s naming and W3's 16-bit reading); if it were 1/100, a shown value would be off by less than one degree. W1 calls `0x07` a get command and names no side effect.
+
+### The change: XenonSMC 0.0.5d2
+
+- **Off by default:** a new personality key `XenonSMCSensorPoll` (`false` in the repository's `Info.plist`). Without it the driver sends exactly what it sent before.
+- **With the key:** an `IOTimerEventSource` on the driver's work loop fires 1 s after `start`, then every `XenonSMCSensorSeconds` (default 10, clamped to 2–300). Each tick publishes the reply to the previous request and sends the next `0x07`, **and nothing else**. The write waits at most about 10 ms for the FIFO (as the HDMI exchange does), so the work loop, which also carries the power button's handler, is never held for long. A failed write is counted, not retried.
+- **The interrupt filter** now copies a `0x07` reply under `_lock` (it already took the lock to read the FIFO), so the poll on another processor never reads half a reply.
+- **Published on the `XenonSMC` node:** `SMCTempCPU`, `SMCTempGPU`, `SMCTempEDRAM`, `SMCTempChassis` in hundredths of a degree Celsius (`(whole × 256 + fraction) × 100 >> 8`, no division), `SMCFanTargetRaw` (the byte as it is), `SMCTempReply` (the 16 bytes), and the counters `SMCSensorRequests`, `SMCSensorReplies`, `SMCSensorWriteFailures`, `SMCSensorSeconds`.
+- **Host tool:** `XenonSMC/tools/smc-sensors.sh [-n COUNT] [-i SECONDS]`, one line per read from `ioreg` over SSH (a look; it sends nothing to the system controller). Tested against fake `ioreg` output (values and the "nothing shown" case) and against the running driver (no values, exit 1). Tiger's `ioreg` has no `-r`; the tool uses `-c XenonSMC`.
+
+### Build and checks
+
+- **G5,** `~/osx360-build/platform/src` (rsync of the worktree), `MacPPCKernelSDK` linked from `~/osx360-build/osx360-drivers/`, the command line of the build notes, `make clean` first, with `nice`: 0 warnings. XenonSMC `ee7fc9cc54d8005adac73ccb8e7d0691` (55,016 bytes), the same MD5 on a second clean build.
+- **Reference:** `main`'s XenonSMC built the same way (`~/osx360-build/platform/src-main`) gives `27d3948f97e9e7b2ebe6eb9a293b1648` and plist `54c1c4c5…`, byte-identical to the XenonSMC in the booting `XGDV.MKE`. The toolchain reproduces the booting driver.
+- **Kernel imports** (`nm -u`): 377 before, 380 after. Added: `IOTimerEventSource::timerEventSource`, `OSNumber::metaClass`, `kOSBooleanTrue`. Each is already imported by XenonAudio and XenonPlatform (and IOGraphicsFamily) in `XGDV.MKE`. None removed; no compiler helper (`___*`).
+- **Tiger's link check on the Xbox** (in `~/osx360-platform/sc1`, nothing loaded, 10:00): `kextload -n -t -z` exit 0, "appears to be valid". `kextload -n -z -s` with `IOPCIFamily@0x1925b000` and `XenonSMC@0x1e4bd000` (links and writes symbol files) exit 0, 0 undefined symbols; the same for the booting XenonSMC as control. `kextstat` afterwards: XenonSMC 0.0.5d1 only.
+
+### Test profile `smcsen` (built, not staged)
+
+| File | MD5 | Made from |
+| --- | --- | --- |
+| `XSMS.MKE` (351,360 bytes) | `efe30f0c81a93933ac55d5c949e8452e` | `XGDV.MKE` (`cdddf867…`, read from the stick) with only XenonSMC replaced (`tools/host/repack_kext.py`) |
+| XenonSMC binary in it | `ee7fc9cc54d8005adac73ccb8e7d0691` | the build above |
+| XenonSMC plist in it | `de241ceda6e4da06ebf04ab78c847e71` | the built plist with `XenonSMCSensorPoll` `true` (one line differs) |
+| `SMCSEN.ELF` | `e7324caea1632e5bbdd486a0a27f980a` | `GDVFIX.ELF` (`18949a37…`, read from the stick) with the mkext name `XGDV.MKE` → `XSMS.MKE` (3 bytes differ; `utils/xbox360-profile-elf.py`, openbios `560f603`) |
+
+- `repack_kext.py`: the other seven kexts byte-identical. **Tiger's `mkextunpack`** of both archives on the Xbox: 8 kexts each; executables and plists of IOGraphicsFamily, XenonAudio, XenonEthernet, XenonFramebufferTest, XenonPCI, XenonPlatform and XenonSATA identical; only XenonSMC differs.
+- The files: G5 `~/osx360-build/platform/sc1/` (with `MD5SUMS`), and on the Xbox `~/osx360-platform/sc1/` (`XSMS.MKE`, `SMCSEN.ELF`), ready to copy to the stick in the sitting. Neither name is on the stick yet (checked 09:58).
+
+### Pass criteria for the sitting (written 2026-12-06 before any run)
+
+The sitting: the boot safety protocol (new entry `smcsen="uda0:/SMCSEN.ELF"`, `kboot.conf.before-smcsen.bak`, checksums before and after), default `smcsen`, one restart (Aurora, XeLL by hand), the checks, then the default back to `gdvfix`, `sudo shutdown -h now` and the eject button. One processor throughout. Every criterion must pass.
+
+1. **Boot:** the desktop on `smcsen`; `desk.sh state` shows the seven project drivers with XenonSMC **0.0.5d2**, one processor, no `panic.log`; the kind of boot (cache or one by one) is written down.
+2. **Poll on:** this boot's `system.log` has exactly 1 line `XenonSMC: Sensor poll every 10 s (get temperature only)` and 0 lines `Sensor poll not started`; `ioreg` shows `XenonSMCSensorPoll = Yes` and `SMCSensorSeconds = 10`.
+3. **Pace and answers:** two reads 60 s apart (`smc-sensors.sh -n 2 -i 60`): `SMCSensorRequests` grows by 5 to 7, `SMCSensorReplies` by 5 to 7, `SMCSensorWriteFailures` is 0 in both, and in each read replies ≥ requests − 1.
+4. **Values at idle:** 10 reads 10 s apart (`smc-sensors.sh -n 10 -i 10`), at least 10 minutes after the desktop appeared, nothing else started: each read has all four temperatures; each between 20.00 and 95.00 °C; no temperature changes by more than 5.00 °C between two reads; the reply's first byte is `07`. (A wrong byte order would put a value outside the range.) `SMCFanTargetRaw` is between 0 and 100 in every read (W1: "maximum = 100"; this part added at about 10:15, still before any run).
+5. **Clock:** the Xbox's `date` within 5 s of the PC's (the base boot: 2 s, 09:48). The RTC's reply takes the same interrupt path.
+6. **Regressions:** the health check as the lead ran it on the base state at 09:30 (0 failures): SSH, WindowServer, Finder, Dock, loginwindow, crash logs unchanged, no panic log, 8 MiB Ethernet round trip, audio.
+7. **Power-off with the poll running** (amended 2026-12-06 at about 11:50, before the run, after the lead's run sheet of the sitting; the power-off part stays): the lead stops the `smcsen` boot by `sudo shutdown -h now` on the owner's word, with the poll still running. Pass: the console switches off within 60 s. The owner sees the light go out, and the lead reports the time of the shutdown and the owner's word about the light. The next start from the eject button is the `audio` thread's `au1`, not `gdvfix`. It counts here only as follows: SSH answers within 5 minutes of the eject button, so the power-off left a console that starts from off. Its tests are the `audio` thread's. The lead brings `gdvfix` back at the end of the sitting (block E), and the base state is checked there.
+
+**If 1 fails** (no SSH within 5 minutes of XeLL's start): the owner puts `kboot.conf.before-smcsen.bak` back (stick in the PC) and cold boots `gdvfix`. **If 2 to 5 fail:** write down the values, then the end as in 7. Keep every `smc-sensors.sh` line in this log.
+
+### Result of block P of the sitting, 2026-12-06: all seven criteria pass
+
+**The run.**
+- **Profile:** `smcsen`, one processor, a cache boot.
+- **Start:** the lead set the default to `smcsen` (the stick's `kboot.conf` `fa452dff…`) and shut down at 11:53:04 on the owner's words "Yes, shut down" (11:52). The owner pressed the eject button. The kernel started at 11:54:37 and SSH answered at 11:55:36. The default went back to `gdvfix` (`35df38e8…`) at 11:56.
+- **Claim:** `platform` claimed with `quiet` at 11:57:21 and released at 12:08:16. Nothing was loaded, nothing restarted, the stick was not touched.
+
+1. **Boot: pass.**
+   - `desk.sh state`: the seven project drivers, `processors running 1`, no `panic.log`, driver cache used, 64693 free pages.
+   - `kextstat`: XenonSMC **0.0.5d2**; the others as under `gdvfix`.
+   - Desktop: WindowServer 11:55:11, loginwindow 11:55:17, Dock 11:55:29, Finder 11:55:30.
+2. **Poll on: pass.**
+   - This boot's `system.log`, counted in a copy without the `sudo:` lines: 1 line `XenonSMC::startSensorPoll(): Sensor poll every 10 s (get temperature only)` (11:55:09), 0 lines `Sensor poll not started`.
+   - The criterion's quote lacked the logger's function name. The message is the same.
+   - `ioreg`: `XenonSMCSensorPoll = Yes`, `SMCSensorSeconds = 10`.
+   - Lesson: a count in `system.log` must leave out `sudo:` lines. `sudo` logs its own command line, and the first count found the search words there.
+3. **Pace: pass.** The two reads, 60 s apart:
+   ```
+   2026-12-06 11:59:05 cpu 64.72 gpu 60.86 edram 56.36 chassis 37.41 C; fan target raw 27; requests 26 replies 25 write failures 0; every 10 s; reply <07b940de3c5d386a251b000000000000>
+   2026-12-06 12:00:05 cpu 64.72 gpu 60.93 edram 56.45 chassis 37.50 C; fan target raw 27; requests 32 replies 31 write failures 0; every 10 s; reply <07b940f03c743881251b000000000000>
+   ```
+   +6 requests, +6 replies, 0 write failures.
+4. **Values at idle: pass.**
+   - 10 reads from 12:06:04 to 12:07:34, starting 10.5 minutes after the desktop, nothing else started. ScreenSaverEngine was not running at any read (the lead's note: this morning it started 21 minutes after the boot).
+   - Results:
+     - all temperatures within 20.00 to 95.00 °C;
+     - the largest step between two reads is 0.11 °C;
+     - every reply starts with `07`, the fan target raw value is 27, write failures 0.
+   - Ranges:
+
+     | Sensor | Range (°C) |
+     | --- | --- |
+     | CPU | 64.72 to 65.04 |
+     | GPU | 61.01 to 61.17 |
+     | eDRAM | 56.51 to 56.65 |
+     | Chassis | 37.70 to 37.77 |
+
+   - The reads:
+     ```
+     read 1: 2026-12-06 12:06:04 cpu 65.04 gpu 61.17 edram 56.65 chassis 37.76 C; fan target raw 27; requests 66 replies 65 write failures 0; reply <070b412d3da838c4251b000000000000>
+     read 2: 2026-12-06 12:06:13 cpu 65.00 gpu 61.15 edram 56.65 chassis 37.77 C; fan target raw 27; requests 67 replies 66 write failures 0; reply <070141283da838c7251b000000000000>
+     read 3: 2026-12-06 12:06:24 cpu 64.98 gpu 61.12 edram 56.60 chassis 37.75 C; fan target raw 27; requests 68 replies 67 write failures 0; reply <07fd401f3d9a38c2251b000000000000>
+     read 4: 2026-12-06 12:06:32 cpu 64.87 gpu 61.06 edram 56.56 chassis 37.73 C; fan target raw 27; requests 69 replies 68 write failures 0; reply <07e140113d9038bd251b000000000000>
+     read 5: 2026-12-06 12:06:44 cpu 64.82 gpu 61.08 edram 56.53 chassis 37.73 C; fan target raw 27; requests 70 replies 69 write failures 0; reply <07d340163d8938bd251b000000000000>
+     read 6: 2026-12-06 12:06:53 cpu 64.72 gpu 61.01 edram 56.51 chassis 37.71 C; fan target raw 27; requests 71 replies 70 write failures 0; reply <07b940053d8538b6251b000000000000>
+     read 7: 2026-12-06 12:07:03 cpu 64.75 gpu 61.03 edram 56.53 chassis 37.73 C; fan target raw 27; requests 72 replies 71 write failures 0; reply <07c2400a3d8938bb251b000000000000>
+     read 8: 2026-12-06 12:07:14 cpu 64.75 gpu 61.05 edram 56.56 chassis 37.72 C; fan target raw 27; requests 73 replies 72 write failures 0; reply <07c2400f3d9038b9251b000000000000>
+     read 9: 2026-12-06 12:07:22 cpu 64.82 gpu 61.07 edram 56.56 chassis 37.71 C; fan target raw 27; requests 74 replies 73 write failures 0; reply <07d340133d9038b6251b000000000000>
+     read 10: 2026-12-06 12:07:34 cpu 64.88 gpu 61.06 edram 56.56 chassis 37.70 C; fan target raw 27; requests 75 replies 74 write failures 0; reply <07e340113d9038b4251b000000000000>
+     ```
+5. **Clock: pass.** At 11:57:33 the Xbox showed 11:57:33 and the PC between 11:57:33.2 and 11:57:34.1. The lead found that the clock loses about 8 s per hour while running (19 s behind after 2 h 23 min before this boot): a finding for SC-4, not a criterion today.
+6. **Regressions: pass.** `xbox-health.sh --no-gpu-suite --crashes 12` at 12:07:48 to 12:08:06: HEALTH PASS.
+   - SSH; WindowServer, Finder, Dock and loginwindow running.
+   - 12 crash logs (unchanged), no panic log.
+   - Ethernet 8 MiB round trip MD5 `6030fd5c850a7e58928603dafc8599cd`.
+   - `say` returned 0.
+   - The GPU suite was skipped: XenosGPU is not loaded after the restart.
+7. **Power-off with the poll running: pass** (judged at about 12:22 from the lead's report of 12:21).
+   - The owner said "Yes, shut down" at 12:16. `sudo shutdown -h now` was sent after a 5 s lead, with the poll on.
+   - The Xbox's `system.log` has `shutdown: halt by …` at 12:17:30, and SSH stopped answering at 12:17:48 (18 s later).
+   - The owner at 12:20: "Light went out within a minute, desktop is up". So the console switched off within 60 s. The minute is the owner's observation; no second was measured.
+   - The next start from the eject button (`au1`): kernel 12:19:02, SSH 12:19:48. The lead gave no time for the button press. The press came after the halt at 12:17:30, so SSH answered at most 2 min 18 s after it, well within 5 minutes.
+   - The poll running at shutdown did not keep the console from switching off or from starting again from off.
+
+### Next step
+
+SC-1 and SC-2 passed on the hardware: the first temperatures read under Mac OS X on this console. Next: `xbox-health.sh` prints the temperatures (proposed to the lead; the file is on `gpu/xenos-driver`), then SC-1's second half under six threads and the GPU on a profile that allows six processors (never `gdvfix`/`gpudev`). A merge of `platform/sc1-sensors` into `main` is the lead's and the owner's decision. Open: the scale of the fraction byte.
+
+**SC-4, the clock (the lead's finding of 12:21; a hypothesis, read only on the host).**
+- **The finding.** The Xbox's clock was 19 s behind the PC's after 2 h 23 min of running (8,583 s), a rate of 0.22%.
+- **The rate the firmware tells Tiger.** OpenBIOS gives exactly 50,000,000 Hz as `timebase-frequency` (`XBOX360_TIMEBASE_FREQ`, `arch/ppc/xbox360/xbox360.h:26`, used in `init.c:572-583`). Tiger counts time from the timebase at that rate, so a real rate below 50 MHz makes the clock run slow. A core clock of 3.192 GHz (timebase = core / 64 = 49.875 MHz) would lose 0.25%, which is 21.5 s over the same time: near the 19 s seen, but not equal.
+- **Measurement before any change.** The method, with its numbers and decision rules, is in the entry "2026-12-06: Time base study (SC-4)" above. It replaces the two ways first planned here.
+- **A change if it is the rate.** The value belongs to the firmware thread, in `XBOX360_TIMEBASE_FREQ`, and must be the measured rate.
+
+The lead's three remarks of 12:54 on `c595497` are in the time base entry above, section 4.
+
+Also open from the SC-1 work: the scale of the fraction byte (no source gives it), and XeLL's files other than `main.c` (not read). SC-3 is in its own entry above.
 
 ## 2026-11-25: SMP two-hour uptime test with six CPUs
 

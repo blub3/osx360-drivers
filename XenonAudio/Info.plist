@@ -30,6 +30,16 @@
 			<integer>1000</integer>
 			<key>IOProviderClass</key>
 			<string>IOPCIDevice</string>
+			<key>XenonAudioGainTop</key>
+			<integer>20</integer>
+			<key>XenonAudioIdleSignal</key>
+			<integer>4</integer>
+			<key>XenonAudioKeepRunning</key>
+			<integer>1</integer>
+			<key>XenonAudioSampleSwap</key>
+			<integer>1</integer>
+			<key>XenonAudioTimerWrap</key>
+			<integer>1</integer>
 		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>
