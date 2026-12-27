@@ -676,6 +676,97 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-27: A, "AltiVec usable but not advertised", read in Tiger's source (host and the G5 only; 13:26 to 13:45 by `date`; the lead's job of 13:26)
+
+The lead's hypothesis: the vector unit works for a program that executes vector instructions, while everything a program asks stays as on `l3t`. The question was where each answer comes from, and whether the two can be split.
+
+**Where this was read.**
+- The source is Tiger 10.4.11's kernel, `xnu-792.24.17`. It is public at `github.com/apple-oss-distributions/xnu` under the tag `xnu-792.24.17`.
+  - I fetched the raw files and the tag's file list from 13:28 to 13:33, under the owner's standing word for public source (2026-12-06).
+  - The copies sit in a folder of their own outside the repository. They are read with grep and sed only, and nothing is run.
+  - 326 files: all of `osfmk/ppc/`, `bsd/dev/ppc/`, `bsd/kern/` and `iokit/Kernel/`, plus `bsd/sys/sysctl.h` and `osfmk/kern/startup.c`.
+- The kernel binary is the G5's `mach_kernel.tiger` (MD5 `def99c6e…`, the Xbox's kernel), read with nm and otool only.
+- Labels: [read] = read in the source; [binary] = seen in that kernel file; [inferred] = neither.
+
+**1. The table has two words, not one** [read].
+- Each entry of the kernel's processor table has two separate words: the features `ptFeatures` at +8, and the capabilities `ptCPUCap` at +12 (`osfmk/ppc/start.s:44-47`).
+- On the boot processor's first start:
+  - `ptCPUCap` becomes `_cpu_capabilities` (`start.s:186-189`);
+  - `ptFeatures` becomes `pfAvailable` and SPRG2, with `pfValid` added (`start.s:191`, `252-256`).
+- Every other processor gets a copy of the boot processor's features (`cpu.c:227`, read by `firmware` at 09:20).
+- `L3V.ELF` sets both words, by `firmware`'s K3 note:
+  - `0x2E60C` 0x90→0xD0 adds `pfAltivec` 0x40000000 (`exception.h:56`);
+  - `0x2E613` 0x12→0x13 adds `kHasAltivec` 0x00000001 (`cpu_capabilities.h:42`).
+
+**2. Where each answer comes from** [read].
+
+| What a program sees | Comes from | `l3t` | `l3v` | A |
+| --- | --- | --- | --- | --- |
+| `_cpu_capabilities`, bit `kHasAltivec` (the kernel's word; kexts read it too) | Set from `ptCPUCap` (`start.s:186-189`). `commpage.c:286-290` only clears it when `pfAltivec` is off; nothing sets it. | 0 | 1 | 0 |
+| The commpage word at 0xFFFF8020 | A copy of `_cpu_capabilities` (`commpage.c:608`) | 0 | 1 | 0 |
+| The commpage byte at 0xFFFF8024 (`_COMM_PAGE_ALTIVEC`) | `commpage.c:610-611` | 0 | -1 | 0 |
+| The commpage's `bcopy` and `memset` | Chosen once at boot against `_cpu_capabilities` (`commpage.c:546-548`); the routines are listed below | plain | vector | plain |
+| `hw.optional.altivec` | Registered once, in `sysctl_mib_init`, only when `kHasAltivec` is set (`kern_mib.c:386-393`) | absent | 1 | absent |
+| `hw.vectorunit` | Read again at every call: `kern_mib.c:268-269` calls `ml_cpu_get_info`, which reads processor 0's `pf.Available & pfAltivec` (`machine_routines.c:549-550`) | 0 | 1 | **1** unless patched (section 3) |
+| Gestalt | CarbonCore: not in xnu, not public | not read | not read | not read |
+| A vector instruction in a user program | With `pfAltivec`, "vector unavailable" goes to `vec_switch`. Without it, it becomes an illegal-instruction trap, i.e. SIGILL (`lowmem_vectors.s:3021-3029`; the flag is taken from the features at `1363` and `1797`) | SIGILL | runs | runs |
+| VSCR and VRSAVE saved and restored at every exception | `lowmem_vectors.s:2048-2059`, `3222`/`3270` and `3457-3466` | no | yes | yes |
+
+The commpage routines in that row:
+- With `kHasAltivec`: `bcopy_970` (`bcopy_970.s:620`) and `memset_g5` (`memset_g5.s:162`), and `bigcopy_970` behind `bcopy_970` (`bcopy_970.s:610-617`).
+- Without it: `bcopy_64` (`bcopy_64.s:301`) and `memset_64` (`memset_64.s:90`).
+
+**3. Can it be split, and where.**
+
+Yes, by the source, and the split belongs in the table entry. Apple's own code keeps the two answers apart: "If AltiVec is disabled make sure it is not reported as available" (`commpage.c:286`).
+
+- **(a) In the firmware.** `L3T.ELF` with only the byte at `0x2E60C` changed: `ptFeatures` gets `pfAltivec`, and `ptCPUCap` stays as on `l3t`.
+  - Then the kernel starts its vector support on every processor as on `l3v`. Each start sets VSCR, VRSAVE and v0 (`start.s:366-383`).
+  - `_cpu_capabilities`, the commpage and `hw.optional.altivec` come out as on `l3t` [read].
+  - Only `hw.vectorunit` would still say 1.
+- **`hw.vectorunit` can be split by the kext** [binary].
+  - The value is the OID `_sysctl__hw_vectorunit`, a global data symbol at 0x00382c60. Its words:
+    - number 13, kind 0x84000002;
+    - arg1 0, arg2 13, then the name;
+    - the handler 0x0027aa88 (`sysctl_hw_generic`), then the format.
+  - That layout is `sysctl.h:160-170` [read].
+  - `ml_cpu_get_info` (0x000ae510) has exactly one caller in the kernel: a `bl` at 0x0027aab8, inside that handler.
+  - One aligned store of the handler word changes `hw.vectorunit` alone:
+    - the new handler is a XenonPlatform function that answers 0 through the request's own `oldfunc` (`SYSCTL_OUT`, `sysctl.h:173`);
+    - it imports nothing, because the symbol is found at run time like `_perfTrapHook`;
+    - the words are checked first, and if any differs nothing is written.
+- **The hook's place in the boot cannot do the commpage half.**
+  - XenonPlatform starts from IOKit's matching. `StartIOKit` starts that matching and does not wait for it (`IOStartIOKit.cpp:175`).
+  - The bootstrap meanwhile goes on to `commpage_populate()` and `bsd_init()` (`startup.c:208, 217, 224`). `sysctl_mib_init` runs inside `bsd_init` (`bsd_init.c:481`).
+  - The source does not fix which comes first, and it was not measured on the Xbox. So only the table entry steers the commpage's choice.
+- **(b) The kext alone, with no new firmware: possible, not proposed.**
+  - The idea: on `L3T.ELF`, XenonPlatform sets `pfAltivec` itself, in BootProcInfo and in SPRG2, before the other processors start. This is the reverse of Apple's `novmx` switch (`ppc_init.c:204-207`). It also does `start.s:366-383` on processor 0.
+  - The commpage would stay plain in either order, because the kernel only ever clears that bit.
+  - Why not: it changes the feature word while threads run. An exception entered without the flag and left with it restores a VSCR that was never saved (`lowmem_vectors.s:2048` against `3270`). Apple's code changes the flag only before any thread exists.
+
+**4. What breaks or stays wrong under (a).**
+- **Programs that ask** get "no", as on `l3t`. One that has no AltiVec-free path still refuses. One with a plain path takes it, which should give `l3t`'s speed [inferred; not shown].
+- **Programs that use vector instructions without asking** now run; on `l3t` they get SIGILL. A library that tests by executing a vector instruction under a SIGILL handler counts here too. Such programs take the vector path and pay for the 22 forms. Which libraries decide this way is not known: that is `altivec`'s scan.
+- **ppc7400 and ppc7450 programs** are refused at exec on `l3v` too (8 of 8 in S1), so A changes nothing for them.
+  - By the source, `grade_binary` reads no AltiVec bit. With `cpu_subtype()` 970 it grades (POWERPC, 7400) at 3, so accepted (`kern_machdep.c:68-107`).
+  - `cpu_subtype()` reads the per_proc of the processor that is running (`cpu.c:1095-1098`), filled from the table's reported processor (`cpu.c:127`).
+  - So a refusal needs a per_proc whose subtype is not 100, or some other check. Not read further: that is `altivec`'s question, and the pointer is in their notes.
+- **The kernel's own vector use** stays as on `l3v`, and all of it ran in S1:
+  - the page copy through vector registers (`movc.s:296-310`);
+  - `dssall` before a nap and at a switch of address space (`machine_routines_asm.s:846, 1188, 1761`; `hw_vm.s:4862, 4887`);
+  - `Emulate.s:79` and `Firmware.s:2079`.
+- **Gestalt** cannot be read in the source.
+  - If CarbonCore takes it from `hw.vectorunit` or the commpage, it says "no" under A.
+  - If from the device tree, the answer equals `l3t`'s. `L3V.ELF` and `L3T.ELF` differ only in the table and the archive name.
+  - Neither is shown.
+- **One cost stays:** VSCR and VRSAVE are saved and restored at every exception on all processors. In S1, fills, strokes and images were within 1.06 times `l3t`'s, which bounds it there. It was not measured alone.
+- **The hook's cold path** needs `pfAltivec`, which (a) keeps.
+
+**5. What it would take.**
+- `firmware`: a new ELF, `L3T.ELF` with one table byte and an archive name.
+- Me: XenonPlatform 0.0.5d32 with the `hw.vectorunit` patch behind a key that is off by default, and B's counters.
+- A queue row with criteria written before any run.
+
 ## 2026-12-27: S1 on `l3v` (queue row 224), platform's steps (11:01 to 11:42)
 
 - **The boot:** `l3v` (L3V.ELF 4a5d91d1, XL3V.MKE f52e0117), the owner's eject start of 10:58:57, three processors (the owner's words of 10:47:41, through the lead), cache boot.
