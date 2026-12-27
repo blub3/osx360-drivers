@@ -2127,110 +2127,26 @@ look at the Xbox (the owner plays).
 Not testable on the G5: the refusal without a vector unit (exit 4), and the cold path itself (the G5's forms do
 not trap). What M2 to M6 show is that the check is sound and what the reference is.
 
+### Results, 08:56 to 09:00 (the G5, correctness only; load 2.6 before, up to 11 with the 6- and 12-thread runs, all `nice`d)
+
+| | Result |
+|---|---|
+| M1 | PASS: two clean builds `f994b8b4148d5cdc426ab3be36924106`; check PASS (18/0); 0 vector words in `avmig.o` and `av_emu.o`, 162 in `avmig_ops.o` (the check counts them, so it can fail); 0 warnings |
+| M2 | PASS: exit 0, `E 0`, 120,000 iterations, 0 mismatches; each form drawn 5,342 to 5,566 times; 39.8 s |
+| M3 | PASS: identical but the S line |
+| M4 | PASS: vmsumshs set 100 drawn 25, 25 mismatches there, 0 elsewhere, "found exactly" |
+| M5 | PASS: exit 1, registers 120,000 of 120,000 (VSCR 9,352 too: with v21 cleared the saturation changes) |
+| M6 | PASS: 1 thread no yield 20,000, 12 threads 240,000: 0 mismatches |
+
+Reference `avmig/reference/g5-t6-n20000.txt` (34 lines, SHA-1 `76ba03c56f98bdcfb201546c155476da01b973aa`), commit
+`7aa788b`. Platform's (b) and (c) read and written into the document (`e3d619d`) and `coordination/notes/platform.md`.
+
 ## Next step
 
-- **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
-  words in the G5's own Leopard". The prediction for queue 65 with
-  AltiVec hidden: `/bin/launchctl` dies of SIGILL at its first
-  `launch_msg()` (libSystem's `launchd_msg_send` clears a structure with
-  `vxor`/`stvx`), so no LaunchDaemon starts. Leopard needs AltiVec
-  visible. Open: where the stripped executables' words sit. (The
-  subtype: `firmware` read 970, 100; 7400 slices start.)
-- **2026-12-12, the follow-up** (the lead, after 14:12): see "the 22 forms
-  in the kernel and the kexts". Apple's kernel and kexts hold none of the
-  22. With AltiVec visible and no emulator (`LEO2`), the first expected to
-  run one is `WindowServer` (CoreGraphics' compositor). **d11 (`LEO3`)
-  reads two thread fields at Tiger's offsets (0x200, 0x1B0); Leopard's
-  are 0x240 and 0x1F0**, so `LEO3` as built cannot emulate on Leopard and
-  may fault. That fix is platform's. Nothing more unless the lead asks.
-
-- *(This list joins the two "Next step" lists of `altivec/census` `2db450b`
-  and `altivec/av5-host` `4714e00` at their merge of 2026-12-11; the
-  thread's later state is on `altivec/census-g14`.)*
-
-- **The census has run** (2026-12-07 09:17 to 09:24, "The census on the
-  Xbox"): 150 work, 22 trap (G08, multiply and sum), 3 differ (`vsl`,
-  `vsr`, `vlogefp` on sets 1 to 3). The bundles on the Xbox stay in
-  `~/osx360-altivec/census-r/` (root:wheel), not loaded.
-- **The 3 differences are allowed by the manual** (09:50, "The three
-  differences against the manual"): no finding against the Xenon. AV-2 (the
-  `platform` thread's decision) now has its answer: the four supervisor
-  instructions work. AV-5, the emulator in the kernel, needs only the 22
-  forms that trap; it is the `platform` thread's files or wherever the lead
-  decides.
-
-- **Task 4 (AV-5, host part) is done**: items 1 to 4 above, branch
-  `altivec/av5-host`. Not merged; it is cut from `altivec/census`.
-- **The sitting** (owner at the console): the census, P1 to P6 (P4, the link
-  check, passed at 12:22), the load, C1 to C6, then
-  `tools/census-decode.py compare` and the table in this log. The queue
-  entry is with the lead (`coordination/notes/lead.md`, 11:59 and 12:23).
-  The copy on the Xbox is `~/osx360-altivec/census/AVCensus.kext`.
-- **The reading is done** (13:05): `emu/KERNEL-DESIGN.md` has no point left
-  that reading can settle; what is still not known needs the Xbox.
-- After the census: AV-2 (the `platform` thread's decision); then the
-  emulator in the kernel by the design, in `XenonPlatform` (the `platform`
-  thread's files) or wherever the lead decides; then AV-7 measures its cost
-  on the Xbox. If the census finds forms outside the emulator's 32 that
-  trap, adding them is a new task for this thread.
-- **Reserved fields: the emulator takes them as the G5 does** (2026-12-07
-  06:59, the lead's order of 06:56): T1 to T6 pass; `rsvcheck` against
-  the G5's recorded registers is part of the host tests now. Not merged.
-  The census bundles are unaffected. Nothing else for this thread on the
-  host that needs neither the owner nor the Xbox.
-- **2026-12-14, R3** (the lead, 15:41): the proposal is written (`altivec/r3-proposal` `f6cd3d4`). Next, only on the
-  lead's word: G5 references for V2 (cold, yield, `avtest`), and a check of `platform`'s multi-processor fix.
-- **2026-12-14, step 1 of the multi-processor cold path** (the lead, 16:00): the states are written (section "the cold
-  path on more than one processor"). Next: step 2, the fix on `altivec/mp-cold-fix` from `168611a`, and step 3, the
-  host tests on the PC and the G5.
-- **2026-12-14, steps 2 and 3 of the multi-processor cold path** (the lead, 16:00): the fix is on `altivec/mp-cold-fix`
-  `26186eb` (pushed) with its host tests, PASS on the PC and the G5 (section "steps 2 and 3"). Next: platform's
-  review. Nothing is composed or staged without the lead's word. Before any staging: a version name from platform
-  and Tiger's `kextload -n` on the Xbox.
-- **2026-12-14, Quake 3 and the benchmark** (the lead, about 20:21): queue rows 142 (the scan) and 143 (the benchmark on
-  the Xbox) are written with criteria and dry-run; the lead names the slots. Row 142 ran at 20:39: PASS (above).
-  Row 143 ran at 21:54: PASS (above). The G5's part ran 2026-12-15 02:15 under a criterion revised before it; the
-  ratios (0.51 one core against one, 0.78 three against two) are with the lead. Nothing more unless the lead asks.
-- **2026-12-26, Knights of the Old Republic** (the lead, 22:27): the static survey is done (above,
-  `altivec/kotor-survey` `30f3ad9`). The running part is `gpu`'s. Open for the lead: the executable is not checked
-  against the publisher's file (the note for the lead). Nothing more unless the lead asks.
-- **2026-12-27 00:17, KOTOR's first start:** run `kotor-watch.sh` from the osx360 folder when the lead passes the
-  owner's words for the start; afterwards compare the record with `KOTOR-FIRST-START.md`'s expectations. No look on
-  the Xbox while a claim says quiet=yes or during the play sitting's restart.
-- **2026-12-27 00:33:** the next KOTOR start makes sense only on a renderer that answers `AGL_ACCELERATED` (gpu's
-  App GLD: gpu's check with the test in `KOTOR-FIRST-START.md`); nobody here changes the game's program (the lead,
-  00:28). After the sitting and the restart, on the lead's word only: the looks, then `kotor-watch.sh` for the next start, on
-  the lead's word. Nothing more unless the lead asks.
-- **2026-12-27 03:48, the memory copy and fill (the lead's order of about 03:30; AV-8, CP-7):** `copybench` is on
-  `altivec/copybench` `b58d78f` (worktree `drivers-altivec-copy`; built on the G5 in `~/osx360-build/altivec/copybench`).
-  What exists:
-  - Tiger's own routines on this processor (capability bits k64Bit and kCache128 without kHasAltivec, from
-    `docs/threads/firmware.md`): `memcpy`/`bcopy` are the commpage's `bcopy_64` (64-bit `ld`/`std`, 64 bytes a loop,
-    `dcbt`/`dcbtst`, no block clear); `bzero` is `bzero_128` (`dcbz128`, 128-byte lines). Read in xnu-792.24.17,
-    `osfmk/ppc/commpage/`.
-  - A `dcbz` or `dcbzl` in a user program is rewritten by XenonPE's pmap patcher (every executable user page) and
-    emulated by the kernel. So the real 128-byte clear reaches a user program only through the system's `bzero`.
-  - The default and `ft6` give a user program no vector unit (`hw.vectorunit` 0; the AltiVec profiles were test
-    entries). So the vector candidates are timed on the G5 only.
-  - Rows 142 and 143 measured scalar speed, not copies.
-
-  Checks pass on the G5. The runner `copybench-run.sh` passed its dry run, 9 of 9 (`1f400d6`).
-- **2026-12-27 04:09, the copy job, done except the G5's timing:**
-  - Rows 207 (03:54), 210 (04:02) and 211 (04:06) PASS on `ft6`; records in `gpu-work/copybench/xbox-*`.
-  - The deliverable `fastcopy.c`, `fastcopy.h` and `fastcopy-ppc.s` (`3ec92d5`): `ld`/`std` or `lwz`/`stw` with
-    `dcbt` on the source only.
-  - At 16 MiB: 1,624 against `memcpy`'s 503 MB/s aligned, 1,431 against 416 four bytes off. A `dcbtst` on the
-    destination costs.
-  - `RESULTS.md` (`fd55e9a`); notes in `coordination/notes/gpu.md` and `gpusys.md`.
-
-  - The lead's message of 04:06 (it reached me at 04:10, after row 211 had run 04:06:01 to 04:07:03): stop until the
-    lead writes again after 08:20, with no G5 timing and no Xbox row tonight. I stopped the G5 waiter at 04:10; it had
-    timed nothing, and no copybench process is left on the G5.
-
-- **2026-12-27 05:33, the G5's run (on the lead's message of 05:31):** final binary `76f4b094`, load 0.00, 26.6 s, all
-  checks 0. There the system's AltiVec `memcpy` is the best (1,764 MB/s at 16 MiB against `fastcopy`'s 1,292), so
-  `fastcopy` is for the Xenon only, where it reaches 92 % of the G5's `memcpy`. `RESULTS.md` `26e92a4`; a line added
-  to the notes for `gpu` and `gpusys`. The copy job is complete.
-
-  Next: nothing open for the copy job. Waiting for the lead. Whether `fastcopy` helps the copy into picture memory is
-  for `gpu` and `gpusys` to measure.
+- **AltiVec to the default** (`altivec/to-default` `e3d619d`), part 5 of the document, still mine and host only:
+  - the G5 references for three copies at once of `avtest`, cold and yield (K5; the cold and yield programs are on
+    `altivec/census-g14`, `altivec/b2b/`);
+  - later, for D1 and D3: a comparison of Apple's vector libraries on fixed inputs, on the G5 with and without
+    AltiVec.
+- `platform` decides on (a) and on composing K1; nothing of it is mine.
+- Nothing on the Xbox for this. The copy job (`altivec/copybench` `26e92a4`) is complete.
