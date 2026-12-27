@@ -44,7 +44,12 @@ Newest first. Clock times from `date`.
   - G5 mkextunpack: 20 files and 10 executables each; only XenosGPU's two files differ; both hold the same executable.
   - The names are free on the stick's list of 12-27 (473 files), in the queue, the desk log and the decisions.
 - **Tiger's checks:** `r64-part0.sh` (`8baab13`). Dry run 10 of 10 PASS; 4 planted faults FAIL where they should; the
-  remote script passes `bash -n`. The run waits for a free desk after gpu's rows (decision 73 (2)).
+  remote script passes `bash -n`.
+  - **Run 04:33:44 to 04:34:01 on the running ft6 boot: PASS 10 of 10**, on the lead's word of 04:33 (the desk free,
+    gpu's rows not yet started), from a frozen copy. Both kexts are valid to `kextload -n -t -z`; the no-load link exits
+    0 for both; only XenosGPU's two files differ; the plist keys are as above; the 9 project kexts are unchanged.
+    Nothing was loaded and no GPU client was opened. Results in gpu-work/gpusys-r64-part0.
+  - The lead has prepared and rehearsed the entry `r64` (R64.ELF `d78cf037`) on the host; nothing is staged.
 - **probe-run.sh** (`dd765c4`) counts 0.0.6d10 as the time kind too.
 - **Queue (04:21):**
   - row 215 (XR64 for a later sitting, P1 to P8, XR32 a boot later) replaces row 209;
@@ -1199,8 +1204,9 @@ main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
 3. Done (03:58): `sleep-probe` `075bc80f`, `probe-run.sh`, row 208 (no sitting; the lead's to order).
 4. Done (04:05): job 2b, the answer in `coordination/notes/gpu.md`.
 5. Decision 73: 0.0.6d10 built (`119482a1`), XR64.MKE `2f095bc8` and XR32.MKE `a6305be8` composed, rows 215 and 216
-   written. Now: `r64-part0.sh --run` from a frozen copy on a free desk once gpu's rows 212 to 214 have run; then one
-   line to the lead with the hash of the `shared:` commit (`90b4aba`). Stop at a clean step by 06:30.
+   written; `r64-part0.sh` PASS 10 of 10 (04:34). Delivered to the lead; stopped for the night on its word ("nothing
+   else tonight"). Next: row 215 when the lead orders it (S1 to S3's scripts, dry-run behind fakes, before the
+   sitting); row 216 only if the 64 KiB ring fails or on the lead's word.
 6. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
