@@ -31,6 +31,8 @@ copy() { if [ $DRY = 1 ]; then echo "DRY copy g5:$1 to xbox:$2 ($3)"; return 0; 
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $1" | timeout 60 ssh $S xbox "cat > $2 && chmod 755 $2 && [ \$(md5 -q $2) = $3 ]") || { log "the copy of $1 failed or its md5 differs: stopped"; exit 1; }; }
 CFG='$HOME/Library/Application Support/Quake3/baseq3/q3config.cfg'
 CONF="depth gpu;rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep;uploads once;convert tile;copy block;cache 32;margin 8;copiers 3;submit kernel;count on;lod gpu;present thread;raster pair;begin draw;depth part;hide window;fullscreen 30;capture 20;capture 50;capture 80"
+# the menu row: a fourth picture at frame 1400 (the demo ends near frame 1300; the menu draws about 4 frames a second)
+if [ "$MENU" != 0 ]; then CONF="$CONF;capture 1400"; fi
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
 OWNER=${Q3_MENU_OWNER:-}
