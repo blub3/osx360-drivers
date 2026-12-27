@@ -10,7 +10,8 @@ enum { kRegIndexOffset = 0x2102 };             /* r50d: VGT_INDX_OFFSET (the com
 float xenos_raster_refused_z, xenos_raster_refused_w;
 int xenos_raster_homogeneous;
 int xenos_raster_mip_gpu;
-int xenos_raster_lod_gpu;                    /* gpulod (decision 61): the GPU chooses the level for every mipmapped drawing */
+int xenos_raster_lod_gpu;
+int xenos_raster_runs = 1;                    /* row 230 (G-2): a drawing's triangles of one binding go to addBatch as one run */                    /* gpulod (decision 61): the GPU chooses the level for every mipmapped drawing */
 double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEAREST triangles (0: none) */
 #include "xenos_bands.h"
 #include "xenos_vertex_tests.h"
@@ -489,8 +490,8 @@ static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t 
 
 /* Row 230 (2026-12-27), a measuring build only (-DXR_STAGE_TIMES, raster-replay): drawOne's time in four stages, summed in the
    processor's tick counter (PowerPC's time base, x86's TSC): 0 the checks and stateOf, 1 the textures, 2 the vertices read,
-   and per triangle 3 its vertex writes (with the polygon offset), 4 its texture level choice, 5 addBatch. Refused drawings leave their stage unsummed. Nothing of it in the GLD. The asm takes one instruction a
-   line: Apple's assembler reads `;` as a comment (the first G5 build read the time base once and never left the loop). */
+   and per triangle 3 its vertex writes (with the polygon offset), 4 its texture level choice, 5 addBatch. Refused drawings
+   leave their stage unsummed. Nothing of it in the GLD. The asm takes one instruction a line: Apple's assembler reads `;` as a comment (the first G5 build read the time base once and never left the loop). */
 #ifdef XR_STAGE_TIMES
 double xenos_raster_stage_ticks[6];
 static inline uint64_t xrTicks(void) {
@@ -508,6 +509,15 @@ static inline uint64_t xrTicks(void) {
 #define XR_STAGE_START do { } while (0)
 #define XR_STAGE(k) do { } while (0)
 #endif
+
+/* Row 230 (G-2): what of a batch drawOne's triangle loop sets per triangle (the levels, the filters, the table entries; the state
+   and the env colours are the drawing's). Equal for two triangles: they join one batch, so a run of them is given to addBatch
+   once (one compare, one copy, one stripsTake for the run instead of one per triangle; the same batches and strip words). */
+static int sameBinding(const XenosRasterBatch *a, const XenosRasterBatch *b) {
+  return a->texture == b->texture && a->texture2 == b->texture2 && a->texture1 == b->texture1 &&
+         sameWords(&a->choice, &b->choice, sizeof a->choice) && sameWords(&a->choice1, &b->choice1, sizeof a->choice1) &&
+         sameWords(&a->key, &b->key, sizeof a->key);
+}
 
 static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
                                  const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit);
@@ -546,6 +556,8 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
      and textureEntry (for one level) give the same entry for every later triangle */
   int chainKept = -1, chainKept1 = -1, levelKept = -1, levelKept1 = -1;
   uint32_t levelKeptAt = 0, levelKeptAt1 = 0;
+  XenosRasterBatch run;                      /* row 230: the triangles [runStart, runStart + runLength) of one binding */
+  uint32_t runStart = 0, runLength = 0;
   double scaleS = 1, scaleT = 1;             /* a rectangle's coordinates are in texels: divided by its size for the GPU */
   r->drawn++;
   XR_STAGE_START;
@@ -763,9 +775,19 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       }
     }
     XR_STAGE(4);
-    if ((why = addBatch(r, &batch, first + t * 3, 3)) != XR_OK) return why;
+    if (!xenos_raster_runs) {
+      if ((why = addBatch(r, &batch, first + t * 3, 3)) != XR_OK) return why;
+    } else if (runLength && sameBinding(&run, &batch)) {
+      runLength++;
+    } else {
+      if (runLength && (why = addBatch(r, &run, first + runStart * 3, runLength * 3)) != XR_OK) return why;
+      run = batch;
+      runStart = t;
+      runLength = 1;
+    }
     XR_STAGE(5);
   }
+  if (runLength && (why = addBatch(r, &run, first + runStart * 3, runLength * 3)) != XR_OK) return why;
   r->vertices += triangles * 3;
   return XR_OK;
 }

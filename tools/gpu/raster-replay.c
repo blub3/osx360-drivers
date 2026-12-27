@@ -300,6 +300,10 @@ int main(int argc, char **argv) {
     xenos_texture_border_black = border == 2 ? 0xFF000000u : 0;
   }
   if (version >= 3) xenos_raster_lod_gpu = (int)get32();   /* r46y: conf `lod` */
+  {                                                  /* row 230: RASTER_REPLAY_RUNS=0 adds a drawing's triangles one by one */
+    const char *u = getenv("RASTER_REPLAY_RUNS");
+    if (u != NULL) xenos_raster_runs = atoi(u) != 0;
+  }
   {                                                  /* decision 61: RASTER_REPLAY_LOD (0, 1) overrides it */
     const char *l = getenv("RASTER_REPLAY_LOD");
     if (l != NULL) xenos_raster_lod_gpu = atoi(l) != 0;
