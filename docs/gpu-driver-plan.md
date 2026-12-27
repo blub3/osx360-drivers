@@ -157,10 +157,13 @@ Newest first.
     01:09, WindowServer 75 unchanged). P4 PASS by the owner's word (01:06:55: "Sound, keys and mouse work fine"). No kernel refusal, no failed submit.
   - The GLD log reached its 20,000-line limit at 00:56:07; the kernel's lines are the record after it.
 - **Records:** gpu-work/row201 (GLD log, console without a key line, kernel lines, free pages).
-- **Next step:** on the host: (1) keep the band count from the frame before (the mirror); (2) the key prompt and the menu:
-  depth-tested drawings before a clear (take them when the test cannot fail, or carry the depth); (3) the 113 s: a stale
-  present-path wait after an end during Apple's frames (gpusys: the uncounted IOSleep loop after the full screen is off);
-  (4) the log's line limit for play runs.
+- **Next step** (the lead's order of 01:11; the Xbox stays on the `ft6` boot of 00:22:45 tonight, the stick's default
+  `l3t` again; nothing before 03:20, the usage window): on the host first, each its own build: (1) the band count carried
+  from frame to frame (the mirror); (2) the late way back (ask the screen status after 3 s without an answered present,
+  attach again) and the log's line limit; (3) the main menu's depth-tested drawings before a clear: (a) only if the log
+  shows ALWAYS with writes off, (b) a written plan only. Then unattended runs of the demo icon's path (timedemo) as the
+  login user with AppG only, one queue row each, criteria first, a dry run of every new script. Not tonight: a restart,
+  the stick, the second game, more processors, a kernel driver.
 
 ### 2026-12-26 23:45: the menu check on `l3t` (decision 68), criteria written before the start
 
