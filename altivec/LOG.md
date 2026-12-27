@@ -2704,3 +2704,24 @@ option, the scanner behaves as before.
   `ppc7400` code the count of every vector form, plus `dcba`, `dcbz`, `dcbzl`, the `dst` family and VRSAVE.
   Match these against the census's forms (150 work, 22 trap, 3 differ). Write it as section 11 of
   ALTIVEC-TO-DEFAULT.md, commit, and send the lead one line. Then (b).
+- **2026-12-27 18:51, (c) done** (`altivec/to-default` `28fc022`, ALTIVEC-TO-DEFAULT.md section 11; one line to the lead
+  18:51). Toast Titanium's `ppc7400` code has 1,359,064 words.
+  - 17 vector words in 5 forms (`lvx` 6, `stvx` 6, `vavgub` 3, `vxor` 1, `vperm` 1), none of the 22; all 5 work by the
+    census.
+  - VRSAVE 3 reads and 6 writes; no `dcba`, `dcbz` or `dst`. The 11,993 words `otool` does not decode are data.
+  - `FileList::Read` clears a structure with `vxor` and `stvx` without asking, so a G4 key needs `l3q`'s
+    `pfAltivec` and is never used alone.
+  - Counts in the G5 folder `vecscan/c11/`, with the disassembly; neither is committed.
+- **2026-12-27 18:52, (b), the 22 by real execution: no host method ready** [m]. On the G5, Leopard has `acid` and
+  `shark` but no `amber` (CHUD's instruction tracer). The Tiger volume has no developer tools, and getting them
+  would be a download.
+  - Shark's time profile on Leopard would give the time share of vector functions in Leopard's CoreGraphics: a
+    proxy only, not Tiger's code.
+  - The only direct measure is `platform`'s per-form counters (`XenonAltiVecForms`, 0.0.5d32) on an entry that
+    announces the unit. `l3v` ran 0.0.5d31, without them, and `l3q` hides the unit, so Tiger's code takes no vector
+    path there. That would need a sitting of its own: the lead's call.
+- **Stopped host work at 18:52:** the 5-hour window was at 61 % at 18:51 (32 % at 18:33), the 65 % line is near, and
+  the rest is for tonight.
+- **Next step** (18:52): tonight, row 232's Q2 on `l3q` under my claim after platform's Q1:
+  `V2_ENTRY=l3q tools/v2-xbox.sh run out/v2/l3q-1` (`altivec/to-default`; the script unchanged since `44a29d2`).
+  Then, on the lead's word: QD0's look on an `l3t` boot (`tools/qd0-look.sh`), and `sccost` on Tiger once.
