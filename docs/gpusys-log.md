@@ -10,6 +10,56 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 03:43 to 03:57: jobs 2 and 3: XenosGPU 0.0.6d9 (XFT7.MKE, Tiger's check PASS), the IOSleep(1) probe, rows 208 and 209
+
+- **The order:** the lead's of 03:29, jobs 2 and 3. Job 2: the two small fixes as the next development version, built
+  from clean, not staged, its row proposed for a later sitting. Job 3: a way to measure what 10,000 IOSleep(1) last,
+  as a design and a row, with no run tonight.
+- **0.0.6d9** (`7d7c117`, `gpusys/a1-submit-words` only; `gpusys/main-fullscreen` stays at 0.0.6d8). A new version
+  and a new archive; XFT6 and XMF2 stay.
+  - (a) `waitFence` counts its limit by the time base after either sleep: `xenosTimeBaseMS` in XenosFullScreen.h,
+    right across the 32-bit wrap. 0.0.6d2 to 0.0.6d8 counted the IOSleep(1) calls outside the full screen.
+  - (b) `XenosGPU::screen` passes a refused present of the client that attached the full screen last (after its end,
+    by `screenAction`) to the refusal log: counted in XenosGPUFullScreenRefusals and logged with ", after the full
+    screen's end". The command check's refusal line has the same mark now (`xenosFullScreenEndMark`).
+  - A comment's "0.25 % long" (ticks / 50 on 49.875 MHz) is corrected to short.
+  - Host test test-full-screen: 97 checks PASS (93 before, 4 new), here and on the G5 (g++ 4.0).
+- **The build:** two clean G5 builds (`fs7-src`, `fs7b-src`) are identical: executable
+  `dd78af355674dd74ee73c95f7a91ed1c`, 356,088 bytes, 0 warnings, the same 418 imports as 0.0.6d8 (no new kernel call);
+  plist `a2eaf856`, version 0.0.6d9.
+- **XFT7.MKE:** G5 `~/osx360-build/gpusys/fs7/XFT7.MKE`, `7f93cd49f8695ceafdf17d20a1822c8c`, 506,080 bytes. XFT6.MKE
+  with only XenosGPU's executable and plist replaced; the plist is XFT6's with CFBundleVersion 0.0.6d9 (`89448790`),
+  the full-screen keys kept. G5 mkextunpack: 20 files each, only those two differ. The name is free (stick list of
+  12-27, 473 files; the queue, the desk log, THREADS.md, decisions.md).
+- **Tiger's check `fs7-part0.sh`** (`f44d2e0`; dry run 9 of 9, FAIL with XMF2's plist in 2 checks, with 0.0.6d8's
+  executable in 1): on `ft6`, claimed 03:49:36, released 03:49:54: **9 of 9 PASS** (kextload -n valid, the no-load
+  link exit 0, XenosGPU's symbol file 280,824 bytes; the keys: CFBundleVersion only; 9 project kexts unchanged). From
+  a frozen copy, equal to the committed one.
+- **What fs-test's steps will show on 0.0.6d9:** `stall` presents and submits once after the watchdog's end (0.0.6d8:
+  one refusal line, the submit's); 0.0.6d9 must log 2, both marked. `again` presents once after the watchdog's end
+  (0.0.6d8: no line); 0.0.6d9 must log 1. fs1-run.sh records the refusal lines but does not judge them: row 209's
+  script gets that criterion behind a flag when the row is ordered.
+- **Job 3, the design:** no new driver is needed. In 0.0.5 (the default's, the same loop on main) and in 0.0.6d1 to
+  0.0.6d8, the fence wait outside the full screen counts its limit in IOSleep(1) calls. A wait for a sequence 2^30
+  past the completed one with a limit of N ms makes exactly N calls and answers kIOReturnTimeout; the call's length
+  divided by N is one sleep.
+  - `sleep-probe` (`81b9a0e`): it calls the kernel's wait method itself (not libxenos' xenos_wait, which waits again
+    after an abort) and times it with its own clock. The kernel's time base elapsed comes back as well.
+  - It skips a wait that could pass the kernel's 32-bit time base (85.9 s).
+  - The G5 build: `075bc80f5ca0108becd36bcb135e7415`, 14,464 bytes. Its clock is in doubles from two 32-bit halves,
+    and -dead_strip drops libxenos' 64-bit clock; so it links IOKit, CoreFoundation and libSystem only (first builds
+    linked libgcc_s for `__udivdi3`, `__floatdidf` and `__cmpdi2`). On the G5: "no XenosGPU client", exit 2.
+  - `probe-run.sh` (`af031b9`): N = 1, 10, 100, 1000 three times, then 10000.
+    - On 0.0.5 to 0.0.6d8 it measures; on 0.0.6d9 it tests fix (a): each wait of 10 ms or more lasts N to
+      N x 1.01 + 20 ms.
+    - Dry run behind fakes: PASS for both kinds. 7 planted cases behave as expected, among them 0.0.6d9 still
+      counting sleeps (FAIL) and a long sleep with the 10000 skipped (PASS).
+  - Known before: single sleeps inside the fence wait took 1009 to 1025 µs (row 168, 12-15).
+- **Queue (03:56):** row 208 (the probe; no sitting, the claim only; the lead's to order) and row 209 (0.0.6d9 on
+  `ft7`, for a later sitting: row 176's steps with P10 for the refusal lines and P11 for the probe). altivec took row
+  207 at 03:51; my first insert found it and wrote nothing.
+- **Results:** `gpu-work/gpusys-fs7-part0/` (never committed).
+
 ## 2026-12-27, 03:29 to 03:43: job 1: the main candidate XMF2.MKE, Tiger's check PASS, queue row 206
 
 - **The order:** the lead's message of 03:29 (the usage window reset at 03:20). Job 1: the boot archive of the version
@@ -1070,20 +1120,15 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 The Xbox stays up on the `ft6` boot of 00:22:45 tonight for gpu's rows (the owner, 01:10:44: "I will leave the xbox
 running"). The stick's default is `l3t`; the restart onto it is owed with the owner (row 204). Row 206 (one boot of the
-main candidate XMF2) is proposed. No Xbox look while gpu holds the desk. Host only, by the lead's order of 03:29:
+main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
 
 1. Done (03:43): XMF2.MKE `b74781d7`, Tiger's check 11 of 11, row 206, the privacy counts 0. Open: what the lead
    answers on XenosGPUScreenTest (it stays, as the default has it).
-2. Now: the next version (0.0.6d9, a new archive; XFT6 and XMF2 stay), built from clean, not staged, its test row
-   proposed for a later sitting:
-   - `waitFence`'s limit counted from the time base in both branches;
-   - a log line for a present refused after the full screen's end (`XenosGPU_Flip.cpp:580`);
-   - and, if small, the "after the end" mark on check refusals.
-3. The design and a row (no run tonight: it needs a driver loaded): what 10,000 `IOSleep(1)` last on this machine,
-   without a new kernel import.
-4. Help gpu with the GLD's wait between its threads (the sleeper of row 201) when it asks: its thread sample of
-   00:52:40.
-
+2. Done (03:58): 0.0.6d9 `7d7c117`, XFT7.MKE `7f93cd49`, Tiger's check 9 of 9, row 209 (for a later sitting). When it
+   is ordered: `fs7-steps.sh` from `fs6-steps.sh`, the refusal-line criterion in `fs1-run.sh` behind a flag, dry runs.
+3. Done (03:58): `sleep-probe` `075bc80f`, `probe-run.sh`, row 208 (no sitting; the lead's to order).
+4. Stand ready for gpu's questions about the 113 s (my reading: no XenosGPU wait outlasts the end). No Xbox look while
+   another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
