@@ -9,7 +9,7 @@ texel words the GPU path already uploads.
 ## Next step
 
 (18:43) The decoder, its reference, its cases and frames with a compressed texture through the GPU model are in and
-pushed (tip b67efba plus this log). test-texture passes on the host and on the G5 at the tip. **Not done: the whole
+pushed (the code's tip b67efba, then this log; state of 18:45). test-texture passes on the host and on the G5 at the tip. **Not done: the whole
 `make-gld.sh` on the G5** (the brief's "39 PASS"): see the entry of 18:36 to 18:42 below. Next, in this order:
 
 1. `make-gld.sh` on the G5 from clean at the branch's tip, when no other thread's test runs there (two processors):
@@ -52,14 +52,15 @@ within its tile from a table made once, as `xenos_texture_convert_blocks` does (
 | test-texture | host (gcc, Linux) | PASS, 916,388 checks, 0 failures; also under the address and undefined-behaviour sanitizers, no report |
 | test-texture | G5 (`make-gld.sh`'s flags, ppc) | PASS, 916,388 checks, 0 failures; the output byte for byte the host's; `xenos_texture.c` compiles there with -Wall -Wextra without a warning |
 | the old type comparison put back; a wrong table index | host | each FAILS test-texture (16 and 1,326 failures) |
-| test-raster three ways with b67efba's `xenos_texture.c` and the final `texture-ref.h` | host | running since 18:41 (TESTRASTERFINAL: this cell is replaced when it ends) |
+| test-raster three ways with b67efba's `xenos_texture.c` and the final `texture-ref.h` | host | PASS each, 0 failures: plain 423,534 checks, XR_STREAMS=1 423,554, XR_STREAMS=1 XR_SPLIT=600 423,329; each output equal to the base's (8b1a4f0), ended 18:44 |
 
 **The G5's `make-gld.sh`: started, stopped by me, not finished.** Started 18:36:05 from clean on the tree of 23f6adc
 (`~/osx360-build/dxt/r1-src`, log `r1-build.log`), the load 0.04 before. At 18:41 it had 23 PASS lines and no FAIL
 line and stood in its first test-raster run, and a second test-raster, not mine, was running on the G5 (load 2.3,
 two processors). I stopped my three processes at 18:42 (by their process ids, their command lines checked) rather
 than slow another thread's test, and because the run could not end before this session does and its tree was no
-longer the tip. So "make-gld 39 PASS on the G5" is not shown: 23 of its PASS lines were reached on an older tree,
+longer the tip. At 18:45 the G5's load was 1.69 with another thread's test-raster and test-fragment running, so
+I did not start it again. So "make-gld 39 PASS on the G5" is not shown: 23 of its PASS lines were reached on an older tree,
 test-raster and everything after it did not run there. It is step 1 above.
 
 ### 2026-12-27, 18:23 to 18:37: the decoder, the reference, the cases (host and G5; nothing on the Xbox)
