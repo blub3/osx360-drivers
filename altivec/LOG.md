@@ -2162,6 +2162,16 @@ Reference `avmig/reference/g5-t6-n20000.txt` (34 lines, SHA-1 `76ba03c56f98bdcfb
 - R4: PASS, `avtest` SHA-1 `8f2e6b09…` in all three.
 - The document says so (`altivec/to-default`, K5).
 
+**What ran beside these runs and `avmig`'s (08:56 to 09:03 on the G5):**
+- `gpu`'s raster runs: two `./test-raster` processes, seen at 09:04:30 at 71.9 % and 66.6 %. The loads at 08:56,
+  09:00 and 09:02 (2.6 to 11) included them.
+- The lead's message of 08:52 reached me at about 09:04, after these runs. It says the G5 is `gpu`'s until about
+  10:50, and that nothing is to be timed there before then.
+- Nothing of mine was timed: every criterion was a comparison, and `avmig`'s S line is not a result.
+- My runs took about 4 minutes in all, `nice`d, with up to 12 threads, partly spinning. They may have slowed
+  `gpu`'s runs in that time; I told the lead.
+- Notes for K1 to K4: `coordination/notes/platform.md` and `firmware.md`, 09:05.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2275,5 +2285,6 @@ Reference `avmig/reference/g5-t6-n20000.txt` (34 lines, SHA-1 `76ba03c56f98bdcfb
     - the G5 references for three copies at once of `avtest`, cold and yield: done 09:03 (R1 to R4 PASS);
     - later, for D1 and D3: a comparison of Apple's vector libraries on fixed inputs, on the G5 with and without
       AltiVec.
-  - `platform` decides on (a) and on composing K1; nothing of it is mine.
+  - `platform` decides on (a) and on composing K1; nothing of it is mine. What `platform` and `firmware` need from
+    me (K1 to K4, V1 to V6) is in their notes (09:05). No timing on the G5 before about 10:50 (`gpu`'s raster runs).
   - Nothing on the Xbox for this. The copy job (`altivec/copybench` `26e92a4`) is complete.
