@@ -10,6 +10,60 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 13:26 to 13:40: XenosGPU 0.0.6d11 (the lead's job of 13:26), XFO11.MKE, row 228
+
+- **The order:** the "Next step" of 519f085, host lane and G5 only.
+- **1. The 15,360 words only for the attached full-screen client** (`78e8132`; row 215 on r64 found that a windowed
+  client's back-to-back 15,360-word batches hold the desktop's present off: 0.1 frames a second, 6.9 s without one).
+  - **Kernel.** The new personality key `XenosGPUSubmitWordsFullScreenOnly` is off by default. With it and
+    `XenosGPURing64K`, only the attached full-screen client (`_fullScreen` and `_scanoutTestOwner` = the submitting
+    client, read under the gate) may submit up to 15,360 words; every other client is held to 7,680
+    (`xenosSubmitLimitFor`, `XenosSubmitLimit.h`).
+    - `XenosGPUSubmitWords` then publishes 7,680, and the new `XenosGPUSubmitWordsFullScreen` publishes 15,360.
+    - The start line names both numbers.
+    - The first five refusals above 7,680 of a boot are logged ("above 7680, the limit of a client not attached full
+      screen").
+    - Without the key nothing changes: no new property, the same line.
+  - **libxenos (`xenos_client`).**
+    - `xenos_open` reads both numbers.
+    - `xenos_screen` marks the client attached from its full-screen attach until one of: a detach, a status of 0, or a
+      present answering kIOReturnNotPermitted.
+    - A submit above the plain number that is refused while the client is marked asks for the status.
+    - `xenos_submit_words` answers the full-screen number while the client is marked.
+  - **For gpu:** the App GLD reads `xenos_submit_words` once, at `xenos_open`, before its attach. To use 15,360 when
+    full screen, it must read it again after the attach and after the end. Until it does, it keeps 7,680, which is safe.
+  - **What it does not change:** under back-to-back 7,680-word batches the desktop still drops to about 19.5 frames a
+    second, as on 0.0.6d8 and r64. Only the 15,360 case is closed. Present priority remains option 1 of the plan note.
+- **2. `fs-props --platform`:** when matching `IOPlatformExpert` finds nothing, as on the Xbox in row 215, the service
+  plane is searched from its root, breadth first, three levels deep. With `FS_PROPS_SEARCH=1` the search is forced.
+  - On the G5, "model" was found on IOPlatformExpertDevice (depth 1, entry 2), and an absent key searched 32 entries
+    (exit 2).
+  - Whether XenonPlatform's entry lies within three levels on the Xbox is not known; row 228's P6 shows it.
+- **3. The two clocks:** the kernel's elapsed time came back 0 on every timed-out wait of row 215. `waitFence` sets it
+  in every case (XenosGPU_Debug.cpp), so the cause is the answer: an error return carries no output values (the call's
+  reply holds only its return code).
+  - `sleep-probe --done N...` makes waits that complete: a child process submits a one-word NOP after N ms while the
+    parent waits for the next fence.
+  - `probe-run.sh` takes the two clocks from those waits (`a2ee4d2`: the child no longer waits for its fence, which kept
+    `libgcc_s` out).
+- **Host:** all PASS: test-submit-limit 51 (new H5, 12 checks), test-full-screen 97, test-gs1-batch 6, test-fs-frame 21,
+  test-fs-span 28, test-fs-depth 25 and test-wait-again 9; initDisplayState 165 words.
+- **G5:**
+  - **Builds:** two clean builds (`d11-src`, `d11b-src`) give executable `c6f7879ed668145bdf90ed59f431b68a`, 360,488
+    bytes, plist `eacd06f0`, version 0.0.6d11, 0 warnings.
+  - **Imports:** 418, the same set as 0.0.6d10; no 64-bit division.
+  - **test-client-words:** 52 of 52 PASS.
+  - **Tools:** fs-test `b8c00f28` (104,996 bytes), fs-props `00463bb1`, sleep-probe `464579fb`. Each links only IOKit,
+    CoreFoundation and libSystem. On the G5 each refuses as it should: no XenosGPU, or not root.
+- **Archive:** `XFO11.MKE` `4833e58bf52a0189e098739c7df5bedd`, 507,840 bytes. It is XR64.MKE with only XenosGPU
+  replaced (`mkext_edit.py`: the other 13 kexts byte-identical).
+  - The plist `d6b88a55` differs from XR64's only in CFBundleVersion and `XenosGPUSubmitWordsFullScreenOnly` true.
+  - G5 mkextunpack: 20 files and 10 executables; only XenosGPU's two files differ from XR64 and XFT6.
+  - The files are in G5 `~/osx360-build/gpusys/fo11/`.
+  - The names FO11 and XFO11 are free on the stick's list `2026-12-27-o-l3t-boot` (482 files), the queue, the desk log
+    and the decisions.
+- **Queue:** row 228 (P1 to P7, written before any run). Nothing is staged and nothing ran on the Xbox.
+
 ## 2026-12-27, 10:08 to 10:18: row 206, the main candidate's boot on `mf2`: PASS 16 of 16
 
 - **The boot:** the lead's restart onto `mf2` (MF2.ELF `dd1c4d97` with XMF2.MKE `b74781d7`), the eject start of
@@ -1418,33 +1472,25 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-**Stopped (12-27 10:22) on the lead's word until it writes again.** The usage window is at 52 %, and the owner's
-sittings come first. The next sitting is `r64` again for gpu's row 227; nothing of mine runs there unless gpu asks.
+0.0.6d11 is built and composed (`XFO11.MKE` `4833e58b`, row 228), and the branch is pushed. Nothing is staged and
+nothing ran on the Xbox. The lead has the staging proposal.
 
-Where things stand:
+1. **Write `fo11-part0.sh` from `r64-part0.sh`:** Tiger's checks of XFO11 (kextload -n -t -z, the no-load link,
+   Tiger's mkextunpack, the keys). Dry-run it behind fakes, with `bash -n` on the remote script. Run it under a short
+   claim on the lead's word.
+2. **Write `fo11-steps.sh` from `r64-steps.sh`** (`R64_KIND`-like):
+   - start (P1);
+   - sizes and over (P2, with the desktop's frames at 7,680);
+   - `fs-test wide` (P3);
+   - row 176's fs steps (P4);
+   - probe with `--done` (P5);
+   - `fs-props --platform` (P6);
+   - health (P7).
 
-- **`main` is `9dfe51b`:** XenosGPU 0.0.6d8 with the full-screen client path, off by default. It was merged on the
-  owner's "Yes, merge it into main when it passes" (10:17), after row 206 passed 16 of 16 on `mf2`. This branch has
-  `main` in it (`50935c5`).
-- **The Xbox** runs the test entry `mf2` since 10:13:22, the stick's default is `l3t`, and the lead holds the next
-  restart.
-- **Row 215 (`r64`, 0.0.6d10 with the 64 KiB ring):** P1 to P5 and the fs counters are done. XR32 is not planned (the
-  lead, 10:08).
-
-**The next job, after the reset, host and G5 first: 0.0.6d11, the candidate after 0.0.6d8** (`docs/gpusys-r64-plan-note.md`).
-
-1. **The 15,360-word limit for the attached full-screen client only.** Every other client keeps 7,680, so the
-   desktop's present is not starved by a windowed client (option 3 of the note). The working parts:
-   - `XenosGPUSubmitWords` as a client sees it;
-   - the check's limit per submit, by the owner;
-   - the ring's room;
-   - the host tests.
-2. **`fs-props --platform` must find the platform expert.** `IOServiceMatching("IOPlatformExpert")` found nothing on
-   Tiger. Read the registry's root child instead, or name the class Tiger shows.
-3. **probe-run.sh's "two clocks" check** needs a completed wait of 100 ms or more, because the kernel's elapsed time
-   comes back 0 on a timed-out wait.
-
-Then the build on the G5, the archive by the composition rule, Tiger's checks, and a row with criteria before it.
+   Dry-run it behind the parsing fakes before asking for the sitting.
+3. **Tell gpu** (coordination/notes/gpu.md): the App GLD must read `xenos_submit_words` again after its attach to get
+   15,360.
+4. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read (fs-props now does it for row 176).
