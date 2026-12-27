@@ -468,8 +468,8 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - The rerun of step 5 (08:52 to 08:55): T5 PASS. A was pressed together 10 times and seen 10 times on each pad;
      0 read errors. **Row 162 complete.**
 4. **This block (2026-12-27 from 18:46, host and G5 only), in order:**
-   1. main `38a5f09` into the branch (rule 7).
-   2. P4, part 1: padmap writes a profile back as text (`pm_format`) and sets one control (`pm_set_key`,
+   1. **Done:** main `38a5f09` merged into the branch (`eae3cc3`; no conflict, nothing of XenonInput changed).
+   2. **Done (`cc617a2`; padmap-test PASS on Linux and the G5):** P4, part 1: padmap writes a profile back as text (`pm_format`) and sets one control (`pm_set_key`,
       `pm_set_button`, `pm_set_none`). `padmap-test` checks the round trip (text, then the map, then text, then the
       same map) on Linux and the G5.
    3. P4, part 2: padview edits in the window. A click on a control's label, then the next key pressed is its key;
