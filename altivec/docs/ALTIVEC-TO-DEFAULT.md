@@ -406,3 +406,58 @@ whether there is anything to propose.**
   this disk).
 - **Not a criterion here:** the estimates' difference from the 970 (section 6). On `l3q` no program that asks
   reaches them, and QD1 holds them to `l3v`'s bytes.
+
+## 11. What letting G4 programs through the grader would need (the lead's candidate (c), 2026-12-27)
+
+Read on the G5 from X4's copies of the Xbox's own files (`vecscan/x27/x4/cand/`). Counts only are committed; the
+disassembly stays in the G5 folder.
+
+**The one G4-only program on the Xbox** is Toast Titanium's main program [m]: `i386` + `ppc7400` (subtype 10), MD5
+`e14460b8…`, 30,531,324 bytes. Every other of the 33 Toast files, and Roxio's kext, has a `ppc` slice, which Tiger
+already starts. That includes `Toast Video Player`, with 1,793 words of the 22.
+
+**Its `ppc7400` code** [m]:
+
+- 1,359,064 words. `otool` decodes all but 11,993, and those are data: 11,978 have primary opcode 0, and 15 are
+  small negative numbers (jump-table offsets [i]). None has the vector opcode 4.
+- **17 vector words in 5 forms:** `lvx` 6, `stvx` 6, `vavgub` 3, `vxor` 1, `vperm` 1. **None of the 22.** All 5 work on
+  the Xenon by the census of 12-07.
+- VRSAVE: 3 reads and 6 writes. No other special register but `lr` and `ctr`. No `dcba`, `dcbz` or `dcbzl`, no
+  `dst` family, no `mfvscr` or `mtvscr`.
+- **Where they sit:** two video blends (`BlendBlock`, `USimpleDeinterlace::Blend422`: `lvx`, `vavgub`, `vperm`,
+  `stvx`), and `FileList::Read` (`vxor` and 4 `stvx`; by its shape, a compiler's clearing of a structure [i]).
+
+**What follows [i]:**
+
+- None of its vector words reaches the emulator, so speed is not this program's question.
+- **It needs `pfAltivec` on.** `FileList::Read` stores vector registers without asking anything; this is read from
+  the code's shape, not traced. On `l3t` that word takes the vector-unavailable trap and the program ends with
+  EXC_BAD_INSTRUCTION (section 10). On `l3q` it runs.
+- So a key for G4 programs belongs on an entry with `l3q`'s firmware bit, never alone. Together they are the one gain
+  for QD0 known on this disk, if the owner wants Toast Titanium.
+- On the Xbox's disk the key changes only this one program: no other file has a G4 or G5 slice (section 7, X4) [m].
+  A fat program installed later with a `ppc7400` slice would get that slice instead of its `ppc` one.
+
+**What the key must do, and whose it is** (`platform`'s, section 8): let subtype 7400 through `wrapGradeBinary` to
+Tiger's grader, behind a key that is off by default. 7450 can go with it; no file on the disk has that subtype.
+970 stays refused until the 970-only behaviour is read (section 8).
+
+**What another G4 program may use beyond Toast's 5 forms:**
+
+- Any AltiVec form. Of the census's 175: 150 work, the 22 trap and are emulated (AV-4, AV-5), and 3 differ where the
+  manual allows (`vsl`, `vsr`, `vlogefp`).
+- The four estimates differ from the 970's within the manual's bound, except that `vexptefp` with NJ 0 gives +0 for
+  a denormal result (section 6).
+- The stream instructions (`dst`, `dstt`, `dstst`, `dststt`, `dss`, `dssall`) work [m, census].
+- `dcba` is not in the census, and not read for the Xenon.
+- A G4 program assumes a 32-byte cache line for `dcbz`. XenonPE rewrites `dcbz` words in pages as they are mapped
+  (`wrapPmapEnter`; the count test of 15:45) [r, platform]. That would cover a G4 program's pages too [i].
+
+**Needed, in order:**
+
+1. The owner's word that Toast Titanium, or another G4-only program, is wanted.
+2. `platform`'s key in `wrapGradeBinary`.
+3. An entry on `l3q`'s base with the key on.
+4. A row whose criteria are written before the run. At least: the program starts; 0 EXC_BAD_INSTRUCTION entries and
+   the 11 counters +0 over its start and one task; and on `l3q` without the key, the refusal still stands, so the
+   key is what changes it.
