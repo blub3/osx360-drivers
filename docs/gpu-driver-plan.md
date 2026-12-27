@@ -133,6 +133,18 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 14:28 to 14:32: the owner's order; the second game's GPU feature list (no code)
+
+- The owner (14:28:52 via the lead): "Yes, I agree with that order": frames in Quake's play first (row 230, then (a)),
+  today's path into main (row 231), then the second game's GPU features with Quake as the regression test.
+- Host test-raster at the tip: PASS three ways (0 failures each); the G5's make-gld with test-raster running (mrg2).
+- The feature list (sent to the lead): the GLD gets GLEngine's transformed vertices, so vertex programs and VBOs are
+  CPU work, not GLD features. Order: (1) the texture target the start's frames were refused for (XT_TARGET, read);
+  (2) the depth range (frame 9's XR_DEPTH_RANGE, read; may also keep Quake's weapon frames on the GPU); (3) S3TC
+  native on Xenos, also for Quake; (4) texture env combine; (5) two-sided stencil; (6) cube maps; (7) depth kept across
+  frames if the census shows frames without a clear; (8) (a) for both games. 1 and 2 after row 229 and a census run.
+- Next step: mrg2's result into row 231; rows 229 and 230 on the fo11 boot; then (a) or what row 230 points to.
+
 ### 2026-12-27 14:17 to 14:25: decision 81 (b) measured and dropped; row 231 (the merge proposal); the split's G5 runs done
 
 - (b), the texture read and check kept per container: exact (97 % hits, hashes the same), no gain on the G5 (replay calls
