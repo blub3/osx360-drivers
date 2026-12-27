@@ -154,7 +154,7 @@ Newest first.
     xenos_gld_app_gpu.c:618, and climbs 2, 4, 8, 15 bands: 4 "more bands" a frame), about 7,100 words in the fullest of 15
     bands, 126 textures. Away from it 21.4 frames a second with 1 or 2 bands.
   - P5 PASS (one process), P6 PASS (q3config 29fc3df1 unchanged, 0 root files, install removed), P7 PASS (HEALTH PASS
-    01:09, WindowServer 75 unchanged). P4 (keys, mouse, sound) is the owner's word. No kernel refusal, no failed submit.
+    01:09, WindowServer 75 unchanged). P4 PASS by the owner's word (01:06:55: "Sound, keys and mouse work fine"). No kernel refusal, no failed submit.
   - The GLD log reached its 20,000-line limit at 00:56:07; the kernel's lines are the record after it.
 - **Records:** gpu-work/row201 (GLD log, console without a key line, kernel lines, free pages).
 - **Next step:** on the host: (1) keep the band count from the frame before (the mirror); (2) the key prompt and the menu:
