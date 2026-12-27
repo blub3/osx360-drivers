@@ -674,6 +674,14 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-27: S1 on `l3v` (queue row 224), platform's steps (being written during the sitting)
+
+- **The boot:** `l3v` (L3V.ELF 4a5d91d1, XL3V.MKE f52e0117), the owner's eject start of 10:58:57, three processors (the owner's words of 10:47:41, through the lead), cache boot.
+- **V1, 11:01:08 to 11:01:23 (frozen `l3v-check.sh` 978eb230): PASS 8 of 8 and HEALTH PASS.** The hook in place (HookWord = HookFunction 0x18048e20 at `_perfTrapHook` 0x003639cc), `hw.vectorunit` 1, ncpu and availcpu 3 3, `real_ncpus` 3 and pfAltivec and pfValid in all three per_procs (0xf0088091 each, by /dev/kmem), the keys, the 11 counters 0. The install line is not in the kernel log (its start is lost on these boots): the registry decided, as row 224's V1 was amended at 09:58. Already at the desktop: EmulatedUser 2,866,757, ColdClaimed 49. `~/osx360-platform/l3v` (4,264 KiB) removed after it.
+- **V2 (altivec, 11:02 to 11:03:21): FAIL as written** at avtest (56 lines on the Xenon's own estimate instructions differ from the G5; altivec's record). avmig not run.
+- **V3 after V2, 11:05:34 to 11:05:37: FAIL as written, at V3d only** (EXC_BAD_INSTRUCTION entries 19 to 22); V3.0, V3a (the 11 counters 0), V3b (EmulatedUser to 2,889,781), V3e, V3f PASS. The three new entries are avtest's own self-test (pids 2517 to 2519, 11:03:08.13, `av_self_illegal` + 0 at 0x00005ab8, the word 0x00000000 by od of the run's binary dd5f33e7), with three EXC_BAD_ACCESS at `av_stubs` + 256 (lvx at address 0x100), matched by RefusedNotMine 0 to 3. My criterion did not foresee avtest's deliberate self-test. That V3 stays FAIL.
+- **Amendment of V3d, 11:08, after V2's run and the V3 of 11:05, before any later V3 (decision 79):** V3d sets aside exactly those six entries and RefusedNotMine's 3: the frozen judge's count against V1 must be 22 (19 + 3), and a listing of every crash entry of this boot (all CrashReporter folders, Date/Time at or after 10:58:57) must show the six and nothing else. Any other entry is a stop. Also in row 224 and `s1/run/AMENDMENT-V3d.txt` (11:07:31). By decision 79 nothing after the failed V2 turns S1 into a pass.
+
 ## 2026-12-27: the three scripts for rows 224 to 226, each dry-run behind fakes (host only; to 10:06 by `date`; the lead's word after the Tiger check)
 
 Asked: the script for row 224's checks (V1 and V3, a dry mode, its dry run behind fakes with planted faults), `av-speed.sh` fit for three processors and `l3t`, and the night's script for row 226, each committed with its dry run's result. No look at the Xbox (the lead's sitting onto `r64`); none was made.
