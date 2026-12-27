@@ -147,9 +147,16 @@ static void convertDxt(const XenosTextureLevel *l, XenosTextureBase base, const 
 /* The same as xenos_texture_convert_blocks does it: each 32 x 32 tile made in cached memory, stored in address order, 0 outside */
 static uint32_t convertDxtBlocks(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *blocks, volatile uint32_t *tiled,
                                  uint32_t pitch) {
+  static uint16_t where[1024];                 /* the word of (x, y) within a tile: xenos_tile_word, made once */
+  static int made;
   union { double d[512]; uint32_t w[1024]; } tile;
   const uint32_t size = l->format <= XT_DXT1_RGBA ? 8 : 16, across = (l->width + 3) / 4;
   uint32_t tx, ty, bx, by, x, y, i, word[16];
+  if (!made) {
+    for (y = 0; y < 32; y++)
+      for (x = 0; x < 32; x++) where[y * 32 + x] = (uint16_t)xenos_tile_word(x, y);
+    made = 1;
+  }
   for (ty = 0; ty < l->height; ty += 32)
     for (tx = 0; tx < l->width; tx += 32) {
       const uint32_t w = l->width - tx < 32 ? l->width - tx : 32, h = l->height - ty < 32 ? l->height - ty : 32;
@@ -159,7 +166,7 @@ static uint32_t convertDxtBlocks(const XenosTextureLevel *l, XenosTextureBase ba
         for (bx = 0; bx < w; bx += 4) {
           xenos_texture_dxt_block(l->format, base, blocks + (((ty + by) / 4) * across + (tx + bx) / 4) * size, word);
           for (y = 0; y < 4 && by + y < h; y++)
-            for (x = 0; x < 4 && bx + x < w; x++) tile.w[xenos_tile_word(bx + x, by + y)] = word[4 * y + x];
+            for (x = 0; x < 4 && bx + x < w; x++) tile.w[where[(by + y) * 32 + bx + x]] = word[4 * y + x];
         }
       for (i = 0; i < 512; i++) to[i] = tile.d[i];
     }
@@ -303,7 +310,8 @@ XenosTextureReason xenos_texture_check(const XenosTextureInfo *t, uint32_t *top)
   for (k = b + 1; k <= q; k++) {
     const XenosTextureLevel *v = &t->level[k];
     const uint32_t w = l->width >> (k - b) ? l->width >> (k - b) : 1, h = l->height >> (k - b) ? l->height >> (k - b) : 1;
-    if (v->width != w || v->height != h || v->format != l->format || v->type != l->type || v->picture == 0 || (!dxt && v->row < w)) return XT_LEVELS;
+    if (v->width != w || v->height != h || v->format != l->format || (!dxt && v->type != l->type) || v->picture == 0 || (!dxt && v->row < w))
+      return XT_LEVELS;                        /* a compressed level's type word is not asked either */
     if (v->client && bytes == 3 && w * 3 % 4) return XT_FORMAT;
   }
   *top = q;

@@ -224,6 +224,7 @@ static void dxtChain(uint32_t format, uint32_t w, uint32_t h) {
   for (uint32_t k = 0; k <= p; k++) {
     XenosTextureLevel *l = &info.level[k];
     l->width = w >> k ? w >> k : 1; l->height = h >> k ? h >> k : 1; l->format = format; l->picture = k + 1; l->revision = k + 1;
+    l->row = dxtRnd(3) ? 0 : dxtRnd(5000); l->type = dxtRnd(3) ? 0 : dxtRnd(0x10000);   /* neither word is asked */
     image[k] = dxtImage(format, l->width, l->height);
   }
   expect(xenos_texture_check(&info, &top) == XT_OK && top == p, "dxt: a chain down to 1x1 taken, its top the last level", top, p);
