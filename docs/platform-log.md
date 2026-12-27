@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**18:32 (2026-12-27): row 202's run sheet is checked for tonight** (the burst's piece 7; the entry below, the row's new paragraph "Checked for tonight"). Open for the lead: a new `stick-i2.sh` (the old one wants the menu of 12-07), the stall beacon left off on the `i2` boot. Open for platform under a claim before the shutdown: one look at the two Xbox-side files by MD5. Then the start with the frozen copies (`session-baseline/2026-12-27-i2/`) on the owner's own words. Also ready, on the lead's word for a short claim: `tools/host/dcbz/ondisk.pl` on CoreGraphics against the G5's copy (the dcbz question (a); entry below).
+**18:32 (2026-12-27): row 202's run sheet is checked for tonight** (the burst's piece 7; the entry below, the row's new paragraph "Checked for tonight"). Open for the lead: the stall beacon left off on the `i2` boot (`stick-i2.sh` needs no remake: the lead's check of 18:37). Open for platform under a claim before the shutdown: one look at the two Xbox-side files by MD5. Then the start with the frozen copies (`session-baseline/2026-12-27-i2/`) on the owner's own words. Also in that claim, by the lead's word of 18:37: `tools/host/dcbz/ondisk-run.sh OUTDIR` (CoreGraphics against the G5's `09c8641c…`; criteria R1 to R3 written first; dry run 5 of 5), reads only, under 2 minutes.
 
 **14:33 (2026-12-27): B measured where it can be, XenonPlatform 0.0.5d32 built, `XL3Q.MKE` composed, queue row 232 written** (entry "B, 0.0.5d32 and the l3q row"). Next:
 - Tiger's checks of `XL3Q.MKE` **PASSED, 4 of 4**. They ran under platform's claim on the lead's word, 15:22:08 to 15:22:30, on the `ram1` boot of 14:15:30, released 15:22:38 (`session-baseline/2026-12-27-l3q/tiger-check-2026-12-27.txt`):
@@ -702,6 +702,22 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-27: ondisk.pl's criterion, written before its run (18:37 by `date`; the lead's word of 18:37)
+
+**When:** in platform's short claim on `l3t` before I2's shutdown (row 202's look at the two Xbox-side files). It reads only and takes under 2 minutes, by the lead's word.
+**What runs:** `tools/host/dcbz/ondisk-run.sh` copies `ondisk.pl` to `~/osx360-platform/dcbz/` and checks its MD5. It reads the file's MD5 through the cache, then runs `sudo perl ondisk.pl` on CoreGraphics, with the raw device taken from `df` of the file's volume.
+**The file:** CoreGraphics (`.../ApplicationServices.framework/.../CoreGraphics.framework/Versions/A/CoreGraphics`).
+**The G5's original** (`/Volumes/Macintosh HD Tiger`, read 18:38): MD5 `09c8641c0b254d1c39b5bc5ed3317b19`, 4,607,756 bytes, 41 words of the dcbz form.
+
+Criteria:
+- **R1:** exit 0 and one ONDISK line: pages 1125, bytes 4607756.
+- **R2, the proof:** the disk's MD5 is `09c8641c…`, and there are 0 primary-0 words of the patcher's form on the disk. Then the rewrites are not on the disk.
+- **R3, a sanity check:** the line's cached MD5 equals the Xbox's `md5` of the file read just before. The number of differing pages is at most the number of primary-0 words in the cache, and that number is at most 41. Both are recorded.
+- **Readings:**
+  - R2 failing with primary-0 words on the disk means the disk holds the rewrites. Nothing more is done, and it is reported to the lead.
+  - R2 failing with 0 such words, or more than 41 differing pages, means the run is **void**: the map or the read is wrong.
+  - Over 120 s the run is stopped and void.
+
 ## 2026-12-27: a proof tool for the dcbz question (a): the file as it lies on the disk (host only; 18:33 to 18:35 by `date`)
 
 `tools/host/dcbz/ondisk.pl FILE RAWDEV OUT`:
@@ -722,7 +738,7 @@ The row's new paragraph "Checked for tonight" holds the details. In short:
   - The dry run of 12-26 had stubbed `r3-start.sh`, the health check and the desk.
 - **Frozen copies:** the runner called `r3-start.sh`, `smp6r-run.sh`, the judges and the health check live from three working folders, one of them the lead's `main`. For the night they are frozen in `session-baseline/2026-12-27-i2/` with MD5 lists, and the command line names them (`DESK` too: `r3-start.sh` finds the desk by a relative path otherwise). From the copy, `r3-start.sh` refused without the claim and made no SSH call.
 - **The dry run again** (`session-baseline/2026-12-27-i2dry/`): the four cases come out as on 12-26 in every judged part. The `hang` case on the frozen paths gives the same.
-- **For the lead:** `stick-i2.sh` of 12-15 wants the 21-entry menu `7cc608c9` (default `rfsen`) and would stop at its backup check: it needs remaking.
+- **Withdrawn (the lead's check of 18:37):** "`stick-i2.sh` needs remaking". Its base, the 21-entry `7cc608c9`, is every stick script's base, and `stick-l3t.sh restore` puts exactly that file back (`stick-l3t.sh`:25, :66, :78). I had not read `stick-l3t.sh`. The row is corrected.
 - **The stall beacon** stays off on the `i2` boot. The `hw26` runs that criterion C compares with had none.
 - **Not checked, for a look under the claim:** `fork-storm.sh` and `smp6r-rec.pl` on the Xbox by MD5 (`9af90e4f`, `a0792637`). The runner does not check them.
 - **Added stop rules:** a start stopped at "XNU ready to boot" gets one more eject start, then the way back. The boot line "Hang watch d24 (" is expected in `system.log` [i].
