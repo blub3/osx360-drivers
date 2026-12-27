@@ -2463,7 +2463,22 @@ What this adds to the speech rounds of au9 to au11:
   clean.
 - The Leopard listening check: set aside by the owner.
 
-### Next step
+### Next step (superseded at 18:49 on 2026-12-27 below)
 
 Nothing of sound waits on the Xbox. The items above are on the lead's or the owner's word. A
 small script fix to consider: the guard step's "driver:" grep should read only this boot.
+
+## 2026-12-27 18:49: the host part of the Next step (the lead's burst message of 18:46)
+
+The owner's words of 16:01 and 18:45 (desk log, from the lead): use the week's tokens for
+progress; host and G5 only; stop when the 5-hour window is above 65 % (46 % at 18:47).
+
+### Next step
+
+1. **The guard's "driver:" line reads only this boot** (`tools/host/audio-au11.sh`). It
+   greps the whole `system.log` today, so an older boot's "Test switches" line can show. The
+   fix takes the boot time from `kern.boottime` and reads only the log lines from that time on.
+   It is tested on the host with a made-up log, and `date -r` and `sysctl` are checked on the G5
+   (BSD, like Tiger).
+2. **`audio/au12-timebase-prop` up to date with `main` `38a5f09`**, and a clean G5 build that
+   gives the same executable as the one T0 passed with (`21bf7db3`), for the merge rule.
