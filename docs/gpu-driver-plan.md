@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 09:55–10:08: row 227 X1 and X1b: the full-screen bit is 0x2; Apple's renderer refuses the full-screen drawable
+
+- **X1** (`aac-fsbits.sh`, r50i, the check program with AGL_FULLSCREEN, no screen switch): of twelve candidate bits only 0x2
+  makes CGL accept the full-screen lists (renderer 0x20248, accelerated 1, stencil 8). Apple's renderer then refused the
+  marked format in gldCreateContext (0x2712). Row 219's "0x2 makes no context" was the same refusal.
+- **r50j** (88d0783): the bit off the record during gldCreateContext only. AppG 4c40114948bd9988fb9bc4acc16c270e, G5 39 PASS.
+- **X1b** (844df52, agl-accel-check-tiger3 `fs set`, the owner told by the lead): the context is made;
+  aglSetFullScreen(ctx, 0, 0, 0, 0) returns FALSE with AGL error 10005 (bad drawable), because GLEngine gives
+  gldAttachDrawable the full-screen drawable (kind 0x36) and Apple's renderer refuses it (0x2715). Nothing shown; display
+  1920 x 1080 before and after; HEALTH PASS.
+- **Not covered yet:** the game's own switch to a lower mode. The records do not say which mode it was.
+- **Next step:** r50k, the App GLD answers the full-screen attach itself (Apple's renderer into an off-screen buffer, the
+  frames put on the screen as the Quake path's full screen does), and a sized aglSetFullScreen check for the game's mode;
+  both written into row 227 with criteria before any Xbox step. The split's G5 runs and a demo row for r50g.
+
 ### 2026-12-27 09:33–09:56: row 223, the owner's play on the 64 KiB ring (r64, r50h): the mirror at 13.6 frames a second; r50i and the full-screen bit search
 
 - **Row 223** (r64: XenosGPU 0.0.6d10, 15,360 words; App GLD r50h AppG f7c98d49, `streams shared`). The owner: "The mirror
