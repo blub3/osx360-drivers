@@ -7,6 +7,8 @@
 #
 #   kotor-stage.sh [--dry] APP_ON_G5 APP_MD5 [WINDOW]     e.g. osx360-build/gpu/r50e-out/GLDriverXenosAppG 80cb5020a11d36e5e99c9c237bb8a0b9
 #   WINDOW 1 (the owner's word, row 220 B3): the four window keys into swkotor.ini [Graphics Options] after the copy aside.
+#   kotor-stage.sh [--dry] APP_ON_G5 APP_MD5 0 fs   (row 227, r50k or later): the conf gets `fsformat 0x2`, the check asks the
+#   full-screen list (agl-accel-check-tiger2 'fs', chosen and a context, no screen switch); no window keys.
 #   kotor-stage.sh [--dry] remove        the icon, /tmp/kotor and the conf removed (the settings stay)
 #   kotor-stage.sh [--dry] restore       swkotor.ini and the plist put back from the copies aside, byte for byte
 set -u
@@ -17,7 +19,7 @@ S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-240; else timeout 120 ssh $S -n xbox "$1"; fi; }
 install() { if [ $DRY = 1 ]; then echo "DRY xbox: $1 bash -s $2 < kotor-install.sh"; else timeout 180 ssh $S xbox "$1 bash -s $2" < "$here/kotor-install.sh"; fi; }
 case ${1:-} in remove|restore) install "" "$1"; exit $?;; esac
-APP=${1:-}; APP_MD5=${2:-}; WINDOW=${3:-0}
+APP=${1:-}; APP_MD5=${2:-}; WINDOW=${3:-0}; FS=0; [ "${4:-}" = fs ] && FS=1; [ $# -le 3 ] || [ $FS = 1 ] || { echo "kotor-stage: the fourth word is fs or nothing"; exit 2; }
 case $APP in *AppG) ;; *) echo "kotor-stage: APP_ON_G5 must be a GLDriverXenosAppG build (never App)"; exit 2;; esac
 case $APP in *[!A-Za-z0-9_./-]*) echo "kotor-stage: APP_ON_G5: letters, digits, _ . / -"; exit 2;; esac
 [ ${#APP_MD5} = 32 ] || { echo "kotor-stage: APP_MD5 is 32 hex digits"; exit 2; }
@@ -34,9 +36,10 @@ xbox "rm -rf /tmp/kotor && mkdir -p /tmp/kotor/f-app/GLDriverXenosApp.bundle && 
 copy "$APP" /tmp/kotor/f-app/GLDriverXenosApp.bundle/GLDriverXenosApp "$APP_MD5" || { log "the GLD's copy failed or its md5 differs: stopped"; xbox "rm -rf /tmp/kotor"; exit 1; }
 log "1b) the pixel-format check: the game's list, windowed, through this folder (the conf names only the check program)"
 copy "$AAC" /tmp/kotor/aac "$AAC_MD5" || { log "the check program's copy failed: stopped"; xbox "rm -rf /tmp/kotor"; exit 1; }
-pf=$(xbox "printf 'program \"/private/tmp/kotor/aac\"\\nrows top\\naccelerated 0x100\\n' > /tmp/kotor/aac.conf && sudo cp /tmp/kotor/aac.conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/kotor/logs-before; GL_RESOURCES=/tmp/kotor/f-app/ perl -e 'alarm 30; exec @ARGV' /tmp/kotor/aac 24 2>&1 | head -1; sudo rm -f $CONF; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/kotor/logs-before -\`; do rm -f \$l; done; rm -f /tmp/kotor/aac /tmp/kotor/aac.conf /tmp/kotor/logs-before; echo \"conf absent: \$([ -e $CONF ] && echo 0 || echo 1)\"")
+FSW=; FSA=; [ $FS = 1 ] && { FSW='fsformat 0x2\n'; FSA=' 0 fs'; }
+pf=$(xbox "printf 'program \"/private/tmp/kotor/aac\"\\nrows top\\naccelerated 0x100\\n$FSW' > /tmp/kotor/aac.conf && sudo cp /tmp/kotor/aac.conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/kotor/logs-before; GL_RESOURCES=/tmp/kotor/f-app/ perl -e 'alarm 30; exec @ARGV' /tmp/kotor/aac 32$FSA 2>&1 | grep -v '^all lists' | head -1; sudo rm -f $CONF; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/kotor/logs-before -\`; do rm -f \$l; done; rm -f /tmp/kotor/aac /tmp/kotor/aac.conf /tmp/kotor/logs-before; echo \"conf absent: \$([ -e $CONF ] && echo 0 || echo 1)\"")
 echo "$pf"
 [ $DRY = 1 ] || echo "$pf" | grep -q '^accelerated, no recovery: pixel format found, .*accelerated 1, no recovery 1, .*stencil 8, context made' || { log "the game's list found no format with this GLD: nothing installed"; xbox "rm -rf /tmp/kotor"; exit 1; }
 log "2) the install as the login user (the settings and saves aside first; window keys: $WINDOW)"
-install "KOTOR_APP_MD5=$APP_MD5 KOTOR_WINDOW=$WINDOW" "" || exit 1
+install "KOTOR_APP_MD5=$APP_MD5 KOTOR_WINDOW=$WINDOW KOTOR_FS=$FS" "" || exit 1
 log "staged"

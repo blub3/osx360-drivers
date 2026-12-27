@@ -63,7 +63,8 @@ if [ "${KOTOR_WINDOW:-0}" = 1 ]; then
   grep -c '^FullScreen=0' "$K/swkotor.ini.new" | grep -qx 1 || { echo "the window keys did not land in [Graphics Options] once: swkotor.ini not changed"; exit 1; }
   cp "$K/swkotor.ini.new" "$PREF/swkotor.ini" && echo "swkotor.ini [Graphics Options] now:" && awk '/^\[/ { s = ($0 ~ /Graphics Options/) } s' "$PREF/swkotor.ini" | tr -d '\r' | sed 's/^/  /'
 fi
-printf 'program "%s"\nrows top\nenter 1000000\naccelerated 0x100\n' "$PROG" > "$K/conf"
+FSF=; [ "${KOTOR_FS:-0}" = 1 ] && FSF='fsformat 0x2\n'   # r50k (row 227): the full-screen format and drawable
+printf "program \"%s\"\nrows top\nenter 1000000\naccelerated 0x100\n$FSF" "$PROG" > "$K/conf"
 mkdir -p "$K/KOTOR-App.app/Contents/MacOS"
 printf '#!/bin/sh\nexec env GL_RESOURCES=%s/f-app/ "%s" > %s/console.txt 2>&1\n' "$K" "$PROG" "$K" > "$K/KOTOR-App.app/Contents/MacOS/KOTOR-App"
 chmod 755 "$K/KOTOR-App.app/Contents/MacOS/KOTOR-App"
