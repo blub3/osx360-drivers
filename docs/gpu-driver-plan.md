@@ -133,6 +133,20 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 04:36–04:39: row 213, the menus' depth (r50c)
+
+- **Result:** the demo 1260 frames in 49.6 s (row 205: 44.2 s with r49e); pictures 20, 50, 80 byte-equal to row 205's, so
+  r50's band start and r50b leave the pictures as they were; 10 more-bands lines (29). After the demo the game came back to
+  the CD-key prompt, not the main menu (the picture at frame 1400; the field empty, nothing typed): criterion (3) FAIL, the
+  menu reading stops by decision 72.
+- **The depth reading:** the 16 "app refused depth" lines are all from the prompt at the start (frames 5 to 10): depth test
+  on, GL_LEQUAL, depth mask 0, stencil off. The prompt's drawings test depth and never write it. So in a frame without a
+  clear, such a drawing's result depends only on the depth left by the last frame that wrote it: way (a) is possible only
+  when that depth is known (the last clear's value with no depth writes since).
+- **Open:** 49.6 s against 44.2 s. r50c holds r50, r50b and r50c; the full screen attached at 32.9 s (28.1 s in row 205).
+  Row 212 (r50 alone, criterion 9: at most 46.4 s) says whether the band start costs time.
+- **Next step:** row 214 when r50d's G5 build passes; row 212 when r50's passes.
+
 ### 2026-12-27 03:56–04:10: where a batch's words go; r50d (shared streams) on the host
 
 - **The count** (row 181's recorded frame, 262 batches, 6,348 vertices; raster-replay's new `RASTER_REPLAY_DUMP`, PM4
