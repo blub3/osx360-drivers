@@ -5,8 +5,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 ## Next step
 
 **14:33 (2026-12-27): B measured where it can be, XenonPlatform 0.0.5d32 built, `XL3Q.MKE` composed, queue row 232 written** (entry "B, 0.0.5d32 and the l3q row"). Next:
-- Tiger's checks of `XL3Q.MKE` on the Xbox (`session-baseline/2026-12-27-l3q/l3q-tiger-check.sh`, under platform's claim when the desk is free; gpu and firmware held it this afternoon);
-- `L3Q.ELF` comes from `firmware` (ordered by the lead at 13:41); altivec fits `v2-xbox.sh` to `l3q` for Q2;
+- Tiger's checks of `XL3Q.MKE` on the Xbox (`session-baseline/2026-12-27-l3q/l3q-tiger-check.sh`): a short claim on the lead's word, after firmware's memory test on `ram1` ends (about 15:16, the lead's message of 14:35). No look until then;
+- `L3Q.ELF` exists, by the lead's message: `firmware/l3q-altivec-quiet` `4554a0b`, `af473a6e…`, 722,228 bytes, naming `XL3Q.MKE`; against `L3T.ELF` 2 bytes (0x2E60C 0x90 to 0xD0 and the name's letter). altivec fits `v2-xbox.sh` to `l3q` for Q2;
 - then the lead's staging and the owner's words for the start; Q1 to Q5 as row 232 says.
 
 **13:37 (2026-12-27): A answered from Tiger's source: yes, it splits at the processor table** (entry "A, AltiVec usable but not advertised"). The two halves are separate words of the table entry:
