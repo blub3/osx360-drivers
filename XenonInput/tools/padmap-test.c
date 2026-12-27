@@ -149,7 +149,8 @@ int main(void) {
     }
     roundtrip(t, "edited");
     if (pm_format(&m, t, 64) != -1 || strlen(t) != 63) { printf("FAIL a buffer too small\n"); fails++; }
-    if (pm_key_name(49) == NULL || strcmp(pm_key_name(49), "space") || pm_key_name(10) != NULL) {
+    if (pm_key_name(49) == NULL || strcmp(pm_key_name(49), "space") || pm_key_name(10) != NULL || pm_key_vk("escape") != 53 ||
+        pm_key_vk("a") != 0 || pm_key_vk("nosuchkey") != -1) {
       printf("FAIL pm_key_name\n"); fails++;
     }
   }

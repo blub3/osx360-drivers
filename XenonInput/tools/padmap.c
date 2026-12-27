@@ -288,6 +288,13 @@ static int key_index_vk(int vk) {
   return -1;
 }
 
+int pm_key_vk(const char *name) {
+  int k;
+  for (k = 0; k < NKEYS; k++)
+    if (strcmp(name, keys[k].name) == 0) return keys[k].vk;
+  return -1;
+}
+
 const char *pm_key_name(int vk) {
   int k = key_index_vk(vk);
   return k < 0 ? NULL : keys[k].name;

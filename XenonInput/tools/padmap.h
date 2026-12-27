@@ -76,5 +76,6 @@ int pm_set_key_vk(struct pm_profile *p, int ctl, int vk);   /* by the virtual ke
 int pm_set_button(struct pm_profile *p, int ctl, int button);  /* 1 to 3 */
 int pm_set_none(struct pm_profile *p, int ctl);
 const char *pm_key_name(int vk);   /* the key table's name, or NULL when the key is not in it */
+int pm_key_vk(const char *name);   /* the key table's virtual key for a name, or -1 */
 
 #endif

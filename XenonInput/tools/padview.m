@@ -20,9 +20,14 @@
  *                                    [--end-shot OUT.png]
  *                                    --shot: at T s the window's view, drawn by AppKit, into a PNG (the window test);
  *                                    --end-shot: the same at the quit, before the put-back
- *   padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--click T:X,Y ...] [--log F]
+ *   padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--click T:X,Y ...] [--key T:NAME ...] [--log F]
  *                                    no window: PNG pictures at replay times; --click: a click at replay time T (the
- *                                    picture's coordinates, origin bottom left), to test the slot strip
+ *                                    picture's coordinates, origin bottom left), to test the slot strip; --key: a key
+ *                                    press at T (padmap's key names), to test the editor (P4)
+ * The editor (P4): a click on a control's label (the blue text, or its place when unset) waits for a key: the next key
+ * pressed becomes the control's key in the profile shown, Delete sets none, a right click mouse 2, a middle click
+ * mouse 3, an Option click mouse 1; a click on the label again or elsewhere in the picture cancels. Each edit is saved
+ * to padmap.txt at once (written to padmap.txt.new, then renamed; comments are not kept).
  *   padview --crop IN.png X,Y,W,H OUT.png    a rectangle (Cocoa screen coordinates, origin bottom left) of a picture
  * Started by `open` on padview.app (no arguments), it reads its arguments from padview.args in the folder that holds
  * padview.app, one per line. --replay reads padread's output lines (join, leave, report, status, other, info) and
@@ -33,7 +38,7 @@
  * Build (G5, Mac OS X 10.5, Xcode 3.1, in ~/osx360-build/input/):
  *   gcc -std=c99 -Wall -Wextra -Wno-unused-function -arch ppc -mmacosx-version-min=10.4 \
  *     -isysroot /Developer/SDKs/MacOSX10.4u.sdk -framework Cocoa -framework IOKit -framework ApplicationServices \
- *     -o padview padview.m padusb.c
+ *     -o padview padview.m padusb.c padmap.c
  */
 #import <Cocoa/Cocoa.h>
 #include <ApplicationServices/ApplicationServices.h>
@@ -41,6 +46,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include <sys/time.h>
 #include "padproto.h"
@@ -90,7 +96,7 @@ static int nev, next_ev;
 struct snap { double t; const char *path; };
 static struct snap snaps[16];
 static int nsnaps;
-struct click { double t, x, y; };
+struct click { double t, x, y; int vk; };   /* vk >= 0: a key press (--key), else a click */
 static struct click clicks[16];
 static int nclicks, pinned = -1; /* pinned: the slot clicked, shown whatever sends; -1 the last that sent */
 
@@ -585,8 +591,8 @@ static void draw_strip(CGContextRef c, double w, double h) {
 }
 
 /* The mapping beside each control (small, blue); the halves of a stick and its clicks carry a word. */
-static void draw_labels(CGContextRef c) {
-  static const struct { int ctl; double x, y; int align; const char *pre; } lab[] = {
+/* Each control's label place (picture coordinates, y up; align -1 left, 0 centre, 1 right). */
+static const struct { int ctl; double x, y; int align; const char *pre; } lab[] = {
       {0, 256, 168, -1, ""}, {1, 256, 112, -1, ""}, {2, 194, 140, 1, ""}, {3, 284, 140, -1, ""},
       {4, 360, 216, 0, ""}, {5, 280, 216, 0, ""}, {6, 98, 192, 1, "click: "}, {7, 353, 120, 1, "click: "},
       {8, 150, 302, 0, ""}, {9, 490, 302, 0, ""}, {10, 320, 306, 0, ""},
@@ -596,20 +602,81 @@ static void draw_labels(CGContextRef c) {
       {PM_HALF0 + 2, 150, 162, 0, "down: "}, {PM_HALF0 + 3, 150, 284, 0, "up: "},
       {PM_HALF0 + 4, 353, 158, 1, "left: "}, {PM_HALF0 + 5, 457, 158, -1, "right: "},
       {PM_HALF0 + 6, 457, 120, -1, "down: "}, {PM_HALF0 + 7, 405, 208, 0, "up: "}};
+#define NLAB ((int)(sizeof lab / sizeof lab[0]))
+static int edit_ctl = -1;   /* P4: the control waiting for a key, or -1 */
+
+/* The control whose label place holds (x, y), or -1. */
+static int label_hit(double x, double y) {
+  int i;
+  for (i = 0; i < NLAB; i++) {
+    double x0 = lab[i].align < 0 ? lab[i].x - 2 : lab[i].align > 0 ? lab[i].x - 70 : lab[i].x - 36;
+    if (CGRectContainsPoint(CGRectMake(x0, lab[i].y - 3, 72, 13), CGPointMake(x, y))) return lab[i].ctl;
+  }
+  return -1;
+}
+
+static void draw_labels(CGContextRef c) {
   const struct pm_profile *p = &pmap.prof[pm_cur];
   char l[40], t[64];
-  unsigned i;
-  for (i = 0; i < sizeof lab / sizeof lab[0]; i++)
-    if (pm_label(p, lab[i].ctl, l, sizeof l)[0]) {
+  int i;
+  for (i = 0; i < NLAB; i++)
+    if (lab[i].ctl == edit_ctl) {
+      snprintf(t, sizeof t, "%spress a key", lab[i].pre);
+      text(c, lab[i].x, lab[i].y, 8, lab[i].align, 1.0, 0.85, 0.2, t);
+    } else if (pm_label(p, lab[i].ctl, l, sizeof l)[0]) {
       snprintf(t, sizeof t, "%s%s", lab[i].pre, l);
       text(c, lab[i].x, lab[i].y, 8, lab[i].align, 0.45, 0.72, 1.0, t);
     }
   for (i = 0; i < 4; i++) /* an axis on the mouse */
-    if (pm_axis_label(p, (int)i, l, sizeof l)[0])
+    if (pm_axis_label(p, i, l, sizeof l)[0])
       text(c, i < 2 ? 98 : 457, i < 2 ? (i ? 200 : 210) : (i == 2 ? 140 : 130), 8, i < 2 ? 1 : -1, 0.45, 0.72, 1.0, l);
 }
 
 static void draw_pad(CGContextRef c, double w, double h);
+
+/* P4: the map saved after an edit: written to padmap.txt.new, then renamed over padmap.txt. */
+static void map_save(const char *what) {
+  static char t[16384];
+  char tmp[1100];
+  FILE *f;
+  int ok;
+  if (!map_path) { fprintf(lg, "%8.3f edit: %s; not saved (no padmap.txt)\n", pkt_now(), what); return; }
+  if (pm_format(&pmap, t, sizeof t)) { fprintf(lg, "%8.3f edit: %s; NOT saved (the text is too long)\n", pkt_now(), what); return; }
+  snprintf(tmp, sizeof tmp, "%s.new", map_path);
+  f = fopen(tmp, "w");
+  ok = f && fputs(t, f) >= 0;
+  if (f && fclose(f)) ok = 0;
+  if (ok && rename(tmp, map_path)) ok = 0;
+  if (ok) fprintf(lg, "%8.3f edit: %s; saved to padmap.txt (%u bytes)\n", pkt_now(), what, (unsigned)strlen(t));
+  else fprintf(lg, "%8.3f edit: %s; NOT saved: %s\n", pkt_now(), what, strerror(errno));
+}
+
+static void edit_done(int r, const char *how) {
+  const struct pm_profile *p = &pmap.prof[pm_cur];
+  char l[40], what[160];
+  if (r) { fprintf(lg, "%8.3f edit: %s: %s is not in padview's key table; still waiting\n", pkt_now(), pm_control_name(edit_ctl), how); return; }
+  pm_label(p, edit_ctl, l, sizeof l);
+  snprintf(what, sizeof what, "profile %s: %s = %s", p->name, pm_control_name(edit_ctl), l[0] ? l : "none");
+  edit_ctl = -1;
+  map_save(what);
+  dirty = 1;
+}
+
+/* A key pressed while a control waits: its key (Delete: none). */
+static void edit_key(int vk) {
+  char how[32];
+  if (edit_ctl < 0 || !pm_ok) return;
+  if (send_on) send_release("edit");
+  snprintf(how, sizeof how, "key %d", vk);
+  edit_done(vk == 51 ? pm_set_none(&pmap.prof[pm_cur], edit_ctl) : pm_set_key_vk(&pmap.prof[pm_cur], edit_ctl, vk), how);
+}
+
+/* A mouse button pressed while a control waits (right 2, middle 3, Option click 1). */
+static void edit_button(int b) {
+  if (edit_ctl < 0 || !pm_ok) return;
+  if (send_on) send_release("edit");
+  edit_done(pm_set_button(&pmap.prof[pm_cur], edit_ctl, b), "a mouse button");
+}
 
 static void draw_scene(CGContextRef c, double w, double h) {
   draw_pad(c, w, PIC_H);
@@ -689,6 +756,17 @@ static void handle_click(double x, double y) {
       if (pinned >= 0) shown = i;
       fprintf(lg, "%8.3f click: slot %d %s\n", pkt_now(), i, pinned >= 0 ? "held in the picture" : "let go");
       break;
+    }
+  }
+  if (i == 4 && y < PIC_H && pm_ok) { /* the picture: the editor (P4) */
+    int ctl = label_hit(x, y);
+    if (edit_ctl >= 0 && (ctl < 0 || ctl == edit_ctl)) {
+      fprintf(lg, "%8.3f edit: %s cancelled (a click)\n", pkt_now(), pm_control_name(edit_ctl));
+      edit_ctl = -1;
+    } else if (ctl >= 0) {
+      edit_ctl = ctl;
+      fprintf(lg, "%8.3f edit: %s in profile %s waits for a key (Delete: none; a click on it again: cancel)\n", pkt_now(),
+              pm_control_name(ctl), pmap.prof[pm_cur].name);
     }
   }
   dirty = 1;
@@ -871,7 +949,8 @@ static int snapshots(void) {
         feed_until(clicks[k].t, 1);
         replay_clock = clicks[k].t;
         rumble_check(clicks[k].t);
-        handle_click(clicks[k].x, clicks[k].y);
+        if (clicks[k].vk >= 0) edit_key(clicks[k].vk);
+        else handle_click(clicks[k].x, clicks[k].y);
         clicks[k].t = -1;
       }
     send_until(snaps[i].t);
@@ -930,10 +1009,27 @@ static int crop_png(const char *in, const char *rect, const char *outp) {
 @implementation PVView
 - (BOOL)isOpaque { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+- (BOOL)acceptsFirstResponder { return YES; }
 - (void)mouseDown:(NSEvent *)e {
   NSPoint p = [self convertPoint:[e locationInWindow] fromView:nil];
-  handle_click(p.x, p.y);
+  if (edit_ctl >= 0 && ([e modifierFlags] & NSAlternateKeyMask)) edit_button(1);
+  else handle_click(p.x, p.y);
   [self setNeedsDisplay:YES];
+}
+- (void)rightMouseDown:(NSEvent *)e {
+  if (edit_ctl >= 0) { edit_button(2); [self setNeedsDisplay:YES]; } else [super rightMouseDown:e];
+}
+- (void)otherMouseDown:(NSEvent *)e {
+  if (edit_ctl >= 0) { edit_button(3); [self setNeedsDisplay:YES]; } else [super otherMouseDown:e];
+}
+- (void)keyDown:(NSEvent *)e {
+  if (edit_ctl >= 0) { edit_key([e keyCode]); [self setNeedsDisplay:YES]; } else [super keyDown:e];
+}
+- (void)flagsChanged:(NSEvent *)e { /* shift, control, option, command: a key too, when pressed */
+  if (edit_ctl >= 0 && ([e modifierFlags] & (NSShiftKeyMask | NSControlKeyMask | NSAlternateKeyMask | NSCommandKeyMask))) {
+    edit_key([e keyCode]);
+    [self setNeedsDisplay:YES];
+  } else [super flagsChanged:e];
 }
 - (void)drawRect:(NSRect)r {
   NSRect b = [self bounds];
@@ -962,6 +1058,7 @@ static int crop_png(const char *in, const char *rect, const char *outp) {
   [win setContentView:view];
   [win center];
   [win makeKeyAndOrderFront:nil];
+  [win makeFirstResponder:view];
   [NSApp activateIgnoringOtherApps:YES];
   [view display];
   gettimeofday(&t0, NULL);
@@ -1050,7 +1147,8 @@ static int read_args_file(char **out, int max) {
 static int usage(void) {
   fprintf(stderr, "usage: padview [--seconds N] [--log FILE] [--replay FILE [--speed X]] [--shot T:OUT.png] [--end-shot OUT.png]\n"
                   "               [--map FILE] [--dry-send] [--send-on (a replay only)]\n"
-                  "       padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--click T:X,Y ...] [--log FILE]\n");
+                  "       padview --replay FILE --snap T:OUT.png [--snap T:OUT.png ...] [--click T:X,Y ...] [--key T:NAME ...]\n"
+                  "               [--log FILE]\n");
   return 64;
 }
 
@@ -1077,7 +1175,12 @@ int main(int argc, char **argv) {
       i++;
     } else if (strcmp(a, "--click") == 0 && v && nclicks < 16 &&
                sscanf(v, "%lf:%lf,%lf", &clicks[nclicks].t, &clicks[nclicks].x, &clicks[nclicks].y) == 3) {
-      nclicks++;
+      clicks[nclicks++].vk = -1;
+      i++;
+    } else if (strcmp(a, "--key") == 0 && v && nclicks < 16 && strchr(v, ':') && pm_key_vk(strchr(v, ':') + 1) >= 0) {
+      clicks[nclicks].t = atof(v);
+      clicks[nclicks].x = clicks[nclicks].y = 0;
+      clicks[nclicks++].vk = pm_key_vk(strchr(v, ':') + 1);
       i++;
     } else if (strcmp(a, "--map") == 0 && v) {
       map_path = v;
