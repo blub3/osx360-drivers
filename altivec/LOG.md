@@ -2568,3 +2568,17 @@ option, the scanner behaves as before.
       `RefusedNotMine` +2 and +4.
     - V2's own records must pass the new `avtest` judge.
     - Commit on `altivec/to-default`.
+- **2026-12-27 14:32, decision 82 point 1 is built** (`altivec/to-default` `ce384cd`):
+  - `v2-judge.py` judges `avtest` by D1 and gains a `crash` mode. `v2-xbox.sh` records the PIDs, judges the crash
+    entries and checks `RefusedNotMine`.
+  - V2's own `avtest` records pass the new judge. Per copy: 32,840 of 32,840 lines equal; 277 estimate elements
+    differ from the G5, 275 of them case 1 and 2 case 2 (x = -127, -149).
+  - Dry run 31 of 31 as designed, 13 new cases.
+  - Found on the way: the old dry case `avtvsl` (`avtest:1:vsl`) never changed a line, because its sed matched
+    nothing. It was counted "as designed" in the dry runs before V2 and V2b, without testing the `vsl` set-aside.
+    It now changes copy 1 and fails as not byte-identical; `avtvslall` changes all three and passes.
+  - **Open before a second S1** (a look, after the lead's word): the crash entry format the judge reads is Tiger's
+    as remembered [i]. Check it against V2's six entries in `~/Library/Logs/CrashReporter/avtest.crash.log` on
+    the Xbox, through `v2-judge.py crash`. The copy goes to the scratch folder only, never committed: it holds a
+    host name and a path. An unreadable entry fails, so a wrong memory can cost a false FAIL, never a false PASS.
+  - Together with X4's three looks, about 6 minutes on the Xbox.
