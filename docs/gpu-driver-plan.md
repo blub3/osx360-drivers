@@ -133,6 +133,29 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 08:49–09:15: row 217 step 1 (the owner's second play): the mirror at 7.4 frames a second; row 220 staged; r50h built; the split's test bug fixed
+
+- **Row 217 step 1** (App GLD r50d AppG 7773c39c, `streams shared`, on ft6; the owner played from 08:50 to about 09:10):
+  "everything looked good and the mirror scene was still very slow but much faster than previously". From the GLD log:
+  the mirror stretch (Q3DM0's start) ran 7.4 frames a second (row 201: 4.0). Each frame there was 8 bands in 4 submissions
+  of 7,680 words: 215 batches, each in about 3 bands, the fullest band 6,004 words. 1 "more bands" line per 17 frames.
+  Frames over a submission: 5 of 5,059 (row 201: 34 %). The longest stretch without a GPU frame on Q3DM0: 0.36 s (row 201:
+  114 s). The rest of the play ran about 21 frames a second. The two map loads were Apple's frames (47 s and 41 s).
+  P2 FAIL (near), P3, P4 and P6 PASS. **What bounds the mirror is the submission's size:** the next step for it is the 64 KiB
+  ring (row 215) with r50h (row 223), not the split (r50f joins pieces and was slower on the demo, 48.0 s against 43.6 s).
+- **r50h** for the play after the restart onto `r64`: r50d's tree with gpusys's shared header 90b4aba
+  (`kXenosCheckLimitWords` 15,360), nothing else. AppG f7c98d49248d878611ebc67372cd1205; G5 make-gld 39 PASS, 0 FAIL, the same
+  imports; host test-raster PASS plain (423,504) and with streams (423,524), the A2 game frames at 15,360 24 of 24. Row 223.
+- **The split's G5 failures were a test bug** (2f4f734): the texture-level counter, indexed by a chain's level number, wrote
+  past its 12 counters into a vertex. The first G5 rerun after the fix (r50g) used the old test binary: the r50g tree had not
+  received the new source. Extracted again, built by hand at 08:53, the split and plain runs are going (about an hour each).
+- **Row 220 staged 09:14:55** (`kotor-stage.sh`, b0095d5; the owner's "Yes, write the window settings"): App GLD r50e AppG
+  80cb5020; the game's list windowed gives a context; swkotor.ini and the plist copied aside on the Xbox; 4 window keys added,
+  nothing else changed; the icon "KOTOR (App GLD).command". The owner starts the game.
+- **Next step:** row 220 with the owner. After the owner's "finished": logs, remove, swkotor.ini back unless the owner keeps the
+  window keys, health, release. Then the split's G5 runs (split, plain, streams) and a demo row for r50g, before row 217's
+  step 2 is offered. The restart onto `r64` is the lead's sitting; row 223 after it.
+
 ### 2026-12-27 05:56–06:50: r50f, a band split over two submissions (row 222: pictures equal, 3,317 cuts, 0 fence gaps)
 
 - **Why:** gpusys's rows 216 and 221 (XenosGPU 0.0.6d8, the full screen attached) measured EDRAM's colour and depth (HiZ
