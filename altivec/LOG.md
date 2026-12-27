@@ -2617,6 +2617,10 @@ option, the scanner behaves as before.
     G5's. That makes the row's 33. The lead is asked to confirm this wording.
   - `RefusedNotMine` is recorded, not judged: row 232 does not name it.
   - About 2 minutes on the Xbox (V2 on `l3v`: 11:02:40 to about 11:04).
+- **The lead's decision 86 (read 16:07), before any run:** both wording points of Q2 are confirmed.
+  - `avmig`'s `I hw.vectorunit` line must read 0 on `l3q` and is otherwise set aside; any other value fails.
+  - `RefusedNotMine` is recorded, not judged. In the report give it beside V2's (+3 over `avtest`) and name any
+    difference.
 - **Next step** (the lead, 16:01): from 18:20 to 18:58, host and G5 only, the most valuable next piece of
   ALTIVEC-TO-DEFAULT.md (the lead's candidates: (a) the criteria before `l3q` can be proposed as a default; (b) the
   22 by real execution, if a host method exists; (c) what opening the grader to ppc7400 would need). Say which at
