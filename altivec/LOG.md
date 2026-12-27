@@ -2725,3 +2725,12 @@ option, the scanner behaves as before.
 - **Next step** (18:52): tonight, row 232's Q2 on `l3q` under my claim after platform's Q1:
   `V2_ENTRY=l3q tools/v2-xbox.sh run out/v2/l3q-1` (`altivec/to-default`; the script unchanged since `44a29d2`).
   Then, on the lead's word: QD0's look on an `l3t` boot (`tools/qd0-look.sh`), and `sccost` on Tiger once.
+- **2026-12-27 18:54, copybench name-free** (the lead's call of 18:50; `altivec/copybench` `64d09ef`, pushed).
+  - `copybench-run.sh` takes the second game's process pattern from `COPYBENCH_GAME_PAT`. It must be set (by the run
+    sheet, or a local file outside git), or the script stops before any SSH call.
+  - The dry run uses a neutral name and passes 10 of 10. The new case c10, with no pattern, stops with 0 SSH calls.
+- **The counts over my 17 branches now:** files 3, file names 3, commit messages 12. The 3 files are the same ones
+  on the old survey branch and its successor. On the lead's word, the successor's two documents can be reworded and
+  renamed by role, and its watcher script can take the game's names from a variable, as copybench now does.
+- **Row 232 (the lead, 18:50):** I agreed to take it out of tonight unless the owner wants Toast Titanium, because
+  the only known gain needs a G4 key that is not built. My Q2 script stays ready.
