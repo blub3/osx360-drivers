@@ -10,6 +10,47 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 15:51 to 15:57: row 228 on `fo11` PASSED, P1 to P7 (the lead's word)
+
+- **The order:** the owner's "Yes, switch to fo11 when the measurement is through" (15:40:50, the desk log); the
+  lead's word after the start. The boot: `fo11` (FO11.ELF `c31de54d`, XFO11.MKE `4833e58b`), the owner's eject start
+  of 15:50:08, cache boot, three processors, XenosGPU 0.0.6d11 from the archive.
+- **The run:** `fo11-steps.sh` from its frozen copy (frozen 15:41: `7e4795a0`, fs1-run.sh `aea6c316`, probe-run.sh
+  `a732535d`, xbox-health.sh `16dd8795`; the same bytes as `03359e4`). Claimed 15:51:30, released 15:56:11; the probe
+  under its own claim to 15:56:47. quiet=no. Nothing was loaded or unloaded, no GPU client was left open, and no
+  `/tmp/osx360-gpusys-*` folder was left.
+- **P1 PASS:**
+  - 3 processors, time base 49875000;
+  - the boot kind by hand: BootXCacheHits 0xc4, as `next-boot.sh` predicted (WITH THE CACHE);
+  - XenosGPUSubmitWords 7680 (gs1-submit 7680), XenosGPUSubmitWordsFullScreen 15360, both keys true;
+  - CP_RB_BASE 0x08210000 (the heap base + 0x10000), CP_RB_CNTL 0x0802000d (field 13);
+  - frames 7534 to 7669 in 2 s; no FAIL or refused start line.
+  - The start lines by hand: dmesg holds "command processor PASS attempt 1" and the submission line letter for letter,
+    both with the prefix "[again at frame 50]". The ring line is in neither log; the registers stand for it. The
+    script counted the PASS line as 0 because its pattern does not allow that prefix: fix before any repeat.
+- **P2 PASS:**
+  - `sizes`: 1, 4096 and 7680 words, each 1000 of 1000 accepted and completed within 100 ms, lost 0;
+  - the desktop at 21.8 frames a second during the 7680-word batches (row 215: 19.5; the limit 17.5);
+  - the submit call's median 1672.9 us at 4096 words, 3002.1 us at 7680 (0.39 to 0.41 us a word, INFO);
+  - `over`: 7681 words 0xe00002c2, LastRefusal 0/0/0, one NOP after it completes, the kernel's line once
+    ("refusal 1").
+- **P3 PASS** (`fs-test wide 300`):
+  - w1: 7680 before the attach;
+  - w2: 300 frames of 15,360 words in 5.0 s, 0 refused, failed, slow or wrong;
+  - w3: 15361 refused; client B 7680, 7681 refused, 7680 completes;
+  - w4: the desktop back 22.7 ms after the detach (limit 50); 15360 refused after it;
+  - exactly three "above 7680" lines; 302 flips, 0 late, 0 failed.
+- **P4 PASS:** row 176's fs steps 11 of 11 (boot, user, again, memcpy, memcpyh, wait, nouser, stall, short, kill,
+  end); WindowServer 75 throughout; attaches 19 = offs 19.
+- **P5 PASS:** the timed-out waits: 1 ms 1034 us, 10 ms 10126 us, 100 ms 101126 us, 1000 ms 1003050 to 1003377 us,
+  10000 ms 10025474 us (N to N x 1.01 + 20 ms). Four waits completed with each child's NOP. Kernel / process: 0.9970
+  (100 ms), 0.9972 (200), 0.9974 (500), 0.9974 (1000).
+- **P6 PASS:** `fs-props --platform`: no IOPlatformExpert by its class; XenosGPUHeapBase found on XenonPE (depth 2,
+  entry 3 of the search), 136314880 (0x08200000), XenosGPUHeapSize 132120576.
+- **P7 PASS** for this row's part: HEALTH PASS at the boot step, at the end and in the probe; no GPU hang or stall
+  line in this boot; crash logs 22 before and after. The way back to `l3t` with the stick's checksums is the lead's.
+- Results: gpu-work/gpusys-fo11 (start, sizes, over, wide, fs, probe).
+
 ## 2026-12-27, 14:06 to 14:08: row 228's part 0 PASS 9 of 9 (the lead's word)
 
 - **The order:** the lead's word after gpu's release at 14:04. Release by 14:14 at the latest.
@@ -1514,21 +1555,14 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-0.0.6d11 is ready for row 228: `XFO11.MKE` `4833e58b`, and both scripts are dry-run (`6915937`, `03359e4`). Nothing
-ran on the Xbox.
+Row 228 PASSED on `fo11` (15:51 to 15:57, P1 to P7). XenosGPU 0.0.6d11 is a candidate for `main` on the owner's word
+(the lead merges; merge main `38a5f09` into this branch first).
 
-1. **Part 0 PASSED** at 14:07 (9 of 9). No look at the Xbox until the lead's next word: it shuts down for ram1.
-2. **For the sitting** (decision 84, from the lead; written down at 14:35):
-   - fo11 carries row 228 only; gpu's rows 229 and 230 go to an r64 boot of their own.
-   - With the key, gpu's r50m gets 7,680 words a submission in the window and on the full screen alike: its libxenos
-     reads only XenosGPUSubmitWords, before the attach. Quake under the key waits for gpu's re-read after the
-     attach, on a later fo11 boot.
-   - The lead still owes the rehearsal of stick-fo11.sh and its own compare of XFO11 with XR64. The owner decides
-     where the boot goes in the order; the lead asks after the memory test.
-   - `fo11-steps.sh freeze` once;
-   - run every step from the frozen copy in the order of row 228;
-   - P1's boot kind is judged by hand against `next-boot.sh`'s prediction.
-3. **The note for gpu** is written (coordination/notes/gpu.md, 13:40). The lead tells gpu after its sitting.
+1. **Nothing ordered.** The way back to `l3t` is the lead's, with the owner.
+2. **Before any repeat of row 228:** let the start step's "command processor PASS" pattern allow the prefix
+   "[again at frame 50]".
+3. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build. Quake
+   under the key is measured on a later `fo11` boot (decision 84).
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read (fs-props now does it for row 176).
