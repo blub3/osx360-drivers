@@ -2607,7 +2607,7 @@ option, the scanner behaves as before.
   - My 15:25 reading "the rewrites reach the disk" is withdrawn (results README, platform's notes 15:45).
   - Lesson: on a running Xenon boot, an MD5 of a mapped library says nothing about the disk. Compare code with
     the `dcbz` words masked.
-- **2026-12-27 16:06, Q2 of row 232 (`l3q`) is ready** (`altivec/to-default` `44a29d2`, dry run 39 of 39).
+- **2026-12-27 16:07, Q2 of row 232 (`l3q`) is ready** (`altivec/to-default` `44a29d2`, dry run 39 of 39).
   - The command, from `altivec/` of that branch, under altivec's claim, after platform's Q1:
     `V2_ENTRY=l3q tools/v2-xbox.sh run out/v2/l3q-1`. It freezes itself and its references into the out folder.
   - It wants `hw.vectorunit` 0, `hw.ncpu` 3 and `XenonAltiVecUnitOn` 1, so it refuses `l3t`. It runs `avmig -f`.
