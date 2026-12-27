@@ -8,18 +8,20 @@ texel words the GPU path already uploads.
 
 ## Next step
 
-(19:01) The decoder's ends follow the G5's renderers since ae792fb (the entry below). Running: `make-gld.sh` on the G5
-from clean at ae792fb (`~/osx360-build/dxt/r5-src` to `r5-out`, log `r5-build.log`, started 18:58:47 with the load at
-1.08), and test-raster three ways on the host with ae792fb's sources. Next, in this order:
+(19:01) Stopped on the lead's word (the usage). The code's tip is ae792fb; nothing of this session runs on the G5.
 
-1. Read both: on the G5 the count of lines with PASS and with FAIL and `make-gld-exit` (expected 39 PASS, as `gpu`'s
-   r50m build; test-texture 916,394 checks); on the host test-raster's three counts and outputs against the base's.
-   Write them here.
-2. `gpu`'s answers in `coordination/notes/gpu.md` ("gpu-dxt, 2026-12-27"): what GLEngine writes into a compressed
-   level's container words (the guess of the first entry); the four case labels in `xenos_fragment.c`'s `glBase`; the
-   extension strings; the proposal for a compressed case in test-raster; and whether the codes between the ends
-   should round down as Apple's CPU decoder does (one `+ 1` in three lines) instead of to the nearest.
-3. For a sitting (`gpu`'s): the DXT1 quad on the GPU path by the check program, a Quake demo run on the merged tip.
+1. **Owed: `make-gld.sh` on the G5 from clean at the tip** (the brief's 39 PASS). Three tries, none finished: r1
+   (23f6adc) and r4 (c715529) stopped by me after 23 PASS lines each, r5 (ae792fb, started 18:58:47) stopped at 19:01
+   on the lead's word with 12 PASS lines and no FAIL line (`~/osx360-build/dxt/r5-build.log`). The command:
+   `sh <name>-src/XenosGLD/make-gld.sh ~/osx360-build/dxt/<name>-src ~/osx360-build/dxt/<name>-out`.
+2. test-raster three ways on the host with ae792fb's sources, read at the stop: raster-plain: NOT FINISHED; raster-streams: NOT FINISHED; raster-split: NOT FINISHED;
+3. **Owed: the note to `gpu`** about the comparison with the G5 and the proposal for a compressed case in
+   test-raster (written, not yet appended to `coordination/notes/gpu.md`): the ends changed in ae792fb; the codes
+   between the ends round to the nearest (the NVIDIA renderer's; Apple's CPU decoder rounds down: `gpu`'s to
+   overrule); for test-raster, what test-texture's `frame()` does with `gFrameDxt` (6d0203c) carried into
+   `makeTexture()` and run as extra phases after the old ones.
+4. `gpu`'s answers to the four points of 18:36 in `coordination/notes/gpu.md` ("gpu-dxt, 2026-12-27"), above all what
+   GLEngine writes into a compressed level's container words; then a sitting of `gpu`'s for the DXT1 quad.
 
 ## Entries
 
