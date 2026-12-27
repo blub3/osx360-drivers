@@ -133,6 +133,28 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 03:56–04:10: where a batch's words go; r50d (shared streams) on the host
+
+- **The count** (row 181's recorded frame, 262 batches, 6,348 vertices; raster-replay's new `RASTER_REPLAY_DUMP`, PM4
+  packets by kind): one band, 6,396 words, 264 draws, 24.2 words a draw. SET_CONSTANT 70 % (the texture fetch group 8
+  words a batch, changed in 260 of 264; the vertex fetch group 8 words, changed in every batch), DRAW_INDX 3, WAIT_UNTIL 2
+  (before each texture constant change: whether a draw in flight keeps the old one is not known), shaders 6 %. 15 bands:
+  19,722 words, 629 draws, 31.4 a draw (each batch in 3.0 strips; shader loads 19 %). Unchanged repeats are almost only
+  the waits: nothing to drop without a hardware question.
+- **r50d (dc18e91), conf `streams shared`, off by default:** one vertex fetch group per band over the frame's whole
+  streams; each batch names its first vertex in VGT_INDX_OFFSET (2 words instead of 8). Assumption, not proven on Xenos:
+  the hardware adds the offset to auto-generated indices (Mesa's a2xx code could not be read: one host refuses automated
+  reads, the other path was not found). The GPU model now adds it. Host: one band 6,396 -> 4,882 words (-24 %), fullest
+  strip 2,133 -> 1,668 (-22 %); 15 bands 19,722 -> 16,582; every part passes XenosCommandCheck (new
+  `RASTER_REPLAY_CHECK`); test-raster PASS both ways; test-app-conf PASS. If the assumption is wrong, every textured batch
+  draws the frame's first vertices: wrong pictures, inside the fetch range the check passed.
+- **Expected on the Xbox:** 18.5 words a batch in one band (24.2 now); the 1,389 frames of row 201 over 7,680 words would
+  mostly fit (the fullest strip -22 %: 7,680 / 0.78 = 9,850 before, against row 201's maximum of 9,956).
+- **Builds:** r50c (53e2dec + gpusys's 97851b0, test-raster skipped) PASS, 39 PASS lines, AppG c56c5ae4; r50 (a45fda8,
+  with test-raster) running; r50d (dc18e91 + 97851b0, test-raster only with `streams shared`) started 04:08.
+- **Next step:** r50's G5 result; row 206 (r50, the demo, criteria first); row 207 (the menu with r50c); then a row for
+  r50d with `streams shared` (pictures 20, 50, 80 equal to row 206's, the frames over a submission fewer).
+
 ### 2026-12-27 03:29–03:45: r50, r50b, r50c on the host; row 205 (the base demo as the login user)
 
 - **r50 (a45fda8), the mirror:** the frame's first band plan is the smaller of the counted plan (the coarsest whose bands'
