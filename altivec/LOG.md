@@ -2307,6 +2307,44 @@ step V2b, its criterion written into row 224 and here before it runs; I claim on
   (x = -127 and -149, NJ 0) depart from the manual: the Xenon gives +0 where the manual asks for the exact
   denormal. `tools/estcmp.py`; the record is `results/.../estimates-1.txt`.
 
+## 2026-12-27 13:26: the 22 forms in Tiger's own code on the Xbox (the lead's job of 13:26)
+
+The job came after row 225 (V4 FAIL 4 of 8: text drawing 94.5 times slower with AltiVec visible). Three parts:
+
+1. Which of the 22 trapping forms occur in Tiger's code on the Xbox, by library, form and function.
+2. Why Tiger refuses a `ppc7400`-only program at exec on the Xbox ("Bad CPU type in executable").
+3. D1's wording on the estimates, and corrected criteria for a second S1.
+
+**What was read on the Xbox (looks, desk free, `desk.sh status` right before each):**
+
+- 13:37:01 to 13:39:17: `md5 -r` of the 3,301 Mach-O paths of the G5's Tiger volume (`/Volumes/Macintosh HD
+  Tiger`, 10.4.11 8S165, the Xbox's build too), without `/Library/Printers`.
+  - All 3,301 are on the Xbox. 3,298 have the G5's MD5.
+  - 3 differ: `CoreGraphics`, `OpenGL.framework/.../libGLImage.dylib` and `.../GLEngine.bundle/GLEngine`.
+- 13:39:44 to 13:42:23: `find` of the files newer than `SystemVersion.plist` (2007-10-18) under `/System`, `/usr`,
+  `/Library`, `/Applications`, `/bin` and `/sbin`.
+  - 20,522 files. Of them, 2,921 are not in the G5's Mach-O list and not plainly data by name.
+  - Their magic check did not run: at 13:43 the lead claimed the desk for `r64`, and the Xbox went down.
+- The index of the G5's Tiger volume (`tools/machoindex.py`, 13:28 to 13:36): 292,726 files, 4,448 Mach-O.
+
+**Criteria (written at 13:44, before the counted scan):**
+
+- **X1, the scanner unchanged where it was.** The extended `vecscan.py` (forms per function, `--noclosure`), run
+  as on 12-12 (the Tiger volume's start list, `--ppc64`), gives the same `files.tsv`, `funcs.tsv`,
+  `mnemonics.tsv` and `list.tsv` as the 12-12 run (`tiger2` in the G5 folder).
+- **X2, the sums.** In every file and slice:
+  - `forms22.tsv` summed per function equals `funcs.tsv`'s `trap22` column;
+  - summed per form, it equals `mnemonics.tsv`'s count of that form, for each of the 22.
+- **X3, an independent count.** For the 3 files with the most words of the 22 (ppc slice), the G5's `otool -tv`
+  lines whose mnemonic is one of the 22 equal the scanner's count, form by form. The disassembly is piped to a
+  counter and never stored.
+- **X4, coverage.** Each of the 3,301 paths is read once:
+  - the 3,298 with equal MD5 from the G5's Tiger volume;
+  - the 3 that differ from copies of the Xbox's files in the G5 folder, each copy's MD5 equal to the Xbox's.
+  - Until those copies exist, the table names the 3 files as counted from the G5's version.
+  - The Xbox-only Mach-O files of the 2,921 candidates are named as not read until their magic check has run.
+- A static count is not an execution count. The result says so.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec

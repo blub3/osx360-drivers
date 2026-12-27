@@ -5,10 +5,15 @@
 # output folder given. Stores counts, file names and symbol names, no
 # instruction text.
 #
-#   vecscan.py ROOT TABLE OUTDIR [--ppc64]
+#   vecscan.py ROOT TABLE OUTDIR [--ppc64] [--only PATH | --files LIST] [--noclosure]
 #     ROOT   the volume to read ("/" or "/Volumes/<name>")
 #     TABLE  instructions.tsv of this folder (the forms and their opcodes)
-#     OUTDIR files.tsv, funcs.tsv, list.tsv, missing.txt are written there
+#     OUTDIR files.tsv, funcs.tsv, mnemonics.tsv, forms22.tsv, list.tsv,
+#            missing.txt are written there
+#     --noclosure  read only the files named, not the libraries they load
+#
+# forms22.tsv (2026-12-27): per file, slice and function, the words of each
+# of the 22 forms that trap on the Xenon (TRAP22), one line per form.
 #
 # The file list: the programs of PROGRAMS below, the programs of the launchd
 # jobs in ROOT/System/Library/LaunchDaemons and LaunchAgents that start at
@@ -183,6 +188,7 @@ def scan_slice(data, off, size, tbl):
     keys, names = symbols(data, off, is64, symtab)
     funcs = {}
     mns = {}
+    f22 = {}
     tot = dict(words=0, av=0, moves=0, emu=0, trap22=0, stream=0, vrsave=0, op4_other=0,
                cap_word=0, cap_test=0, cap_byte=0, ppcf=0)
 
@@ -270,12 +276,14 @@ def scan_slice(data, off, size, tbl):
             if mn in TRAP22:
                 f[2] += 1
                 tot['trap22'] += 1
+                key = (fn(addr + 4 * i), mn)
+                f22[key] = f22.get(key, 0) + 1
             if mn in STREAM:
                 tot['stream'] += 1
             if mn in MOVES or (mn in ('vxor', 'vor') and ((w >> 16) & 31) == ((w >> 11) & 31)):
                 f[8] += 1
                 tot['moves'] += 1
-    return is64, libs, tot, funcs, len(keys), ftype, mns
+    return is64, libs, tot, funcs, len(keys), ftype, mns, f22
 
 
 def resolve(root, path, loader):
@@ -321,6 +329,7 @@ def launchd_programs(root, outdir):
 def main():
     root, table, outdir = sys.argv[1], sys.argv[2], sys.argv[3]
     want64 = '--ppc64' in sys.argv
+    closure = '--noclosure' not in sys.argv
     tbl = read_table(table)
     if '--only' in sys.argv:
         roots = [(sys.argv[sys.argv.index('--only') + 1], 'only')]
@@ -342,6 +351,8 @@ def main():
     mnf = open(os.path.join(outdir, 'mnemonics.tsv'), 'w')
     mnf.write('#path\tslice\tmnemonic (base form; record and T variants counted under it)\tcount\n')
     funcf.write('#path\tslice\tfunction\tav\temu\ttrap22\tvrsave\tcap_word\tcap_test\tcap_byte\tppcf\tmarked\tmoves\n')
+    f22f = open(os.path.join(outdir, 'forms22.tsv'), 'w')
+    f22f.write('#path\tslice\tfunction\tform (one of the 22 that trap on the Xenon)\tcount\n')
     while todo:
         p = todo.pop(0)
         if p in seen:
@@ -371,11 +382,13 @@ def main():
             r = scan_slice(data, so, ssz, tbl)
             if r is None:
                 continue
-            is64, libs, tot, funcs, nsyms, ftype, mns = r
+            is64, libs, tot, funcs, nsyms, ftype, mns, f22 = r
             for k in sorted(mns):
                 mnf.write('%s\t%s\t%s\t%d\n' % (p, tag, k, mns[k]))
+            for k in sorted(f22):
+                f22f.write('%s\t%s\t%s\t%s\t%d\n' % (p, tag, k[0], k[1], f22[k]))
             kind = {2: 'prog', 6: 'lib', 7: 'dyld', 8: 'bundle'}.get(ftype, str(ftype))
-            if tag == 'ppc':
+            if tag == 'ppc' and closure:
                 for lib in libs:
                     q = resolve(root, lib, p)
                     if q is None:
@@ -401,6 +414,8 @@ def main():
     files.close()
     print 'files', len(real), 'seconds', int(time.time() - t0)
     funcf.close()
+    f22f.close()
+    mnf.close()
     open(os.path.join(outdir, 'missing.txt'), 'w').write('\n'.join(missing) + '\n')
     lst = open(os.path.join(outdir, 'list.tsv'), 'w')
     for p in sorted(seen):
