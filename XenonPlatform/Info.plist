@@ -54,6 +54,10 @@
 			<false/>
 			<key>XenonAltiVecColdEmulate</key>
 			<false/>
+			<key>XenonAltiVecStageTicks</key>
+			<false/>
+			<key>XenonAltiVecHideVectorUnit</key>
+			<false/>
 			<key>IOClass</key>
 			<string>XenonPE</string>
 			<key>IONameMatch</key>

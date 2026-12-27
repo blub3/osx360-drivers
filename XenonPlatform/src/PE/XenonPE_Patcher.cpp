@@ -7,6 +7,7 @@
 
 #include <mach-o/nlist.h>
 #include <ppc/proc_reg.h>
+#include <sys/sysctl.h>
 
 #include "XenonPE.hpp"
 
@@ -430,6 +431,8 @@ static void installAltiVecEmulation(XenonPE *pe) {
   // Any number of processors (altivec/mp-cold-fix): the saved area is changed under the context's
   // VMXsync, and the context claimed as vec_switch claims it; cleared below if the words are not found.
   xav_cold_enabled = (pe->getProperty("XenonAltiVecColdEmulate") == kOSBooleanTrue) ? 1 : 0;
+  // The parts of the hook's time (0.0.5d32): one more timebase read per part; off by default.
+  xav_stage_enabled = (pe->getProperty("XenonAltiVecStageTicks") == kOSBooleanTrue) ? 1 : 0;
 
   trapFunc = pe->resolveKernelSymbolExact("_trap");
   if ((sAltiVecHookAddr == 0) || (sAltiVecHookAddr & 3) || (trapFunc == 0)) {
@@ -484,6 +487,83 @@ static void installAltiVecEmulation(XenonPE *pe) {
   IOLog("XenonPE: AltiVec emulation hook installed at 0x%08lx\n", (unsigned long) sAltiVecHookAddr);
 }
 
+//
+// hw.vectorunit answers 0 (0.0.5d32, key XenonAltiVecHideVectorUnit, off by default): "AltiVec usable
+// but not advertised" (docs/platform-log.md, 2026-12-27, entry "A"). In xnu-792.24.17 everything a
+// program asks about AltiVec comes from the processor table's ptCPUCap (the commpage, its bcopy and
+// memset, hw.optional.altivec), except hw.vectorunit, which sysctl_hw_generic reads live from the
+// per_proc's pfAltivec (kern_mib.c:268-269, machine_routines.c:549-550). With a firmware that sets
+// pfAltivec and not kHasAltivec, this one store makes the last answer agree: the handler word of the
+// OID _sysctl__hw_vectorunit (sysctl.h:160-170: +0x1C) is pointed at xenonVectorUnitZero.
+// Found at run time, nothing imported. Before the store every word is checked against Tiger's
+// (the G5's mach_kernel.tiger def99c6e: number 13, kind 0x84000002, arg1 0, arg2 13, the name
+// "vectorunit", the handler equal to hw.ncpu's, which is also sysctl_hw_generic); any other word:
+// nothing written. XenonPlatform is never unloaded, so the handler stays.
+//
+static UInt32 sVectorUnitOid           = 0;
+static UInt32 sVectorUnitHandlerBefore = 0;
+static bool   sVectorUnitHideEnabled   = false;
+static bool   sVectorUnitHidden        = false;
+
+static int xenonVectorUnitZero(struct sysctl_oid *oidp, void *arg1, int arg2, struct sysctl_req *req) {
+  int zero = 0;
+
+  (void) oidp;
+  (void) arg1;
+  (void) arg2;
+  return SYSCTL_OUT(req, &zero, sizeof (zero));   // as sysctl_hw_generic's SYSCTL_RETURN: 4 bytes
+}
+
+static bool vectorUnitNameIs(UInt32 addr) {
+  static const char want[] = "vectorunit";
+  const volatile char *name = reinterpret_cast<const volatile char*>(addr);
+  UInt32 i;
+
+  if (addr == 0) {
+    return false;
+  }
+  for (i = 0; i < sizeof (want); i++) {      // the terminating 0 included
+    if (name[i] != want[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static void installVectorUnitHide(XenonPE *pe) {
+  UInt32 ncpuOid;
+  volatile UInt32 *oid;
+  volatile UInt32 *ncpu;
+
+  sVectorUnitHideEnabled = (pe->getProperty("XenonAltiVecHideVectorUnit") == kOSBooleanTrue);
+  if (!sVectorUnitHideEnabled) {
+    return;
+  }
+  sVectorUnitOid = pe->resolveKernelSymbolExact("_sysctl__hw_vectorunit");
+  ncpuOid        = pe->resolveKernelSymbolExact("_sysctl__hw_ncpu");
+  if ((sVectorUnitOid == 0) || (sVectorUnitOid & 3) || (ncpuOid == 0) || (ncpuOid & 3)) {
+    IOLog("XenonPE: hw.vectorunit not changed: its OID or hw.ncpu's not found\n");
+    return;
+  }
+  oid  = reinterpret_cast<volatile UInt32*>(sVectorUnitOid);
+  ncpu = reinterpret_cast<volatile UInt32*>(ncpuOid);
+  sVectorUnitHandlerBefore = oid[7];
+  if ((oid[2] != 13) || (oid[3] != 0x84000002) || (oid[4] != 0) || (oid[5] != 13) ||
+      (oid[7] == 0) || (oid[7] != ncpu[7]) || !vectorUnitNameIs(oid[6])) {
+    IOLog("XenonPE: hw.vectorunit not changed: its OID's words differ (%08lx %08lx %08lx %08lx %08lx/%08lx)\n",
+          (unsigned long) oid[2], (unsigned long) oid[3], (unsigned long) oid[4], (unsigned long) oid[5],
+          (unsigned long) oid[7], (unsigned long) ncpu[7]);
+    return;
+  }
+
+  __asm__ volatile ("sync" ::: "memory");
+  oid[7] = reinterpret_cast<UInt32>(&xenonVectorUnitZero);     // one aligned word: a reader sees the old or the new
+  __asm__ volatile ("sync; isync" ::: "memory");
+  sVectorUnitHidden = true;
+  IOLog("XenonPE: hw.vectorunit answers 0 (OID 0x%08lx, handler was 0x%08lx)\n",
+        (unsigned long) sVectorUnitOid, (unsigned long) sVectorUnitHandlerBefore);
+}
+
 static void publishAltiVecEmulation(XenonPE *pe) {
   struct xav_counters sum;
 
@@ -522,6 +602,41 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   pe->setProperty("XenonAltiVecMismatch", sum.refused[XAV_R_MISMATCH], 32);
   pe->setProperty("XenonAltiVecRefusedIntsOn", sum.refused[XAV_R_INTS_ON], 32);
   pe->setProperty("XenonAltiVecHookTicks", sum.ticks, 64);
+
+  // 0.0.5d32: the cold words' share of the ticks, the parts of the time, the forms, hw.vectorunit.
+  pe->setProperty("XenonAltiVecHookTicksCold", sum.ticks_cold, 64);
+  pe->setProperty("XenonAltiVecStageTicksEnabled", xav_stage_enabled, 32);
+  pe->setProperty("XenonAltiVecStageDecide", sum.stage[XAV_S_DECIDE], 64);
+  pe->setProperty("XenonAltiVecStageSave", sum.stage[XAV_S_SAVE], 64);
+  pe->setProperty("XenonAltiVecStageEmu", sum.stage[XAV_S_EMU], 64);
+  pe->setProperty("XenonAltiVecStageBack", sum.stage[XAV_S_BACK], 64);
+  pe->setProperty("XenonAltiVecStageColdTake", sum.stage[XAV_S_COLD_TAKE], 64);
+  pe->setProperty("XenonAltiVecStageColdEmu", sum.stage[XAV_S_COLD_EMU], 64);
+  {
+    const char   *names[XAV_FORM_SLOTS];
+    unsigned int  counts[XAV_FORM_SLOTS];
+    unsigned int  other = 0, n, i;
+    OSDictionary *forms;
+
+    n = xav_sum_forms(names, counts, XAV_FORM_SLOTS, &other);
+    forms = OSDictionary::withCapacity((n != 0) ? n : 1);
+    if (forms != NULL) {
+      for (i = 0; i < n; i++) {
+        OSNumber *count = OSNumber::withNumber(counts[i], 32);
+        if (count != NULL) {
+          forms->setObject(names[i], count);
+          count->release();
+        }
+      }
+      pe->setProperty("XenonAltiVecForms", forms);
+      forms->release();
+    }
+    pe->setProperty("XenonAltiVecFormOther", other, 32);
+  }
+  pe->setProperty("XenonAltiVecHideVectorUnit", sVectorUnitHideEnabled ? 1 : 0, 32);
+  pe->setProperty("XenonAltiVecVectorUnitHidden", sVectorUnitHidden ? 1 : 0, 32);
+  pe->setProperty("XenonAltiVecVectorUnitOID", sVectorUnitOid, 32);
+  pe->setProperty("XenonAltiVecVectorUnitHandlerBefore", sVectorUnitHandlerBefore, 32);
 }
 
 static void recordPatchedWord(void *pmap, UInt64 va, UInt32 word, UInt32 previous, UInt32 next) {
@@ -973,6 +1088,7 @@ bool XenonPE::initPatcher(void) {
   }
 
   installAltiVecEmulation(this);
+  installVectorUnitHide(this);
   publishAltiVecEmulation(this);   // at once, so XenonAltiVecHookFunction is there before any registry read
 
   routeFunction(resolveKernelSymbol("_Debugger"), (UInt32)&XenonPE::wrapDebugger, &_orgDebugger);

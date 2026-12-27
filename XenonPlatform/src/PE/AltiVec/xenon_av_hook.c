@@ -60,6 +60,7 @@
 
 struct xav_counters xav_count[XAV_MAX_CPUS];
 unsigned int        xav_cold_enabled = 0;
+unsigned int        xav_stage_enabled = 0;
 
 /*
  * The cold case's conditions, pure, read under the context's VMXsync: the context exists, is not
@@ -484,7 +485,14 @@ void xav_sum_counters(struct xav_counters *sum)
 
     sum->program = sum->emulated_kernel = sum->emulated_user = sum->emulated_cold = 0;
     sum->cold_claimed = sum->cold_owner_cleared = sum->cold_lock_waits = 0;
-    sum->ticks = 0;
+    sum->ticks = sum->ticks_cold = 0;
+    sum->form_other = 0;
+    for (r = 0; r < XAV_S_COUNT; r++)
+        sum->stage[r] = 0;
+    for (r = 0; r < XAV_FORM_SLOTS; r++) {
+        sum->form_name[r] = 0;          /* per form: xav_sum_forms() */
+        sum->form_count[r] = 0;
+    }
     for (r = 0; r < XAV_R_COUNT; r++)
         sum->refused[r] = 0;
     for (r = 0; r < XAV_C_COUNT; r++)
@@ -500,9 +508,65 @@ void xav_sum_counters(struct xav_counters *sum)
         for (r = 0; r < XAV_C_COUNT; r++)
             sum->cold_refused[r] += xav_count[c].cold_refused[r];
         sum->ticks           += xav_count[c].ticks;
+        sum->ticks_cold      += xav_count[c].ticks_cold;
+        sum->form_other      += xav_count[c].form_other;
+        for (r = 0; r < XAV_S_COUNT; r++)
+            sum->stage[r] += xav_count[c].stage[r];
         for (r = 0; r < XAV_R_COUNT; r++)
             sum->refused[r] += xav_count[c].refused[r];
     }
+}
+
+unsigned int xav_sum_forms(const char **name, unsigned int *count, unsigned int max, unsigned int *other)
+{
+    unsigned int c, i, k, n = 0;
+    const char  *p;
+
+    *other = 0;
+    for (c = 0; c < XAV_MAX_CPUS; c++) {
+        *other += xav_count[c].form_other;
+        for (i = 0; i < XAV_FORM_SLOTS; i++) {
+            p = xav_count[c].form_name[i];
+            if (p == 0)
+                break;                  /* the slots fill in order */
+            for (k = 0; (k < n) && (name[k] != p); k++)
+                ;
+            if (k == n) {
+                if (n == max) {
+                    *other += xav_count[c].form_count[i];
+                    continue;
+                }
+                name[n]  = p;
+                count[n] = 0;
+                n++;
+            }
+            count[k] += xav_count[c].form_count[i];
+        }
+    }
+    return n;
+}
+
+/*
+ * One more emulated word of its form on this processor (0.0.5d32). The slot's name is written
+ * before its count, so a reader on another processor sees a count only under a name.
+ */
+static void xav_count_form(struct xav_counters *c, unsigned int word)
+{
+    const char  *name = av_emu_name(word);
+    unsigned int i;
+
+    for (i = 0; i < XAV_FORM_SLOTS; i++) {
+        if (c->form_name[i] == name) {
+            c->form_count[i]++;
+            return;
+        }
+        if (c->form_name[i] == 0) {
+            c->form_name[i]  = name;
+            c->form_count[i] = 1;
+            return;
+        }
+    }
+    c->form_other++;
 }
 
 /* ------------------------------------------- the cold case on more than one processor: the lock */
@@ -579,6 +643,18 @@ static unsigned int xav_cold_take(volatile unsigned char *pp, unsigned int level
 
 /* ---------------------------------------------------------------------------------- the hook */
 
+/* Key XenonAltiVecStageTicks: the time since *tprev goes to part s, and *tprev moves on (0.0.5d32). */
+static void xav_stamp(struct xav_counters *c, unsigned int s, unsigned long long *tprev)
+{
+    unsigned long long now;
+
+    if (!xav_stage_enabled)
+        return;
+    now = xav_hw_timebase();
+    c->stage[s] += now - *tprev;
+    *tprev = now;
+}
+
 static void xav_copy4(unsigned int *to, const unsigned int *from)
 {
     to[0] = from[0];
@@ -594,7 +670,7 @@ static void xav_copy4(unsigned int *to, const unsigned int *from)
  * and gave the kernel its own, so it is read and written there; with it off nothing saved it,
  * and the unit still holds the trapping code's VSCR.
  */
-static void xav_emulate(void *ssp, unsigned int word)
+static void xav_emulate(void *ssp, unsigned int word, struct xav_counters *c, unsigned long long *tprev)
 {
     struct av_vstate st;
     unsigned int     raw[8 + 4];
@@ -613,8 +689,10 @@ static void xav_emulate(void *ssp, unsigned int word)
         xav_copy4(st.vr[regs[i]], buf);
     }
     st.vscr = vscr_saved ? R32(ssp, XAV_SAVE_VSCR3) : xav_hw_get_vscr(buf);
+    xav_stamp(c, XAV_S_SAVE, tprev);
 
     (void) av_emu(word, &st);
+    xav_stamp(c, XAV_S_EMU, tprev);
 
     xav_copy4(buf, st.vr[regs[3]]);
     xav_hw_load(regs[3], buf);
@@ -669,7 +747,7 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
     volatile unsigned char *pp;
     struct xav_counters    *c;
     struct xav_trap         t;
-    unsigned long long      t0;
+    unsigned long long      t0, tprev, end;
     unsigned int            msr = xav_hw_msr();     /* first: the state trap() called us in */
     unsigned int            area = 0, ctx = 0;  /* the cold case: the area, under ctx's VMXsync */
     unsigned int            why = XAV_C_COUNT;     /* XAV_C_COUNT: the cold case was not looked at */
@@ -695,6 +773,7 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
     }
 
     t0 = xav_hw_timebase();
+    tprev = t0;
 
     t.trapno       = (unsigned int) trapno;
     t.srr1         = R32(ssp, XAV_SAVE_SRR1_LO);
@@ -719,6 +798,8 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
                 why = XAV_C_NO_FEATURE;
         }
         t.cold = (area != 0);
+        if (area != 0)
+            xav_stamp(c, XAV_S_COLD_TAKE, &tprev);
     }
 
     r = (area != 0) ? XAV_R_EMULATE_COLD : xav_decide(&t);     /* an area: the lock is held, release it */
@@ -727,7 +808,12 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
         xav_hw_sync_release(ctx + XAV_FC_VMXSYNC);
         c->emulated_user++;
         c->emulated_cold++;
-        c->ticks += xav_hw_timebase() - t0;
+        xav_count_form(c, t.word);
+        end = xav_hw_timebase();
+        c->ticks      += end - t0;
+        c->ticks_cold += end - t0;
+        if (xav_stage_enabled)
+            c->stage[XAV_S_COLD_EMU] += end - tprev;
         return XAV_KERN_SUCCESS;
     }
     if (r != XAV_R_EMULATE) {
@@ -737,11 +823,16 @@ int xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long 
         return XAV_KERN_FAILURE;
     }
 
-    xav_emulate(ssp, t.word);
+    xav_stamp(c, XAV_S_DECIDE, &tprev);
+    xav_emulate(ssp, t.word, c, &tprev);
     if (t.srr1 & XAV_MSR_PR)
         c->emulated_user++;
     else
         c->emulated_kernel++;
-    c->ticks += xav_hw_timebase() - t0;
+    xav_count_form(c, t.word);
+    end = xav_hw_timebase();
+    c->ticks += end - t0;
+    if (xav_stage_enabled)
+        c->stage[XAV_S_BACK] += end - tprev;
     return XAV_KERN_SUCCESS;
 }

@@ -59,6 +59,25 @@ enum {
     XAV_C_COUNT
 };
 
+/*
+ * The forms (0.0.5d32): av_emu's set has 32 names (the 22, the 7 in doubt, dst, dstst, dss).
+ * Each processor keeps a slot per form it has emulated, keyed by the pointer av_emu_name()
+ * returns, so the hook holds no copy of av_emu's encodings and needs no string compare.
+ */
+#define XAV_FORM_SLOTS 32
+
+/* The parts of an emulated word's time in the hook (key XenonAltiVecStageTicks, 0.0.5d32). With
+   the key on they add up to ticks; each part costs one more timebase read. */
+enum {
+    XAV_S_DECIDE = 0,   /* warm: from the first stamp to the decision (the trap's fields, owner, xav_decide) */
+    XAV_S_SAVE,         /* warm: VEC on, the 4 named registers out of the unit, VSCR read */
+    XAV_S_EMU,          /* warm: av_emu */
+    XAV_S_BACK,         /* warm: vD into the unit, VSCR written, MSR back, SRR0 + 4, the counters */
+    XAV_S_COLD_TAKE,    /* cold: from the first stamp until the saved area is held (decide, lock, claim) */
+    XAV_S_COLD_EMU,     /* cold: av_emu on the saved area, the area written, the lock let go, the counters */
+    XAV_S_COUNT
+};
+
 /* Counters, one set per processor (each written only with interrupts off on its own processor). */
 struct xav_counters {
     unsigned int       program;             /* T_PROGRAM traps seen */
@@ -73,7 +92,17 @@ struct xav_counters {
     unsigned int       cold_refused[XAV_C_COUNT];   /* of refused[XAV_R_NO_VEC], key on only */
     unsigned int       refused[XAV_R_COUNT];
     unsigned long long ticks;               /* timebase ticks inside the hook, emulated words only */
+    unsigned long long ticks_cold;          /* of ticks: the cold words (0.0.5d32) */
+    unsigned long long stage[XAV_S_COUNT];  /* key XenonAltiVecStageTicks only (0.0.5d32) */
+    const char        *form_name[XAV_FORM_SLOTS];   /* av_emu_name()'s string of each form, in the
+                                                       order first seen here; 0 = free (0.0.5d32) */
+    unsigned int       form_count[XAV_FORM_SLOTS];  /* emulated words of that form: warm and cold,
+                                                       user and kernel */
+    unsigned int       form_other;          /* emulated words that found no free slot: never expected */
 };
+
+/* The key XenonAltiVecStageTicks (0.0.5d32): set by XenonPE before the hook is installed; 0 = off. */
+extern unsigned int xav_stage_enabled;
 
 /*
  * The key XenonAltiVecColdEmulate: set by XenonPE before the hook is installed; 0 keeps 0.0.5d9's path.
@@ -172,6 +201,9 @@ void xav_emulate_cold(void *ssp, volatile unsigned char *area, unsigned int word
 unsigned long xav_cold_pick(unsigned int ctx, unsigned int owner, unsigned int ctx_cpu, unsigned int cpu,
                             unsigned int top, unsigned int top_level, unsigned int level, unsigned int *why);
 void xav_sum_counters(struct xav_counters *sum);
+/* The forms of all processors, merged by name: up to max of them into name[] and count[]; returns
+   how many. Words of a form beyond max, and every processor's form_other, go into *other. */
+unsigned int xav_sum_forms(const char **name, unsigned int *count, unsigned int max, unsigned int *other);
 int  xenon_av_hook(int trapno, void *ssp, unsigned int dsisr, unsigned long long dar);
 
 #endif

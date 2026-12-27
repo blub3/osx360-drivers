@@ -40,6 +40,11 @@
  *      to the context under its lock; every pass of the second thread must find all of the hook's
  *      work or none of it. On the G5 with the hook's own lwarx/stwcx. words, elsewhere with C11
  *      atomics. --rounds <n> sets the second thread's passes (100000).
+ *  10. the forms and the parts of the time (0.0.5d32): every emulated word, warm or cold, counts once
+ *      under av_emu_name()'s pointer; xav_sum_forms() merges three processors by name, sends what
+ *      does not fit max and every form_other to *other; ticks_cold holds the cold words' ticks only;
+ *      with XenonAltiVecStageTicks the warm parts (decide, save, emu, back) or the cold parts (take,
+ *      emu) add up to ticks exactly and the others stay 0; with it off every part stays 0.
  *   cc -std=c99 -Wall -W -pthread ... as above (-pthread for 9).
  * Exit 0 when all pass.
  */
@@ -322,6 +327,32 @@ static void test_decide(void)
 }
 
 /* ----------------------------------------------------------------- 2. the hook on a fake unit */
+/* 10: one emulated word on processor 0, warm or cold: its form once, the ticks and the parts */
+static void check_one_word(unsigned int word, int cold, const char *what)
+{
+    const struct xav_counters *c = &xav_count[0];
+    unsigned long long parts = 0, other = 0;
+    unsigned int s;
+
+    CHECK(c->form_name[0] == av_emu_name(word) && c->form_count[0] == 1 && c->form_name[1] == 0 &&
+          c->form_other == 0, "%s 0x%08X: the form not counted once", what, word);
+    CHECK(c->ticks > 0 && c->ticks_cold == (cold ? c->ticks : 0), "%s 0x%08X: ticks_cold", what, word);
+    for (s = 0; s < XAV_S_COUNT; s++) {
+        int mine = cold ? (s == XAV_S_COLD_TAKE || s == XAV_S_COLD_EMU) : (s <= XAV_S_BACK);
+        if (mine)
+            parts += c->stage[s];
+        else
+            other += c->stage[s];
+        if (xav_stage_enabled && mine)
+            CHECK(c->stage[s] > 0, "%s 0x%08X: part %u is 0", what, word, s);
+    }
+    if (xav_stage_enabled)
+        CHECK(parts == c->ticks && other == 0, "%s 0x%08X: parts %llu other %llu ticks %llu", what, word,
+              parts, other, c->ticks);
+    else
+        CHECK(parts == 0 && other == 0, "%s 0x%08X: parts counted with the key off", what, word);
+}
+
 static void fill_unit(void)
 {
     unsigned int n, i;
@@ -387,6 +418,7 @@ static void run_hook(unsigned int word, int user, int feat)
     CHECK(xav_count[0].program == 1, "program count");
     CHECK((user ? xav_count[0].emulated_user : xav_count[0].emulated_kernel) == 1, "emulated count");
     CHECK(xav_count[0].ticks > 0, "ticks");
+    check_one_word(word, 0, "warm");
 }
 
 static void test_hook(void)
@@ -603,6 +635,7 @@ static void test_cold_forms(void)
             CHECK(memcmp(v3_at_release, want.vr[3], 16) == 0, "cold %s: v3 written after the release", names[k]);
             CHECK(xav_count[0].cold_claimed == 0 && xav_count[0].cold_lock_waits == 0 && sim_errors == 0,
                   "cold %s: claimed, waited or misused", names[k]);
+            check_one_word(words[k], 1, "cold");
         }
 }
 
@@ -1240,6 +1273,35 @@ static void test_two_threads(void)
     sim_state(0, 0, 0);
 }
 
+/* 10: xav_sum_forms() merges by name across processors */
+static void test_sum_forms(void)
+{
+    static const char a[] = "a", b[] = "b", c[] = "c";
+    const char  *name[XAV_FORM_SLOTS];
+    unsigned int count[XAV_FORM_SLOTS], other, n, k;
+    struct xav_counters sum;
+
+    memset(xav_count, 0, sizeof (struct xav_counters) * XAV_MAX_CPUS);
+    xav_count[0].form_name[0] = a; xav_count[0].form_count[0] = 3;
+    xav_count[0].form_name[1] = b; xav_count[0].form_count[1] = 2;
+    xav_count[1].form_name[0] = b; xav_count[1].form_count[0] = 5;
+    xav_count[1].form_name[1] = c; xav_count[1].form_count[1] = 1;
+    xav_count[1].form_count[2] = 9;             /* no name: a slot not yet filled, never read */
+    xav_count[2].form_other = 4;
+    n = xav_sum_forms(name, count, XAV_FORM_SLOTS, &other);
+    CHECK(n == 3 && name[0] == a && count[0] == 3 && name[1] == b && count[1] == 7 && name[2] == c &&
+          count[2] == 1 && other == 4, "sum of forms: n %u other %u", n, other);
+    n = xav_sum_forms(name, count, 2, &other);
+    CHECK(n == 2 && count[0] == 3 && count[1] == 7 && other == 5, "sum of forms, max 2: n %u other %u", n, other);
+    for (k = 0; k < XAV_FORM_SLOTS; k++) {      /* a full table: the 33rd form goes to form_other */
+        xav_count[3].form_name[k] = a + 0;      /* the same name in every slot cannot happen; only fill */
+        xav_count[3].form_count[k] = 1;
+    }
+    xav_sum_counters(&sum);
+    CHECK(sum.form_other == 4 && sum.form_name[0] == 0, "sum_counters: form_other %u", sum.form_other);
+    memset(xav_count, 0, sizeof (struct xav_counters) * XAV_MAX_CPUS);
+}
+
 int main(int argc, char **argv)
 {
     struct xav_counters sum;
@@ -1273,6 +1335,11 @@ int main(int argc, char **argv)
     xav_cold_enabled = 0;
     xav_sum_counters(&sum);
     CHECK(sum.emulated_cold == 0, "sum: cold counted on the live path");
+    test_sum_forms();
+    xav_stage_enabled = 1;          /* 10: the parts of the time, warm and cold */
+    test_hook();
+    test_cold_forms();
+    xav_stage_enabled = 0;
     printf("%s: %d failures\n", failures ? "XAV TEST FAIL" : "XAV TEST PASS", failures);
     return failures ? 1 : 0;
 }
