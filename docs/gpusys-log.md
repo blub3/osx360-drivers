@@ -10,6 +10,30 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, to 13:50: row 228's scripts (the lead's word after the 0.0.6d11 report)
+
+- **The lead's word:** part 0 is allowed under a short claim, but only after gpu's row 227 and the lead's message; no
+  look at the Xbox while the owner plays. Until then, the scripts and their dry runs.
+- **`fo11-part0.sh`** (`6915937`, from `r64-part0.sh`): Tiger's checks of XFO11 against XR64.
+  - It checks Tiger's mkextunpack (20 files; only XenosGPU's executable `c6f7879e` and plist `d6b88a55` differ),
+    kextload -n -t -z, the no-load link and plist-keys.py (CFBundleVersion and `XenosGPUSubmitWordsFullScreenOnly`
+    extra; Ring64K and the full-screen keys true), and kextstat before = after. It loads nothing and opens no GPU client.
+  - **Dry run:** behind fakes (the fake ssh parses the remote script with `bash -n`): 9 of 9 PASS. Four planted faults
+    (another executable, XR64's plist, an invalid link, kexts changed) each FAIL their criterion.
+- **`fo11-steps.sh`** (`03359e4`, from `r64-steps.sh`): steps start (P1, P6), sizes and over (P2), wide (P3), fs STEP
+  (P4), probe (P5), and P7's hang line in every step. Stall lines are reported, not judged (row 228 does not judge
+  them).
+  - The fs steps run with 0.0.6d11, the new fs-test `b8c00f28` and fs-props `00463bb1`, so P4 also covers the new
+    libxenos.
+  - Each step refuses unless gpusys holds the desk, and refuses to overwrite a reading.
+  - **Dry run:** start 11, sizes 9, over 6 and wide 10 criteria PASS on the expected answers. Each of 14 planted faults
+    FAILs its criterion: the lost start lines give NOT SHOWN instead.
+  - The desk guard, the overwrite guard, freeze, and the hand-over to fs1-run.sh (FS1_* as set) and probe-run.sh were
+    checked behind stubs.
+- **`probe-run.sh`:** sleep-probe now comes from G5 `fo11/tools` (`464579fb`): `probe2` does not exist on the G5.
+- **Queue:** row 228's "before the sitting" now names both scripts and the order of the steps.
+- Nothing ran on the Xbox.
+
 ## 2026-12-27, 13:26 to 13:40: XenosGPU 0.0.6d11 (the lead's job of 13:26), XFO11.MKE, row 228
 
 - **The order:** the "Next step" of 519f085, host lane and G5 only.
@@ -1472,25 +1496,17 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-0.0.6d11 is built and composed (`XFO11.MKE` `4833e58b`, row 228), and the branch is pushed. Nothing is staged and
-nothing ran on the Xbox. The lead has the staging proposal.
+0.0.6d11 is ready for row 228: `XFO11.MKE` `4833e58b`, and both scripts are dry-run (`6915937`, `03359e4`). Nothing
+ran on the Xbox.
 
-1. **Write `fo11-part0.sh` from `r64-part0.sh`:** Tiger's checks of XFO11 (kextload -n -t -z, the no-load link,
-   Tiger's mkextunpack, the keys). Dry-run it behind fakes, with `bash -n` on the remote script. Run it under a short
-   claim on the lead's word.
-2. **Write `fo11-steps.sh` from `r64-steps.sh`** (`R64_KIND`-like):
-   - start (P1);
-   - sizes and over (P2, with the desktop's frames at 7,680);
-   - `fs-test wide` (P3);
-   - row 176's fs steps (P4);
-   - probe with `--done` (P5);
-   - `fs-props --platform` (P6);
-   - health (P7).
-
-   Dry-run it behind the parsing fakes before asking for the sitting.
-3. **Tell gpu** (coordination/notes/gpu.md): the App GLD must read `xenos_submit_words` again after its attach to get
-   15,360.
-4. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
+1. **Wait for the lead's word** after gpu's row 227. Then run `fo11-part0.sh --run` under a short claim (quiet=no,
+   nothing loaded, the folder removed, released with what ran), and report the result to the lead in one line.
+   No look at the Xbox before that word or while the owner plays.
+2. **For the sitting** (the lead asks the owner, in the owner's order after ram1 and I2):
+   - `fo11-steps.sh freeze` once;
+   - run every step from the frozen copy in the order of row 228;
+   - P1's boot kind is judged by hand against `next-boot.sh`'s prediction.
+3. **The note for gpu** is written (coordination/notes/gpu.md, 13:40). The lead tells gpu after its sitting.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read (fs-props now does it for row 176).
