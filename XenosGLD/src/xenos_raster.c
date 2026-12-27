@@ -487,6 +487,28 @@ static XenosRasterReason addBatch(XenosRaster *r, XenosRasterBatch *b, uint32_t 
   return XR_OK;
 }
 
+/* Row 230 (2026-12-27), a measuring build only (-DXR_STAGE_TIMES, raster-replay): drawOne's time in four stages, summed in the
+   processor's tick counter (PowerPC's time base, x86's TSC): 0 the checks and stateOf, 1 the textures, 2 the vertices read,
+   3 the triangles put. Refused drawings leave their stage unsummed. Nothing of it in the GLD. The asm takes one instruction a
+   line: Apple's assembler reads `;` as a comment (the first G5 build read the time base once and never left the loop). */
+#ifdef XR_STAGE_TIMES
+double xenos_raster_stage_ticks[4];
+static inline uint64_t xrTicks(void) {
+#if defined(__ppc__) || defined(__powerpc__)
+  uint32_t hi, lo, again;
+  do { __asm__ volatile("mftbu %0\n\tmftb %1\n\tmftbu %2" : "=r"(hi), "=r"(lo), "=r"(again)); } while (hi != again);
+  return (uint64_t)hi << 32 | lo;
+#else
+  uint32_t lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); return (uint64_t)hi << 32 | lo;
+#endif
+}
+#define XR_STAGE_START uint64_t xrT = xrTicks()
+#define XR_STAGE(k) do { const uint64_t xrN = xrTicks(); xenos_raster_stage_ticks[k] += (double)(xrN - xrT); xrT = xrN; } while (0)
+#else
+#define XR_STAGE_START do { } while (0)
+#define XR_STAGE(k) do { } while (0)
+#endif
+
 static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
                                  const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit);
 
@@ -526,6 +548,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
   uint32_t levelKeptAt = 0, levelKeptAt1 = 0;
   double scaleS = 1, scaleT = 1;             /* a rectangle's coordinates are in texels: divided by its size for the GPU */
   r->drawn++;
+  XR_STAGE_START;
   if (r->reason != XR_OK) return r->reason;
   if (!r->cleared) {
     XenosRasterReason why0;
@@ -549,6 +572,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
   if (flat && slot == XR_SLOT_POINTERS) return refuse(r, XR_SLOT);
   if (count > sizeof v / sizeof v[0] || (triangles == 0 && count != 0)) return refuse(r, XR_VERTICES);
   if ((why = stateOf(r, s, rs, &state)) != XR_OK) return refuse(r, why);
+  XR_STAGE(0);
   if (r->vertices + triangles * 3 > XR_MAX_VERTICES) return refuse(r, XR_TOO_MANY);
   memset(&batch, 0, sizeof batch);             /* compared with memcmp: no stray padding */
   batch.state = state;
@@ -590,6 +614,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       memcpy(batch.env1, unit->envColor1, sizeof batch.env1);
     }
   }
+  XR_STAGE(1);
   for (i = 0; i < count; i++) {
     xenos_raster_read_vertex(vertices[i], &v[i]);
     /* +0x0c is 1/w (g03p). w other than 1 (work-ahead): colours and texture coordinates perspective-correct; a textured
@@ -616,6 +641,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       }
     }
   }
+  XR_STAGE(2);
   for (t = 0; t < triangles; t++) {
     uint32_t k[3], provoking, j;
     double offset = 0;
@@ -737,6 +763,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
     }
     if ((why = addBatch(r, &batch, first + t * 3, 3)) != XR_OK) return why;
   }
+  XR_STAGE(3);
   r->vertices += triangles * 3;
   return XR_OK;
 }

@@ -133,6 +133,15 @@ static uint32_t *commands, *vertexMemory, *textureMemory;
 static uint32_t hashWords = 2166136261u, words, parts, again;
 static int startCounted;                               /* r50 */
 
+/* RASTER_REPLAY_SLOTS=1 (row 230, 2026-12-27): the last play's drawings timed one by one and summed by slot (GLEngine's
+   dispatch slot: 10 polygon, 11 triangles, 12 fan, 13 strip, 14 quads, 15 quad strip). The per-call clock adds its own cost, so
+   the split's shares count, not its sum; without threads only. */
+static int slotTimes;
+#ifdef XR_STAGE_TIMES
+extern double xenos_raster_stage_ticks[4];
+#endif
+static double slotSeconds[64];
+static uint32_t slotCalls[64], slotRefused[64];
 static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
   XenosRaster *const R = arg != NULL ? (XenosRaster *)arg : &raster;   /* r48f: mode 3, the play's own frame */
   XenosBands plan;
@@ -231,6 +240,7 @@ int main(int argc, char **argv) {
   FILE *f;
   uint32_t frame, width, height, pictured, bgAddress, bgRowBytes, bgRowsTop, calls = 0, room = 0, k;
   const int plays = argc > 3 ? atoi(argv[3]) : 20;
+  { const char *e = getenv("RASTER_REPLAY_SLOTS"); slotTimes = e != NULL && *e == '1'; }
   Call *call = NULL;
   uint8_t *file;
   double bestCalls = 1e30, playsStart;
@@ -378,6 +388,11 @@ int main(int argc, char **argv) {
           xenos_raster_queue_drain();
           if (xenos_raster_queue_draw(R, c->slot, c->list, c->arg, &c->s, &c->rs, u, &answers[k])) continue;
         }
+        if (slotTimes && !threaded) {                  /* RASTER_REPLAY_SLOTS=1: each drawing timed, by its slot (row 230) */
+          const double d0 = seconds();
+          why = xenos_raster_draw(R, c->slot, c->list, c->arg, &c->s, &c->rs, c->hasUnit ? &c->unit : NULL);
+          if (play == plays - 1 && c->slot < 64) { slotSeconds[c->slot] += seconds() - d0; slotCalls[c->slot]++; slotRefused[c->slot] += why != XR_OK; }
+        } else
         why = xenos_raster_draw(R, c->slot, c->list, c->arg, &c->s, &c->rs, c->hasUnit ? &c->unit : NULL);
       }
       answers[k] = why;
@@ -420,5 +435,19 @@ int main(int argc, char **argv) {
   }
   printf("time, best of %d plays: calls %.2f ms (%.2f us a call), build %.2f ms\n", plays, bestCalls * 1e3,
          calls ? bestCalls * 1e6 / calls : 0.0, bestBuild < 1e29 ? bestBuild * 1e3 : 0.0);
+  if (slotTimes && !threaded) {
+    uint32_t k2, all = 0; double sum = 0;
+    for (k2 = 0; k2 < 64; k2++) { all += slotCalls[k2]; sum += slotSeconds[k2]; }
+    for (k2 = 0; k2 < 64; k2++) if (slotCalls[k2])
+      printf("slot %u: %u drawings (%u refused), %.2f ms timed one by one (%.1f %%), %.2f us a drawing\n", k2, slotCalls[k2], slotRefused[k2],
+             slotSeconds[k2] * 1e3, sum > 0 ? 100.0 * slotSeconds[k2] / sum : 0.0, slotSeconds[k2] * 1e6 / slotCalls[k2]);
+    printf("slots: %u drawings, %.2f ms timed one by one (the clock's own cost included)\n", all, sum * 1e3);
+#ifdef XR_STAGE_TIMES
+    { double t = 0; int q; for (q = 0; q < 4; q++) t += xenos_raster_stage_ticks[q];
+      printf("stages (all plays, ticks): checks %.1f %%, textures %.1f %%, vertices read %.1f %%, triangles put %.1f %%\n",
+             100 * xenos_raster_stage_ticks[0] / t, 100 * xenos_raster_stage_ticks[1] / t, 100 * xenos_raster_stage_ticks[2] / t,
+             100 * xenos_raster_stage_ticks[3] / t); }
+#endif
+  }
   return differ != 0;
 }
