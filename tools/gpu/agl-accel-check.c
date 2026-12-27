@@ -18,7 +18,14 @@
                (RGBA, off-screen, depth 16) and (2) the second game's own with AGL_OFFSCREEN in AGL_FULLSCREEN's place (double
                buffer, depth 32, stencil 8, off-screen: what r50l gives Apple's chooser); for each, a context, aglSetOffScreen
                on a 64 x 64 buffer of its own, a red clear, glFinish, and the buffer's first and middle words read back.
-               (3) the game's list without AGL_DOUBLEBUFFER, (4) without the stencil. No screen change                                                                                  */
+               (3) the game's list without AGL_DOUBLEBUFFER, (4) without the stencil. No screen change
+               agl-accel-check DEPTH RENDERER_ID fs set WIDTH HEIGHT quad (row 229, the crash check after the second game's
+               start): after the two cleared frames, frame 3 a smooth-shaded textured quad over the whole screen with an RGBA
+               checker texture (red and white, 2 s), frame 4 the same with a DXT1 (S3TC) texture of solid yellow (2 s), depth
+               test on, as the game's GUI draws (glBegin(GL_QUADS) ... glEnd); one pixel read back after each; every step
+               printed and flushed before it runs, so a crash names its step
+               agl-accel-check offscreen quad: the same two quads on the control path, the game's list without double buffer
+               on a 1280 x 720 buffer of the program's own (no screen change)                                                */
 #include <AGL/agl.h>
 #include <OpenGL/gl.h>
 #include <unistd.h>
@@ -28,12 +35,82 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int setFs;   /* row 227 X1b: the full-screen step for the first list */
+#include <OpenGL/glext.h>
+
+static int setFs;
+static int drawQuad;   /* row 229: the textured quads after the cleared frames */   /* row 227 X1b: the full-screen step for the first list */
 static GLsizei setWidth, setHeight;   /* X1c: 0 0 for the current mode */
 
 static void size(const char *when) {
   printf("display %s: %u x %u\n", when, (unsigned)CGDisplayPixelsWide(kCGDirectMainDisplay),
          (unsigned)CGDisplayPixelsHigh(kCGDirectMainDisplay));
+}
+
+static void step(const char *what) { printf("%s\n", what); fflush(stdout); }
+
+/* row 229: a smooth-shaded quad over the viewport with the bound texture, as the game's GUI quads (glBegin/glEnd, GL_QUADS) */
+static void quad(GLsizei w, GLsizei h) {
+  glViewport(0, 0, w, h);
+  glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, w, 0, h, -1, 1);
+  glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+  glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
+  glEnable(GL_TEXTURE_2D); glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+  glShadeModel(GL_SMOOTH);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glBegin(GL_QUADS);
+  glColor4f(1, 1, 1, 1); glTexCoord2f(0, 0); glVertex3f(0, 0, 0);
+  glColor4f(1, 1, 1, 1); glTexCoord2f(8, 0); glVertex3f((GLfloat)w, 0, 0);
+  glColor4f(0.8f, 0.8f, 0.8f, 1); glTexCoord2f(8, 6); glVertex3f((GLfloat)w, (GLfloat)h, 0);
+  glColor4f(0.8f, 0.8f, 0.8f, 1); glTexCoord2f(0, 6); glVertex3f(0, (GLfloat)h, 0);
+  glEnd();
+}
+
+static void readPixel(const char *what, GLsizei w, GLsizei h) {
+  GLubyte p[4] = {0, 0, 0, 0};
+  glFinish();
+  glReadPixels(w / 2 + 3, h / 2 + 3, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
+  printf("%s: pixel %02x %02x %02x %02x (gl error %d)\n", what, p[0], p[1], p[2], p[3], (int)glGetError());
+  fflush(stdout);
+}
+
+/* frame 3 (RGBA checker) and frame 4 (DXT1 yellow); swap only in the full screen (on the control path the buffer is read) */
+static void quads(AGLContext context, GLsizei w, GLsizei h, int swap) {
+  static GLubyte checker[64 * 64 * 4];
+  static GLubyte dxt1[(64 / 4) * (64 / 4) * 8];
+  const char *ext = (const char *)glGetString(GL_EXTENSIONS);
+  GLuint t[2];
+  int i;
+  for (i = 0; i < 64 * 64; i++) {
+    const int on = ((i % 64) / 8 + (i / 64) / 8) & 1;
+    checker[4 * i] = 0xff; checker[4 * i + 1] = on ? 0xff : 0; checker[4 * i + 2] = on ? 0xff : 0; checker[4 * i + 3] = 0xff;
+  }
+  for (i = 0; i < (int)sizeof dxt1; i += 8) {   /* colour 0 = colour 1 = yellow (565: 0xffe0), every index 0 */
+    dxt1[i] = 0xe0; dxt1[i + 1] = 0xff; dxt1[i + 2] = 0xe0; dxt1[i + 3] = 0xff; dxt1[i + 4] = dxt1[i + 5] = dxt1[i + 6] = dxt1[i + 7] = 0;
+  }
+  printf("extensions: s3tc %s, texture_compression %s\n", ext && strstr(ext, "GL_EXT_texture_compression_s3tc") ? "yes" : "no",
+         ext && strstr(ext, "GL_ARB_texture_compression") ? "yes" : "no");
+  glGenTextures(2, t);
+  step("frame 3: RGBA texture");
+  glBindTexture(GL_TEXTURE_2D, t[0]);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, checker);
+  step("frame 3: the quad");
+  quad(w, h);
+  if (swap) aglSwapBuffers(context);
+  readPixel("frame 3 (RGBA quad) drawn", w, h);
+  if (swap) sleep(2);
+  step("frame 4: DXT1 texture");
+  glBindTexture(GL_TEXTURE_2D, t[1]);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 64, 64, 0, (GLsizei)sizeof dxt1, dxt1);
+  printf("frame 4: DXT1 upload gl error %d\n", (int)glGetError()); fflush(stdout);
+  step("frame 4: the quad");
+  quad(w, h);
+  if (swap) aglSwapBuffers(context);
+  readPixel("frame 4 (DXT1 quad) drawn", w, h);
+  if (swap) sleep(2);
+  glDisable(GL_TEXTURE_2D); glDisable(GL_DEPTH_TEST);
+  glDeleteTextures(2, t);
 }
 
 static void fullScreen(AGLContext context) {
@@ -51,6 +128,7 @@ static void fullScreen(AGLContext context) {
     glClearColor(0.0f, 0.3f, 0.0f, 1.0f); glClear(GL_COLOR_BUFFER_BIT); aglSwapBuffers(context);
     printf("frame 2 swapped (gl error %d)\n", (int)glGetError());
     sleep(1);
+    if (drawQuad) quads(context, (GLsizei)CGDisplayPixelsWide(kCGDirectMainDisplay), (GLsizei)CGDisplayPixelsHigh(kCGDirectMainDisplay), 1);
     aglSetCurrentContext(NULL);
     printf("aglSetDrawable NULL: %s\n", aglSetDrawable(context, NULL) ? "true" : "FALSE");
   }
@@ -129,6 +207,22 @@ static int offscreen(const char *what, const GLint *attributes) {
 
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "modes")) return listModes();
+  if (argc > 2 && !strcmp(argv[1], "offscreen") && !strcmp(argv[2], "quad")) {   /* row 229: the control path's quads */
+    const GLint single[] = {AGL_RGBA, AGL_DEPTH_SIZE, 32, AGL_STENCIL_SIZE, 8, AGL_OFFSCREEN, AGL_NONE};
+    const GLsizei w = 1280, h = 720;
+    uint32_t *buffer = calloc((size_t)w * h, 4);
+    AGLPixelFormat format = aglChoosePixelFormat(NULL, 0, single);
+    AGLContext context = format ? aglCreateContext(format, NULL) : NULL;
+    if (!buffer || !context || !aglSetOffScreen(context, w, h, w * 4, buffer)) {
+      printf("off-screen quad: no format, context or attach (agl error %d)\n", (int)aglGetError()); return 1;
+    }
+    printf("off-screen quad: the game's list without double buffer, %d x %d buffer of its own\n", (int)w, (int)h);
+    aglSetCurrentContext(context);
+    quads(context, w, h, 0);
+    printf("off-screen quad: done, the buffer's middle word %08x\n", (unsigned)buffer[(h / 2 + 3) * w + w / 2 + 3]);
+    aglSetCurrentContext(NULL); aglDestroyContext(context); aglDestroyPixelFormat(format); free(buffer);
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "offscreen")) {
     const GLint plain[] = {AGL_RGBA, AGL_OFFSCREEN, AGL_DEPTH_SIZE, 16, AGL_NONE};
     const GLint game[] = {AGL_RGBA, AGL_DOUBLEBUFFER, AGL_DEPTH_SIZE, 32, AGL_STENCIL_SIZE, 8, AGL_OFFSCREEN, AGL_NONE};
@@ -150,6 +244,7 @@ int main(int argc, char **argv) {
   const GLint plain[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8, fs, AGL_NONE};
   setFs = fs != AGL_NONE && argc > 4 && !strcmp(argv[4], "set");
   if (setFs && argc > 6) { setWidth = (GLsizei)atoi(argv[5]); setHeight = (GLsizei)atoi(argv[6]); }
+  drawQuad = setFs && argc > 7 && !strcmp(argv[7], "quad");
   if (fs != AGL_NONE) printf("all lists with AGL_FULLSCREEN%s\n", setFs ? ", the first one set on the full screen" : "");
   int found = askFormat("accelerated, no recovery", full);
   askFormat("no recovery only", noAccel);

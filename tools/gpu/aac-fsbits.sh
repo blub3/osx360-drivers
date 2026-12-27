@@ -34,10 +34,16 @@ for b in "$@"; do case $b in 0x[0-9a-f]|0x[0-9a-f]*[0-9a-f]) v=$((b)); [ $v -gt 
 AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger2; AAC_MD5=45d8250fcca398e7554162b1dcb768ba; SET=
 case ${AAC_SIZE:-} in "") SIZE=;; [1-9][0-9][0-9]x[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]x[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]x[1-9][0-9][0-9][0-9]) SIZE=" ${AAC_SIZE%x*} ${AAC_SIZE#*x}";;
   *) echo "aac-fsbits: AAC_SIZE WIDTHxHEIGHT, e.g. 800x600"; exit 2;; esac
-CONTROL=${AAC_CONTROL:-0}; case $CONTROL in 0|1) ;; *) echo "aac-fsbits: AAC_CONTROL 0 or 1"; exit 2;; esac
-[ $CONTROL = 1 ] && { [ "${AAC_SET:-0}" = 0 ] && [ -z "$SIZE" ] && [ $# = 1 ] || { echo "aac-fsbits: AAC_CONTROL=1 alone, with one BIT"; exit 2; }; AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger5; AAC_MD5=d9fd2f3a513500a6c570083981573b9f; }
-case ${AAC_SET:-0} in 0) [ -z "$SIZE" ] || { echo "aac-fsbits: AAC_SIZE needs AAC_SET=1"; exit 2; };; 1) AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger5; AAC_MD5=d9fd2f3a513500a6c570083981573b9f; SET=" set$SIZE"
+# Row 229 (the crash check): AAC_QUAD=1 with AAC_SET=1 and AAC_SIZE draws frame 3 (an RGBA textured quad) and frame 4 (DXT1)
+# after the cleared frames (agl-accel-check-tiger6 1a94a222); AAC_CONTROL=2 runs 'offscreen quad' (the same quads on a buffer
+# of the program's own, no screen change). Both use tiger6.
+CONTROL=${AAC_CONTROL:-0}; case $CONTROL in 0|1|2) ;; *) echo "aac-fsbits: AAC_CONTROL 0, 1 or 2"; exit 2;; esac
+QUAD=${AAC_QUAD:-0}; case $QUAD in 0|1) ;; *) echo "aac-fsbits: AAC_QUAD 0 or 1"; exit 2;; esac
+[ $CONTROL != 0 ] && { [ "${AAC_SET:-0}" = 0 ] && [ -z "$SIZE" ] && [ $# = 1 ] || { echo "aac-fsbits: AAC_CONTROL=1 alone, with one BIT"; exit 2; }; AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger5; AAC_MD5=d9fd2f3a513500a6c570083981573b9f; }
+case ${AAC_SET:-0} in 0) [ -z "$SIZE" ] || { echo "aac-fsbits: AAC_SIZE needs AAC_SET=1"; exit 2; }; [ $QUAD = 0 ] || { echo "aac-fsbits: AAC_QUAD needs AAC_SET=1 and AAC_SIZE"; exit 2; };; 1) AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger5; AAC_MD5=d9fd2f3a513500a6c570083981573b9f; SET=" set$SIZE"
   [ $# = 1 ] || { echo "aac-fsbits: AAC_SET=1 takes one bit"; exit 2; };; *) echo "aac-fsbits: AAC_SET 0 or 1"; exit 2;; esac
+if [ $QUAD = 1 ]; then [ -n "$SIZE" ] || { echo "aac-fsbits: AAC_QUAD needs AAC_SIZE"; exit 2; }; SET="$SET quad"; fi
+if [ $QUAD = 1 ] || [ $CONTROL = 2 ]; then AAC=osx360-build/gpu/aglcheck/agl-accel-check-tiger6; AAC_MD5=1a94a222a89d489b41bb694a71f4c513; fi
 CONF=/Library/OSX360/XenosGLDApp.conf
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "aac-fsbits: the desk is not held by gpu; nothing done"; exit 1; }
 out=$top/gpu-work/aacs-$(date +%m%d-%H%M%S); [ $DRY = 1 ] && out=$(mktemp -d)
@@ -50,13 +56,13 @@ xbox "[ -e $CONF ] && { echo 'a conf is there already: nothing done'; exit 1; };
 [ $DRY = 1 ] || [ "$st" = 0 ] || { log "stopped before anything"; exit 1; }
 found=0
 for b in "$@"; do
-  FSLINE="fsformat $b\\n"; [ $CONTROL = 1 ] && FSLINE=
+  FSLINE="fsformat $b\\n"; [ $CONTROL != 0 ] && FSLINE=
   log "try $b: /tmp/aac (the check program, a renderer folder with $APP_MD5), the conf with accelerated 0x100 and fsformat $b"
   xbox "rm -rf /tmp/aac && mkdir -p /tmp/aac/f/GLDriverXenosApp.bundle && for x in /System/Library/Frameworks/OpenGL.framework/Resources/*.bundle; do n=\`basename \$x\`; case \$n in GLDriver.bundle|GLDriverXenos*.bundle) ;; *) ln -s \"\$x\" /tmp/aac/f/\$n;; esac; done && echo folder" | tee -a "$out/check.txt"
   copy "$AAC" /tmp/aac/aac "$AAC_MD5" || { log "the check program's copy failed or its md5 differs: stopped"; cleanup; exit 1; }
   copy "$APP" /tmp/aac/f/GLDriverXenosApp.bundle/GLDriverXenosApp "$APP_MD5" || { log "the GLD's copy failed or its md5 differs: stopped"; cleanup; exit 1; }
   xbox "printf 'program \"/private/tmp/aac/aac\"\\nrows top\\naccelerated 0x100\\n$FSLINE' > /tmp/aac/conf && sudo cp /tmp/aac/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/check.txt"
-  RUNARGS="32 0 fs$SET"; [ $CONTROL = 1 ] && RUNARGS=offscreen
+  RUNARGS="32 0 fs$SET"; [ $CONTROL = 1 ] && RUNARGS=offscreen; [ $CONTROL = 2 ] && RUNARGS="offscreen quad"
   log "try $b: agl-accel-check with the folder: $RUNARGS"
   k0=; [ -n "$SET" ] && k0=$(xbox 'sudo grep -c "kernel\[0\]" /var/log/system.log')   # (c): the kernel lines of the mode switch
   r=$(xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/aac/logs-before; GL_RESOURCES=/tmp/aac/f/ perl -e 'alarm 30; exec @ARGV' /tmp/aac/aac $RUNARGS 2>&1; echo \"exit \$?\"; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/aac/logs-before -\`; do echo \"== log \$l\"; grep -E 'app on|app off|accelerated|gldGetRendererInfo|gldChoosePixelFormat|gldCreateContext|gldAttach|fs-|app drawable' \$l | head -60; rm -f \$l; done")
@@ -64,6 +70,10 @@ for b in "$@"; do
 $(xbox "sleep 2; sudo grep 'kernel\[0\]' /var/log/system.log | tail -n +$((k0 + 1)) | cut -c1-200 | tail -20 | sed 's/^/K /'")"
   echo "$r" | tee -a "$out/check.txt" > "$out/try-$b.txt"
   cleanup
+  if [ $CONTROL = 2 ]; then
+    if echo "$r" | grep -q '^off-screen quad: done' && echo "$r" | grep -q '^frame 3 (RGBA quad) drawn: pixel .* (gl error 0)' && echo "$r" | grep -q '^frame 4 (DXT1 quad) drawn'; then log "control quad: DONE (both quads drawn, no crash)"; found=quad; else log "control quad: NOT DONE"; fi
+    break
+  fi
   if [ $CONTROL = 1 ]; then
     if echo "$r" | grep -q '^plain off-screen: .*aglSetOffScreen true, gl error 0, words [0-9a-f]* 0*[1-9a-f]' && echo "$r" | grep -q "^the game's list without double buffer: .*aglSetOffScreen true, gl error 0, words [0-9a-f]* 0*[1-9a-f]"; then log "control: FOUND (both off-screen lists attach and read back)"; found=control; else log "control: NOT FOUND"; fi
     break
