@@ -133,6 +133,35 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 00:45–01:10: row 201, the play test on `ft6` (the owner playing)
+
+- **State:** `ft6` (eject start 00:22:45, XenosGPU 0.0.6d8, three processors, HEALTH PASS before and after); App GLD r49e
+  AppG (1c633d27) staged by `q3-play-stage.sh` with its pixel-format check ("context made"); the game as the login user.
+- **Cause of the failures since r49, in two lines:** from r49 on I staged `GLDriverXenosApp` (on GLRendererFloat, no
+  window format) where every run to 12-15 had used `GLDriverXenosAppG` (on the generic GLDriver); `q3-play-stage.sh`'s
+  step 1b now runs pfcheck with the staged folder and installs nothing unless it prints "context made".
+- **The run** (the owner's start about 00:46:55, the quit by 01:08:48; the game asked for the CD key once, the first
+  start as the user, and the owner typed it):
+  - P1 PASS: one Quake3, the full screen attached at 5.7 s (the intro's frames).
+  - P2 FAIL: the key prompt and the main menu are Apple's frames (reason 0xd, no clear yet: their drawings test depth
+    before the frame's first depth clear); the Esc menu inside a map stays on the GPU and on the whole screen.
+  - P3 PASS for the maps: Q3DM0 and the second map on the whole screen, about 20 frames a second (kernel: 4,100 presents
+    in 226 s, 4,603 in 230 s); the second map attached in the second it was entered.
+  - P3b: the first way back took 113 s (the end at 00:47:20 came during Apple's frames; back at 00:52:43, 3 s after my
+    thread sample and a mouse move by the owner, not separated); every later end came back in 0.3 to 3 s. FAIL for the
+    first, PASS for the rest.
+  - The mirror on Q3DM0: 4.0 frames a second, all GPU frames; each frame built five times (the plan starts at one band,
+    xenos_gld_app_gpu.c:618, and climbs 2, 4, 8, 15 bands: 4 "more bands" a frame), about 7,100 words in the fullest of 15
+    bands, 126 textures. Away from it 21.4 frames a second with 1 or 2 bands.
+  - P5 PASS (one process), P6 PASS (q3config 29fc3df1 unchanged, 0 root files, install removed), P7 PASS (HEALTH PASS
+    01:09, WindowServer 75 unchanged). P4 (keys, mouse, sound) is the owner's word. No kernel refusal, no failed submit.
+  - The GLD log reached its 20,000-line limit at 00:56:07; the kernel's lines are the record after it.
+- **Records:** gpu-work/row201 (GLD log, console without a key line, kernel lines, free pages).
+- **Next step:** on the host: (1) keep the band count from the frame before (the mirror); (2) the key prompt and the menu:
+  depth-tested drawings before a clear (take them when the test cannot fail, or carry the depth); (3) the 113 s: a stale
+  present-path wait after an end during Apple's frames (gpusys: the uncounted IOSleep loop after the full screen is off);
+  (4) the log's line limit for play runs.
+
 ### 2026-12-26 23:45: the menu check on `l3t` (decision 68), criteria written before the start
 
 One unattended run of `tools/gpu/q3-menu-check.sh` (frozen copy, dry run 0 ssh calls) under gpu's claim on the running
@@ -162,6 +191,9 @@ At 23:41 the owner was at the console (5 s idle, Toast installing KOTOR): not st
     (b) r48h (b76fbac8) and (c) r49c (9e0dc9be) "pixel format NOT FOUND", the same answers from Apple's GLDriver. So
     **H1**: the display state that KOTOR's start left (it switched to 1280x720 and back, by the kernel's lines and the
     owner's word), not the build. The menu check itself switched no mode (its full-screen fallback found no mode).
+  - **Corrected 2026-12-27 00:38 (decision 70): H1 is wrong.** b76fbac8 and 9e0dc9be are both the App variant
+    (GLDriverXenosApp, on GLRendererFloat: 0x400, one format, none for a window); AppG (on Apple's generic GLDriver: 0x200,
+    three formats) made a context as the user and as root. The display state had nothing to do with it.
 - **Since:** q3-play-stage.sh checks the pixel format with the renderer folder before it puts the icons down (5d13ac7).
   App GLD r49e (be78b569: r49c with gpusys's libxenos 97851b0) PASS on the host. r49's test-raster: PASS, 423,534 checks.
 - **Next step:** the lead's answer on the separating test; row 201 on `ft6` with r49e (the staging check first); after a
