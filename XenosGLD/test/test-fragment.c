@@ -14,8 +14,10 @@
  * COMBINE (gpu-combine, 2026-12-27): one unit's GL_COMBINE environment as a fragment key: every pair of the six functions for
  * colour and alpha, 25 random choices each of sources, operands, scales and the texture's base (900 keys), and CoreGraphics'
  * set A on the four bases (40 frames); each frame drawn by the model and by the CPU path (xenos_cpu_draw, a rectangle texture
- * with NEAREST), every pixel within 1 a channel. Then the shaders' keeping and limit, and the two-unit shaders' validity:
- * the model does not run those here (not yet: a third vertex stream).
+ * with NEAREST), every pixel within 1 a channel. Two units (1,200 frames): COMBINE over COMBINE, COMBINE over MODULATE or
+ * REPLACE and those over COMBINE, random choices, the textures tiled in texture constants 0 and 1 and a third vertex stream,
+ * against the CPU path with two units; a shader longer than the model's 96 words is only checked (counted in the output).
+ * Then the key's words, the shaders' keeping and limit.
  *
  *   gcc -std=c99 -Wall -Wextra -O2 -I XenosGLD/src -I libxenos -I XenosGPU/src -I tools/gpu -o test-fragment XenosGLD/test/test-fragment.c \
  *     XenosGLD/src/xenos_fragment.c libxenos/xenos_bands.c libxenos/xenos_band_tests.c libxenos/xenos_cmd.c libxenos/xenos_state.c \
@@ -229,37 +231,62 @@ static const char *frame(XenosFragmentKey key, uint32_t seed) {
 
 /* COMBINE: one unit, [0] the colour's part and [1] the alpha's, in GL's names. */
 typedef struct { uint32_t function[2], source[2][3], operand[2][3], scale[2]; } CombineCase;
-static unsigned gCombinePixels, gCombineOff1;
+static unsigned gCombinePixels, gCombineOff1, gCombineTooLong, gCombineLongest;
 
-static const char *combineFrame(const CombineCase *c, XenosFragmentBase base, uint32_t seed) {
-  static uint32_t cpuPicture[S * S];
-  static uint8_t alphaBytes[S * 64];
-  double a[4], bx[4], by[4], env[4];
-  float envf[4];
+/* A unit of a frame: COMBINE with its case, or MODULATE or REPLACE (the modes the CPU path has beside COMBINE). */
+typedef struct { uint32_t mode; CombineCase c; XenosFragmentBase base; } UnitCase;
+
+/* units 1: as frame() (a linear texture). units 2: unit 1's environment over unit 0's result, the textures tiled in texture
+   constants 0 and 1 and a third vertex stream with the same coordinates, as the raster's two-unit batches. */
+static const char *combineFrame(const UnitCase *u, uint32_t units, uint32_t seed) {
+  static uint32_t cpuPicture[S * S], cpuWords[2][S * S];
+  static uint8_t alphaBytes[2][S * S];
+  const uint32_t two = units == 2;
+  double a[4], bx[4], by[4], env[2][4];
+  float envf[2][4];
   XenosFragmentKey key;
   memset(&key, 0, sizeof key);
-  key.mode = XF_COMBINE;
-  key.base = base;
-  key.combine[0] = xenos_fragment_combine_part(c->function[0], c->source[0], c->operand[0], c->scale[0], 0);
-  key.combine[1] = xenos_fragment_combine_part(c->function[1], c->source[1], c->operand[1], c->scale[1], 1);
-  if (!key.combine[0] || !key.combine[1] || !xenos_fragment_known(key)) return "key";
-  seedState = seed * 2654435761u + key.combine[0] * 7 + key.combine[1] * 13 + (uint32_t)base;
+  key.mode = u[0].mode;
+  key.base = u[0].base;
+  if (u[0].mode == XF_COMBINE) {
+    key.combine[0] = xenos_fragment_combine_part(u[0].c.function[0], u[0].c.source[0], u[0].c.operand[0], u[0].c.scale[0], 0);
+    key.combine[1] = xenos_fragment_combine_part(u[0].c.function[1], u[0].c.source[1], u[0].c.operand[1], u[0].c.scale[1], 1);
+    if (!key.combine[0] || !key.combine[1]) return "key";
+  }
+  if (two) {
+    key.mode1 = u[1].mode;
+    key.base1 = u[1].base;
+    if (u[1].mode == XF_COMBINE) {
+      key.combine1[0] = xenos_fragment_combine_part(u[1].c.function[0], u[1].c.source[0], u[1].c.operand[0], u[1].c.scale[0], 0);
+      key.combine1[1] = xenos_fragment_combine_part(u[1].c.function[1], u[1].c.source[1], u[1].c.operand[1], u[1].c.scale[1], 1);
+      if (!key.combine1[0] || !key.combine1[1]) return "key";
+    }
+  }
+  if (!xenos_fragment_known(key)) return "key";
+  {                                                    /* the model holds a program of 96 words (tools/gpu/gpu-model.h): a longer one is checked, not run */
+    const XenosShader *shader = xenos_fragment_shader(key);
+    if (!shader) return "shader";
+    if (shader->count > gCombineLongest) gCombineLongest = shader->count;
+    if (shader->count > 96) { gCombineTooLong++; return xenos_shader_valid(shader) ? NULL : "a long shader the check refuses"; }
+  }
+  seedState = seed * 2654435761u + key.combine[0] * 7 + key.combine[1] * 13 + (uint32_t)key.base + key.combine1[0] * 31 + key.combine1[1] * 37 + key.mode1;
   memset(gMemory, 0, sizeof gMemory);
   for (int k = 0; k < 4; k++) {                         /* the colour stays in [0, 1], as GL clamps it before the environment */
     const uint32_t kind = rnd(6);
     if (kind == 0) { a[k] = 0; bx[k] = by[k] = 0; }
     else if (kind == 1) { a[k] = 1; bx[k] = by[k] = 0; }
     else { a[k] = 0.3 + rnd(401) / 1000.0; bx[k] = ((double)rnd(301) - 150) / 1000 / S; by[k] = ((double)rnd(301) - 150) / 1000 / S; }
-    env[k] = rnd(256) / 255.0;
-    envf[k] = (float)env[k];
+    for (uint32_t i = 0; i < 2; i++) { env[i][k] = rnd(256) / 255.0; envf[i][k] = (float)env[i][k]; }
   }
-  for (uint32_t y = 0; y < S; y++)
-    for (uint32_t x = 0; x < S; x++) {
-      uint32_t texel = rnd(65536) << 16 | rnd(65536);
-      if (base == XF_BASE_INTENSITY) texel = (texel & 255) * 0x01010101u;
-      gMemory[texWord(0, 0, x, y)] = texel;             /* RGB keeps a random alpha and ALPHA random colours: both must be ignored */
-      alphaBytes[y * 64 + x] = (uint8_t)(texel >> 24);
-    }
+  for (uint32_t i = 0; i < units; i++)
+    for (uint32_t y = 0; y < S; y++)
+      for (uint32_t x = 0; x < S; x++) {
+        uint32_t texel = rnd(65536) << 16 | rnd(65536);
+        if (u[i].base == XF_BASE_INTENSITY) texel = (texel & 255) * 0x01010101u;
+        gMemory[texWord(two, i, x, y)] = texel;         /* RGB keeps a random alpha and ALPHA random colours: both must be ignored */
+        cpuWords[i][y * S + x] = texel;
+        alphaBytes[i][y * S + x] = (uint8_t)(texel >> 24);
+      }
   {
     const float xs[6] = {0, S, 0, S, S, 0}, ys[6] = {0, 0, S, 0, S, S};
     for (int i = 0; i < 6; i++) {
@@ -283,20 +310,24 @@ static const char *combineFrame(const CombineCase *c, XenosFragmentBase base, ui
   xenos_sync_memory(&cmd, kGpu + kVertex, 0x2000, XENOS_COHER_VERTEX_CACHE);
   xenos_sync_memory(&cmd, kGpu + kRect, 4096, XENOS_COHER_VERTEX_CACHE);
   if (!xenos_fragment_load_shaders(&cmd, key)) return "load";
-  xenos_fragment_constants_combine(&cmd, envf, NULL);
+  if (u[0].mode == XF_COMBINE || (two && u[1].mode == XF_COMBINE)) xenos_fragment_constants_combine(&cmd, envf[0], two ? envf[1] : NULL);
+  else xenos_fragment_constants2(&cmd, envf[0], envf[1]);
   xenos_reg(&cmd, XENOS_REG_RB_COPY_CONTROL, 0);
   xenos_state_default(&state, S, S);
   xenos_state_emit(&cmd, &state);
   xenos_band_begin(&cmd, &plan, 0);
-  xenos_type3(&cmd, XENOS_OP_SET_CONSTANT, 1 + 6);      /* texture fetch constant 0, as frame()'s */
+  xenos_type3(&cmd, XENOS_OP_SET_CONSTANT, 1 + 6 * units);   /* texture fetch constant 0 (and 1), as frame()'s (two: as its trilinear ones) */
   xenos_put(&cmd, 0x00010000);
-  xenos_put(&cmd, (64u >> 5) << 22 | 2u << 10 | 2u << 13);
-  xenos_put(&cmd, (kGpu + kTexture) | 6);
-  xenos_put(&cmd, (S - 1u) << 13 | (S - 1u));
-  xenos_put(&cmd, 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10);
-  xenos_put(&cmd, 0);
-  xenos_put(&cmd, 0x00000200);
-  xenos_vertices(&cmd, kGpu + kVertex, 6 * 32, kGpu + kUV, 6 * 8);
+  for (uint32_t i = 0; i < units; i++) {
+    xenos_put(&cmd, two ? 1u << 31 | (32u >> 5) << 22 | 2u << 10 | 2u << 13 : (64u >> 5) << 22 | 2u << 10 | 2u << 13);
+    xenos_put(&cmd, (kGpu + (i ? kTexture2 : kTexture)) | 6);
+    xenos_put(&cmd, (S - 1u) << 13 | (S - 1u));
+    xenos_put(&cmd, 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10);
+    xenos_put(&cmd, 0);
+    xenos_put(&cmd, 0x00000200);
+  }
+  if (two) xenos_vertices3(&cmd, kGpu + kVertex, 6 * 32, kGpu + kUV, 6 * 8, kGpu + kUV, 6 * 8);
+  else xenos_vertices(&cmd, kGpu + kVertex, 6 * 32, kGpu + kUV, 6 * 8);
   xenos_draw(&cmd, XENOS_PRIM_TRILIST, 6);
   xenos_wait_idle(&cmd);
   xenos_vertices(&cmd, kGpu + kRect, 48, kGpu + kRect + 0x40, 32);
@@ -324,38 +355,43 @@ static const char *combineFrame(const CombineCase *c, XenosFragmentBase base, ui
   gModel.words = kWords;
   gModel.edram = gEdram;
   gModel.colorAndUV = 1;
+  gModel.glTextures = (int)two;
   runModel(&gModel, gMemory + kCommand / 4, cmd.count);
   if (gModel.error) return gModel.error;
   if (gModel.textures != 2) return "not two textured triangles";
-  {                                                    /* the same quad by the CPU path: a rectangle texture, coordinates in texels */
+  {                                                    /* the same quad by the CPU path: rectangle textures, coordinates in texels */
     static const double cx[4] = {0, S, S, 0}, cy[4] = {0, 0, S, S};
     XenosCpuState st;
     XenosCpuVertex v[4];
-    XenosCpuUnit *n = &st.unit[0];
     const XenosCpuTarget target = {cpuPicture, S, S};
     memset(&st, 0, sizeof st);
     memset(v, 0, sizeof v);
     memset(cpuPicture, 0, sizeof cpuPicture);
-    n->enabled = 1;
-    n->texture.pixels = base == XF_BASE_ALPHA ? (const void *)alphaBytes : (const void *)(gMemory + kTexture / 4);
-    n->texture.width = n->texture.height = S;
-    n->texture.row = 64;
-    n->texture.magFilter = n->texture.minFilter = XCD_NEAREST;
-    n->texture.wrapS = n->texture.wrapT = XCD_CLAMP_TO_EDGE;
-    n->texture.format = base == XF_BASE_ALPHA ? XCD_TEX_ALPHA : base == XF_BASE_RGB ? XCD_TEX_RGB : XCD_TEX_RGBA;
-    n->mode = XCD_COMBINE;
-    n->combineRGB = c->function[0]; n->combineAlpha = c->function[1];
-    for (int k = 0; k < 3; k++) {
-      n->sourceRGB[k] = c->source[0][k]; n->sourceAlpha[k] = c->source[1][k];
-      n->operandRGB[k] = c->operand[0][k]; n->operandAlpha[k] = c->operand[1][k];
+    for (uint32_t i = 0; i < units; i++) {
+      XenosCpuUnit *n = &st.unit[i];
+      const CombineCase *c = &u[i].c;
+      const XenosFragmentBase base = u[i].base;
+      n->enabled = 1;
+      n->texture.pixels = base == XF_BASE_ALPHA ? (const void *)alphaBytes[i] : (const void *)cpuWords[i];
+      n->texture.width = n->texture.height = S;
+      n->texture.row = S;
+      n->texture.magFilter = n->texture.minFilter = XCD_NEAREST;
+      n->texture.wrapS = n->texture.wrapT = XCD_CLAMP_TO_EDGE;
+      n->texture.format = base == XF_BASE_ALPHA ? XCD_TEX_ALPHA : base == XF_BASE_RGB ? XCD_TEX_RGB : XCD_TEX_RGBA;
+      n->mode = u[i].mode;                             /* GL's names in both paths */
+      n->combineRGB = c->function[0]; n->combineAlpha = c->function[1];
+      for (int k = 0; k < 3; k++) {
+        n->sourceRGB[k] = c->source[0][k]; n->sourceAlpha[k] = c->source[1][k];
+        n->operandRGB[k] = c->operand[0][k]; n->operandAlpha[k] = c->operand[1][k];
+      }
+      n->scaleRGB = c->scale[0]; n->scaleAlpha = c->scale[1];
+      for (int k = 0; k < 4; k++) n->constant[k] = env[i][k];
     }
-    n->scaleRGB = c->scale[0]; n->scaleAlpha = c->scale[1];
-    for (int k = 0; k < 4; k++) n->constant[k] = env[k];
     st.colorMask = 15;
     for (int i = 0; i < 4; i++) {
       v[i].x = cx[i]; v[i].y = S - cy[i];
       for (int k = 0; k < 4; k++) v[i].color[k] = a[k] + bx[k] * cx[i] + by[k] * cy[i];
-      v[i].st[0][0] = cx[i]; v[i].st[0][1] = cy[i];
+      for (uint32_t j = 0; j < units; j++) { v[i].st[j][0] = cx[i]; v[i].st[j][1] = cy[i]; }
     }
     if (xenos_cpu_check(&st, 4) != XCD_OK) return "the CPU path refuses the case";
     if (xenos_cpu_draw(&target, &st, v, 4, 0) != S * S) return "the CPU path did not draw every pixel";
@@ -368,7 +404,8 @@ static const char *combineFrame(const CombineCase *c, XenosFragmentBase base, ui
         const unsigned shift = k == 3 ? 24 : 16 - 8 * k;
         const int want = (int)(cpu >> shift & 255), have = (int)(got >> shift & 255);
         if (abs(want - have) > 1) {
-          printf("  combine 0x%08x 0x%08x base %d seed %u pixel %u,%u channel %d: model %d, CPU path %d\n", key.combine[0], key.combine[1], (int)base, seed, x, y, k, have, want);
+          printf("  combine 0x%08x 0x%08x base %d, unit 1 mode 0x%x 0x%08x 0x%08x base %d, seed %u pixel %u,%u channel %d: model %d, CPU path %d\n", key.combine[0], key.combine[1],
+                 (int)key.base, key.mode1, key.combine1[0], key.combine1[1], (int)key.base1, seed, x, y, k, have, want);
           return "pixel";
         }
         if (want != have) gCombineOff1++;
@@ -382,38 +419,62 @@ static void combineTests(void) {
   static const uint32_t sources[4] = {0x1702, 0x8576, 0x8577, 0x8578}, scales[4] = {1, 1, 2, 4};
   /* CoreGraphics' set A (xenos_compose.c): colour PREVIOUS x TEXTURE, alpha PREVIOUS x TEXTURE, scales 1 */
   static const CombineCase setA = {{0x2100, 0x2100}, {{0x8578, 0x1702, 0x8576}, {0x8578, 0x1702, 0x8576}}, {{0x0300, 0x0300, 0x0302}, {0x0302, 0x0302, 0x0302}}, {1, 1}};
-  unsigned frames = 0, bad = 0;
+  unsigned frames = 0, frames2 = 0, bad = 0;
   uint32_t pick = 12345;
+#define PICK() (pick = pick * 1664525u + 1013904223u, pick >> 12)
+#define RANDOM_CASE(c) do { \
+    for (int part = 0; part < 2; part++) { \
+      for (int k = 0; k < 3; k++) { (c).source[part][k] = sources[PICK() & 3]; (c).operand[part][k] = 0x0300 + (part ? 2 + (PICK() & 1) : PICK() & 3); } \
+      (c).scale[part] = scales[PICK() & 3]; \
+    } } while (0)
   for (int f0 = 0; f0 < 6; f0++)
     for (int f1 = 0; f1 < 6; f1++)
       for (uint32_t rep = 0; rep < 25; rep++) {
-        CombineCase c;
-        XenosFragmentBase base;
+        UnitCase u;
         const char *problem;
-        c.function[0] = functions[f0]; c.function[1] = functions[f1];
-        for (int part = 0; part < 2; part++) {
-          for (int k = 0; k < 3; k++) {
-            pick = pick * 1664525u + 1013904223u; c.source[part][k] = sources[pick >> 12 & 3];
-            pick = pick * 1664525u + 1013904223u; c.operand[part][k] = 0x0300 + (part ? 2 + (pick >> 12 & 1) : pick >> 12 & 3);
-          }
-          pick = pick * 1664525u + 1013904223u; c.scale[part] = scales[pick >> 12 & 3];
-        }
-        pick = pick * 1664525u + 1013904223u; base = (XenosFragmentBase)(pick >> 12 & 3);
+        u.mode = XF_COMBINE;
+        u.c.function[0] = functions[f0]; u.c.function[1] = functions[f1];
+        RANDOM_CASE(u.c);
+        u.base = (XenosFragmentBase)(PICK() & 3);
         xenos_fragment_combine_reset();
-        problem = combineFrame(&c, base, rep + 1);
-        if (problem && bad++ < 5) printf("  combine functions 0x%x 0x%x base %d rep %u: %s\n", c.function[0], c.function[1], (int)base, rep, problem);
+        problem = combineFrame(&u, 1, rep + 1);
+        if (problem && bad++ < 5) printf("  combine functions 0x%x 0x%x base %d rep %u: %s\n", u.c.function[0], u.c.function[1], (int)u.base, rep, problem);
         expect(problem == NULL, "a COMBINE frame against the CPU path", (uint32_t)(f0 * 6 + f1), rep);
         frames++;
       }
   for (int b = 0; b < 4; b++)
     for (uint32_t seed = 1; seed <= 10; seed++) {
+      UnitCase u;
       const char *problem;
+      u.mode = XF_COMBINE; u.c = setA; u.base = (XenosFragmentBase)b;
       xenos_fragment_combine_reset();
-      problem = combineFrame(&setA, (XenosFragmentBase)b, seed);
+      problem = combineFrame(&u, 1, seed);
       if (problem && bad++ < 5) printf("  combine set A base %d seed %u: %s\n", b, seed, problem);
       expect(problem == NULL, "CoreGraphics' set A against the CPU path", (uint32_t)b, seed);
       frames++;
     }
+  /* Two units, 1,200 frames: kind 0 COMBINE over COMBINE, 1 COMBINE over MODULATE or REPLACE, 2 MODULATE or REPLACE over
+     COMBINE; random functions, sources, operands, scales and bases. */
+  for (uint32_t kind = 0; kind < 3; kind++)
+    for (uint32_t rep = 0; rep < 400; rep++) {
+      UnitCase u[2];
+      const char *problem;
+      memset(u, 0, sizeof u);
+      for (int i = 0; i < 2; i++) {
+        const int combine = kind == 0 || (int)kind == i + 1 ? 1 : 0;      /* kind 1: unit 0; kind 2: unit 1 */
+        u[i].mode = combine ? (uint32_t)XF_COMBINE : PICK() & 1 ? (uint32_t)XF_MODULATE : (uint32_t)XF_REPLACE;
+        u[i].c.function[0] = functions[PICK() % 6]; u[i].c.function[1] = functions[PICK() % 6];
+        RANDOM_CASE(u[i].c);
+        u[i].base = (XenosFragmentBase)(PICK() & 3);
+      }
+      xenos_fragment_combine_reset();
+      problem = combineFrame(u, 2, rep + 1);
+      if (problem && bad++ < 8) printf("  two units kind %u rep %u: %s\n", kind, rep, problem);
+      expect(problem == NULL, "a two-unit COMBINE frame against the CPU path", kind, rep);
+      frames2++;
+    }
+#undef RANDOM_CASE
+#undef PICK
   /* The key and the keeping. */
   {
     const uint32_t src[3] = {0x1702, 0x8578, 0x8576}, opd[3] = {0x0300, 0x0301, 0x0302}, opdA[3] = {0x0302, 0x0303, 0x0302}, crossbar[3] = {0x84c1, 0x8578, 0x8576};
@@ -468,7 +529,8 @@ static void combineTests(void) {
       expect(xenos_fragment_shader(key) != NULL, "after the reset", 0, 0);
     }
   }
-  printf("COMBINE frames %u (one unit, against the CPU path), pixels %u, channels 1 off %u\n", frames, gCombinePixels, gCombineOff1);
+  printf("COMBINE frames %u of one unit and %u of two (against the CPU path), pixels %u, channels 1 off %u\n", frames, frames2, gCombinePixels, gCombineOff1);
+  printf("COMBINE: %u of those frames' shaders are longer than the model's 96 words (checked, not run); the longest %u words\n", gCombineTooLong, gCombineLongest);
 }
 
 int main(void) {

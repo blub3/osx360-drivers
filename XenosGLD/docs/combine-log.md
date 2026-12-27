@@ -26,8 +26,28 @@ sessions", brief 2.
 - Not shown: two units with COMBINE are built and valid for the check, but no model run yet (the test has no third
   vertex stream). Nothing ran on hardware.
 
+## 2026-12-27 18:38: two units through the model; test-raster unchanged; the G5's first run
+
+- test-fragment has two-unit frames now (1,200: COMBINE over COMBINE, COMBINE over MODULATE or REPLACE, those over
+  COMBINE; random functions, sources, operands, scales and bases; the textures tiled in texture constants 0 and 1, a
+  third vertex stream by `xenos_vertices3`), each against `xenos_cpu_draw` with two units. Host (gcc, -O2): PASS,
+  16,929 checks, 0 failures; 940 frames of one unit and 1,200 of two, 2,186,240 pixels within 1 a channel (63,515
+  channels 1 off).
+- **5 of the 1,200 two-unit frames are not run by the model**: their shaders are longer than the 96 words the model
+  holds (`tools/gpu/gpu-model.h`, `programWords[96]` and 32 steps; not this branch's file). They pass XenosGPU's
+  command check and are counted in the test's output; the longest is 105 words (35 slots). All five are COMBINE over
+  COMBINE. Whether the hardware has a length limit near that is not known here (question to gpu).
+- The old cases' count: the base's test-fragment (8b1a4f0) has 14,781 checks; this one 14,781 + 940 + 1,200 + 8.
+- test-raster on the host: the base 423,534 checks, 0 failures; this branch at 45f1a36 the same 423,534, 0 failures
+  (the plain run; not the XR_STREAMS and XR_SPLIT runs of make-gld).
+- The G5 (gcc 4.0.1, -O2, folder `~/osx360-build/combine/`, load 0.04 before): test-fragment at 45f1a36 (one unit
+  only): PASS, 15,729 checks, 0 failures, 2 min 10 s. The two-unit frames have not run on the G5 yet.
+
 ## Next step
 
-(18:32) test-raster on the host (the count unchanged), then the G5 if its load is below 1.5; then a model run of the
-two-unit COMBINE shaders in test-fragment; then the raster's block (unit 0 from `env[]`), which waits for gpu's answer
-on the constants and on unit 1's environment words.
+(18:38) The two-unit test-fragment on the G5 (if its load is below 1.5), then make-gld's 39 on the G5 (not run by
+this session: test-raster alone takes 4 minutes on the host). Then the raster's block: unit 0's COMBINE from `env[]`
+by `xenos_fragment_combine_part`; it waits for gpu's answers in `coordination/notes/gpu.md` ("gpu-combine,
+2026-12-27"): the constants in `sendConstants`, unit 1's nine other environment words in `XenosGLDState`, the
+model's program length, a clamp bit in the encoder. Not done at all: trilinear with COMBINE, the sources TEXTUREn
+(crossbar), DOT3.
