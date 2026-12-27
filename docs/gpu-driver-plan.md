@@ -133,6 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 13:48 to 14:08: row 227's sitting on `r64`: (c), and the second game's first start through the App GLD
+
+- (c) 1 (1280 x 720), twice: aglSetFullScreen true, two frames, back at 1920 x 1080; the owner: "I saw green
+  fullscreen without any visible problems". (c) 2 (800 x 600): AGL_BAD_FULLSCREEN (10012), the display unchanged.
+- The game (r50m, Width=1280 and Height=720 set in its settings by the owner's word, put back after): the full screen
+  at 1280 x 720 taken, 9 frames in 38 s (about 0.24 a second), a flat light violet 4:3 field, then a crash in
+  Apple's rasterizer (glrPolyRGB107, a jump to no image) drawing a GUI background quad; our code not in the stack.
+  Restored byte for byte, HEALTH PASS.
+- Next step (proposed to the lead, not started): a check program drawing a textured quad (RGBA, then S3TC) full
+  screen at 1280 x 720 and on the off-screen control path, to tell whether r50m's double-buffer mark causes the
+  crash; then one census run of the game's menu with refusal reasons; Quake's open faults first; the App GLD to read
+  xenos_submit_words again after its attach once 0.0.6d11 is staged (gpusys's note).
+
 ### 2026-12-27 10:30 to 10:50: row 227, the off-screen control, r50l and r50m, merge of main
 
 - The control (G5, then the Xbox through the App GLD, no screen change): Apple's renderer attaches an off-screen
