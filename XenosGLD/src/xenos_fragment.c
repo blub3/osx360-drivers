@@ -217,15 +217,15 @@ static XenosOperand constZero(void) { return xenos_operand_const(kCZero, XENOS_X
 /* Argument k of a part as an operand: a constant, a source's register, or A[k] after 1 - x (one instruction). */
 static XenosOperand argOperand(uint32_t *w, uint32_t *n, const CombineRegs *r, uint32_t arg, uint32_t k, int alpha) {
   const uint32_t src = arg & 3, opd = arg >> 2 & 3, mask = alpha ? 0x8u : 0x7u;
-  const int useAlpha = opd >= 2, not = (int)(opd & 1);
+  const int useAlpha = opd >= 2, inverse = (int)(opd & 1);     /* 1 - the value */
   const uint32_t swizzle = alpha || !useAlpha ? (uint32_t)XENOS_XYZW : XENOS_SWIZZLE(3, 3, 3, 3);
   const XenosOperand r0 = xenos_operand_reg(0, XENOS_XYZW, 0);
   uint32_t reg;
-  if (src == 1) return xenos_operand_const(not ? r->envNot : r->env, swizzle);
-  if (src == 0 && r->base == XF_BASE_RGB && useAlpha) return not ? constZero() : constOne();
-  if (src == 0 && r->base == XF_BASE_ALPHA && !useAlpha) return not ? constOne() : constZero();
+  if (src == 1) return xenos_operand_const(inverse ? r->envNot : r->env, swizzle);
+  if (src == 0 && r->base == XF_BASE_RGB && useAlpha) return inverse ? constZero() : constOne();
+  if (src == 0 && r->base == XF_BASE_ALPHA && !useAlpha) return inverse ? constOne() : constZero();
   reg = src == 0 ? r->t : src == 2 ? r->primary : r->previous;
-  if (!not) return xenos_operand_reg(reg, swizzle, 0);
+  if (!inverse) return xenos_operand_reg(reg, swizzle, 0);
   xenos_alu(w + 3 * (*n)++, XENOS_ALU_ADD, r->a[k], mask, 0, constOne(), xenos_operand_reg(reg, swizzle, 1), r0);
   return xenos_operand_reg(r->a[k], XENOS_XYZW, 0);
 }
