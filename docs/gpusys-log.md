@@ -1006,14 +1006,21 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-1. On the lead's word: compose the archive without the test keys again from 0.0.6d8 (a new name; XMF1 stays unused),
-   with the G5's identity check, the key comparison, and Tiger's no-load check under gpusys's claim. Then the lead puts
-   the merge of `gpusys/main-fullscreen` (0.0.6d8, executable `bc7172f2`) to the owner. shared: 4b05172 goes with it.
-2. For a later version, by the lead's word, each with a new archive:
-   - log a present refused after the full screen's end (`XenosGPU_Flip.cpp:580`);
-   - the "after the end" mark on check refusals;
-   - `waitFence`'s limit counted from the time base in both branches.
-3. Help gpu with the GLD's wait between its threads (the sleeper of row 201) when it asks: its thread sample of
+The Xbox stays up on the `ft6` boot of 00:22:45 tonight for gpu's tests (the owner, 01:10:44: "I will leave the xbox
+running"). The stick's default is `l3t` again; the restart onto it is owed with the owner. gpusys stops until the lead's
+timed check of 03:27 (the 5-hour usage window). After it, host only, by the lead's order of 01:12:
+
+1. The proposal for main on `gpusys/main-fullscreen` from 0.0.6d8:
+   - the archive recomposed without the test keys, with a new name (XMF1 stays unused), the G5's identity check and
+     the key comparison;
+   - what one boot without the keys must show;
+   - the privacy counts. shared: 4b05172 goes with it.
+2. The next version, built and Tiger-checked, not staged:
+   - `waitFence`'s limit counted from the time base in both branches;
+   - a log line for a present refused after the full screen's end (`XenosGPU_Flip.cpp:580`);
+   - and, if small, the "after the end" mark on check refusals.
+3. A row for a later sitting: measure the real length of `IOSleep(1)` on this Tiger without a new kernel import.
+4. Help gpu with the GLD's wait between its threads (the sleeper of row 201) when it asks: its thread sample of
    00:52:40.
 
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
