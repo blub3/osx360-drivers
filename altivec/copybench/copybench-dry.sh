@@ -71,7 +71,7 @@ run() {   # name, expected exit, then VAR=value pairs
   local name=$1 want=$2; shift 2
   export FAKE_LOG=$T/$name.ssh.log; : > "$FAKE_LOG"
   env SSH="$T/bin/ssh" WD="$G5HOME/osx360-build/altivec/copybench/dry-wd" HEALTH="$T/bin/health-pass" \
-      HOLDER_FILE="$T/holder-altivec" FAKE_STATE="$T/state-ok" CB_ARGS="-q" "$@" \
+      HOLDER_FILE="$T/holder-altivec" FAKE_STATE="$T/state-ok" CB_ARGS="-q" COPYBENCH_GAME_PAT="second game" "$@" \
       bash "$T/copybench-run.sh" xbox "$T/$name" > /dev/null 2>&1
   local rc=$?
   echo "$name: exit $rc (want $want), ssh calls $(wc -l < "$FAKE_LOG"), copy: $(grep -c 'cat >' "$FAKE_LOG"), last: $(tail -1 "$T/$name/run.log")"
@@ -83,10 +83,11 @@ run c2-holder 1 HOLDER_FILE="$T/holder-gpu"
 run c3-quiet 1 HOLDER_FILE="$T/holder-quiet"
 run c4-saver 1 FAKE_PROC=ScreenSaverEngine
 run c5-quake 1 FAKE_PROC=Quake3
-run c6-kotor 1 FAKE_PROC="Knights of the Old Republic"
+run c6-game 1 FAKE_PROC="Second Game"
 run c7-busy 1 FAKE_STATE="$T/state-busy"
 run c8-nomem 1 FAKE_STATE="$T/state-nomem"
 run c9-md5 1 CB_MD5=00000000000000000000000000000000
+run c10-nopat 1 COPYBENCH_GAME_PAT=
 grep -E '^(C	all|E)' "$T/c1-pass/out.tsv"
 ssh -o IgnoreUnknown=UseKeychain g5 "ls -d '$G5HOME/osx360-build/altivec/copybench/dry-wd' 2>&1" | grep -q 'No such' && echo "the work folder is gone"
 ls "$T"/*/copybench.ppc 2>/dev/null && echo "FAIL: a binary left" || echo "no binary left in the output folders"

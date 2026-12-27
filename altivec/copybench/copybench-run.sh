@@ -4,7 +4,9 @@
 #                                   at most 0.30 and no process other than the look's own uses more than 5 %;
 #                                   then runs it once (one thread; at most 600 s) and fetches the output
 #   copybench-run.sh xbox OUT_DIR   the altivec queue row: refuses unless the desk's holder is altivec with quiet=no;
-#                                   no Quake, Chess, KOTOR or screen saver running; the top 7 other processes at
+#                                   no Quake, Chess, the second game or screen saver running (the second game's
+#                                   process pattern comes from COPYBENCH_GAME_PAT, which must be set: the run sheet
+#                                   or a local file outside git); the top 7 other processes at
 #                                   most 10 % CPU; free + inactive pages at least 28,800; copies the binary to
 #                                   /tmp/av-cb, runs it (at most 420 s), fetches the output, removes the folder,
 #                                   then the health check without the GPU suite
@@ -73,10 +75,11 @@ fi
 holder=$(sed -n 's/^thread=//p' "$HOLDER_FILE" 2>/dev/null)
 [ "$holder" = altivec ] || stop "the desk's holder is '${holder:-nobody}', not altivec"
 grep -q '^quiet=yes' "$HOLDER_FILE" 2>/dev/null && stop "the claim says quiet=yes"
+[ -n "${COPYBENCH_GAME_PAT:-}" ] || stop "set COPYBENCH_GAME_PAT to the second game's process pattern (the run sheet or a local file outside git)"
 XT=120 scp -q $O "g5:$G5BIN" "$BIN" || stop "the binary from the G5"
 [ "$(md5sum "$BIN" | cut -d' ' -f1)" = "$CB_MD5" ] || stop "the binary here is not $CB_MD5"
 procs=$(x 'ps -axc -o command') || stop "SSH (ps)"
-pat='quake|^chess$|ScreenSaverEngine|knights of the'
+pat='quake|^chess$|ScreenSaverEngine|'"$COPYBENCH_GAME_PAT"
 echo "$procs" | grep -Eqi "$pat" && stop "running: $(echo "$procs" | grep -Ei "$pat" | tr '\n' ' ')"
 x "$SELF; date; uptime; sysctl hw.ncpu hw.cpufrequency hw.vectorunit; vm_stat | head -6; $PSL | head -12" > "$OUT/before.txt" 2>&1 || stop "SSH (state)"
 read -r ktask other _ <<< "$(load "$OUT/before.txt")"
