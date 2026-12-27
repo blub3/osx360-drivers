@@ -10,6 +10,68 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 03:29 to 03:43: job 1: the main candidate XMF2.MKE, Tiger's check PASS, queue row 206
+
+- **The order:** the lead's message of 03:29 (the usage window reset at 03:20). Job 1: the boot archive of the version
+  that passed row 176, without the test keys, by the composition rule; decision 34's key lists; Tiger's no-load check
+  under my own claim on a free desk; a proposed queue row for one boot; the privacy counts.
+- **The build:** `gpusys/main-fullscreen` `be18d22` (its code the same as `8ffd537`'s; the branch contains main
+  `de7e1a2`), built from clean on the G5 (`mf2t-src`): exit 0, 0 warnings, executable
+  `bc7172f282100b75ed402f610eef3079`, the same as `mf2-src`'s and XFT6's; built plist `134e2c53`, with none of the
+  seven screen and full-screen keys.
+- **XMF2.MKE:** G5 `~/osx360-build/gpusys/mf2/XMF2.MKE`, `b74781d7602050634e8a15f27a0d3d1d`, 505,920 bytes.
+  - The default's XL3S.MKE (`e50f827d`) with only XenosGPU's executable and plist replaced (`mkext_edit.py`). The
+    plist is XL3S's (`0855491e`) with CFBundleVersion 0.0.6d8 (`dff9e9e6`).
+  - G5 mkextunpack: 20 files each, the same names, 10 executables. Against XL3S only XenosGPU's two files differ;
+    against XFT6 (`c6a94100`) only XenosGPU's plist.
+  - The name is free on the stick list of 12-27 (`osx360boot.2026-12-27-d-l3t-default-back.md5`, 473 files), and in
+    the queue, the desk log, THREADS.md and decisions.md.
+- **The keys (decision 34):**
+  - Against the default's XL3S: CFBundleVersion only (0.0.5 to 0.0.6d8), a bundle key; every personality key is the
+    same. Right because the composition rule changes one kext's code and nothing else.
+  - Against XFT6 (row 176's archive): XenosGPUFullScreenTest and XenosGPUFullScreenUser are missing. Right because
+    they open a test path: a client other than WindowServer takes the scan-out, and a console user may attach. Risky
+    features stay off by default (CLAUDE.md 2.5).
+  - Against the branch's built plist: the archive has the default's four keys more (XenosGPUScreen,
+    XenosGPUScreenTest, XenosGPUCursorTest, XenosGPUCachedReadbackWindowServer), as XL3S has them; the top-level keys
+    are the same.
+  - **XenosGPUScreenTest stays.** The lead's "three test keys" counts it, but the default's own XL3S has it (true
+    since `l3s`). Without XenosGPUFullScreenTest it does not open the full screen (`XenosGPUClient::screen`: the
+    full-screen attach needs both). It gives an administrator client the screen attach and the pointer hold, as on
+    the default. Dropping it would change the default's behaviour beyond XenosGPU's code.
+  - The full-screen keys are read only at the attach, never at the start (every `getProperty` of XenosGPU read), so
+    XMF2's start is the start `ft6` made at 00:22:45.
+- **Tiger's check `mf2-part0.sh`** (`619d4c7`, both branches): dry run 11 of 11 PASS; with XFT6's plist as the new
+  one FAIL in 5 checks, with another executable FAIL in 1; 0 unexpected commands. It opens no GPU client (no fs-test),
+  so it may run on `ft6`.
+  - The run, from a frozen copy, on `ft6`, claimed 03:35, released 03:36:13: **11 of 11 PASS**.
+  - Copies XMF2 `b74781d7`, XL3S `e50f827d`, XFT6 `c6a94100`. Tiger's mkextunpack: 20 files each, 10 executables;
+    against XL3S only Info.plist `dff9e9e6` and XenosGPU `bc7172f2` differ, against XFT6 only the plist.
+  - kextload -n -t: valid. The no-load link exit 0 (XenosGPU's symbol file 280,608 bytes). The keys as above. The 9
+    project kexts unchanged. The script was its frozen copy (`1bdd373d`).
+- **The privacy counts** on `gpusys/main-fullscreen` (tree `44bb808` and the 18 commits after main):
+  - the owner's name 0, the owner's home path 0, the host names (this computer's and the G5's) 0;
+  - the home-path pattern hits 28 lines, all already on main: 27 a third-party developer's path in quoted public
+    freedreno material, 1 the placeholder "/Users/...".
+- **The reading after the boot: `mf2-boot.sh`** (`4af57e1`, both branches), under its own claim on a free desk, about
+  4 min. Dry run 16 of 16 PASS; each of 8 planted faults FAILs its criterion; 0 unexpected commands.
+  - Tiger's awk ran its log filter once: a look at 03:40:42, the desk status in the same command, during gpu's claim
+    of 03:40 (quiet=no). Exit 0.
+  - The look found system.log rotated at 03:15:09 (9 lines), so the script reads system.log.0.gz too. A criterion
+    checks that the log reaches back before the boot.
+- **Queue row 206** (03:42, PROPOSED; gpu took 205 at 03:39): one boot of XMF2, then `mf2-boot.sh`. Pass P1 to P6:
+  - P1 the desktop, three processors, `hw.tbfrequency` 49875000, the predicted boot kind;
+  - P2 the nine kexts at XMF2's versions;
+  - P3 the keys absent (fs-test refused three ways);
+  - P4 the registry (0 attaches, 0 refusals, 0 waited, 0 busy, the submits rising);
+  - P5 0 full-screen, stall and hang lines;
+  - P6 HEALTH PASS.
+  - Against using it instead of row 204: (a) it is still not the base state, so `l3t` needs its own start; (b) gpu's
+    rows that need `ft6`'s keys must come before it; (c) three processors on a test entry need the owner's words for
+    the start.
+- **To the lead:** one message at 03:43 (the file, the keys, ScreenTest's reading, the counts, row 206, the look).
+- **Results:** `gpu-work/gpusys-mf2-part0/` (never committed).
+
 ## 2026-12-27, 01:10 to 01:11: row 176 step 9 `counters` PASSED: P1 to P9 all PASS on `ft6`
 
 - **The run:** on the lead's GO of 01:10, after gpu's release at 01:09:51. gpu's play row 201 had run on the same
@@ -1006,20 +1068,19 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-The Xbox stays up on the `ft6` boot of 00:22:45 tonight for gpu's tests (the owner, 01:10:44: "I will leave the xbox
-running"). The stick's default is `l3t` again; the restart onto it is owed with the owner. gpusys stops until the lead's
-timed check of 03:27 (the 5-hour usage window). After it, host only, by the lead's order of 01:12:
+The Xbox stays up on the `ft6` boot of 00:22:45 tonight for gpu's rows (the owner, 01:10:44: "I will leave the xbox
+running"). The stick's default is `l3t`; the restart onto it is owed with the owner (row 204). Row 206 (one boot of the
+main candidate XMF2) is proposed. No Xbox look while gpu holds the desk. Host only, by the lead's order of 03:29:
 
-1. The proposal for main on `gpusys/main-fullscreen` from 0.0.6d8:
-   - the archive recomposed without the test keys, with a new name (XMF1 stays unused), the G5's identity check and
-     the key comparison;
-   - what one boot without the keys must show;
-   - the privacy counts. shared: 4b05172 goes with it.
-2. The next version, built and Tiger-checked, not staged:
+1. Done (03:43): XMF2.MKE `b74781d7`, Tiger's check 11 of 11, row 206, the privacy counts 0. Open: what the lead
+   answers on XenosGPUScreenTest (it stays, as the default has it).
+2. Now: the next version (0.0.6d9, a new archive; XFT6 and XMF2 stay), built from clean, not staged, its test row
+   proposed for a later sitting:
    - `waitFence`'s limit counted from the time base in both branches;
    - a log line for a present refused after the full screen's end (`XenosGPU_Flip.cpp:580`);
    - and, if small, the "after the end" mark on check refusals.
-3. A row for a later sitting: measure the real length of `IOSleep(1)` on this Tiger without a new kernel import.
+3. The design and a row (no run tonight: it needs a driver loaded): what 10,000 `IOSleep(1)` last on this machine,
+   without a new kernel import.
 4. Help gpu with the GLD's wait between its threads (the sleeper of row 201) when it asks: its thread sample of
    00:52:40.
 
