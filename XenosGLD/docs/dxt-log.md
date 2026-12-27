@@ -8,20 +8,59 @@ texel words the GPU path already uploads.
 
 ## Next step
 
-(18:37) The decoder, its reference and its cases are in and pushed (23f6adc); test-texture passes on the host and on the
-G5. Running: the whole `make-gld.sh` on the G5 from clean (`~/osx360-build/dxt/r1-src` to `r1-out`, log
-`~/osx360-build/dxt/r1-build.log`, started 18:36:05). Next, in this order:
+(18:43) The decoder, its reference, its cases and frames with a compressed texture through the GPU model are in and
+pushed (tip b67efba plus this log). test-texture passes on the host and on the G5 at the tip. **Not done: the whole
+`make-gld.sh` on the G5** (the brief's "39 PASS"): see the entry of 18:36 to 18:42 below. Next, in this order:
 
-1. Read `r1-build.log` on the G5: the count of PASS lines (39 expected, as `gpu`'s r50m build), `make-gld-exit 0`, and
-   test-raster's three counts there. Write them here.
+1. `make-gld.sh` on the G5 from clean at the branch's tip, when no other thread's test runs there (two processors):
+   `git archive` of the tip into `~/osx360-build/dxt/<name>-src`, then
+   `sh <name>-src/XenosGLD/make-gld.sh ~/osx360-build/dxt/<name>-src ~/osx360-build/dxt/<name>-out > <name>-build.log 2>&1`.
+   Expected: 39 PASS lines and no FAIL line, as `gpu`'s r50m build; test-texture 916,388 checks; test-raster's three
+   counts as on the host (423,534, 423,554, 423,329).
 2. `gpu`'s answers to the four points in `coordination/notes/gpu.md` ("gpu-dxt, 2026-12-27"): above all what GLEngine
-   writes into a compressed level's container words (the guess below). Until that is read, nothing here is known to
-   meet a real compressed texture.
-3. Then, if the guess holds: a compressed case in test-texture's frames through the GPU model (a drawing with a DXT
-   texture against GL's rule, not only the conversion), and the block path's `xenos_tile_word` call per texel replaced
-   by the table `xenos_texture_convert_blocks` already has (speed only).
+   writes into a compressed level's container words (the guess in the first entry). Until that is read, nothing here
+   is known to meet a real compressed texture.
+3. If the internal word turns out to be the compressed code: the four case labels in `xenos_fragment.c`'s `glBase`
+   (`gpu`'s or Brief 2's file), then test-texture's compressed frames with the code as the internal format
+   (`frame()`, where `gFrameDxt` sets `t.internal`), and a compressed case in test-raster.
+4. For a sitting (`gpu`'s): the brief's DXT1 quad through the GPU path by the check program, and a Quake demo run on
+   the merged tip for no regression.
 
 ## Entries
+
+### 2026-12-27, 18:36 to 18:43: frames through the model, the type word, the G5
+
+**Frames with a compressed texture** (6d0203c). test-texture's `frame()` takes a compressed texture when `gFrameDxt`
+names a code: every level random blocks, the code in the level's format word, the row word 0, the internal word the
+code's base (RGB8 or RGBA8). The container is read, checked, the chosen level (two with trilinear) converted, drawn by
+the GPU model and compared pixel by pixel with GL's rule on the reference decoder's texels, as the old frames. 300
+seeds for each of the four formats, run after the old parts (their output lines are unchanged). 962 of 1,200 frames
+drawn (the others refused for the border colour, as old frames are), 324,183 pixels compared, 116 frames with two
+levels. With the compressed code as the internal word such a frame cannot be built: `xenos_fragment_key` refuses it
+(`xenos_fragment.c`'s `glBase`, not this session's file; point 2 of the note to `gpu`).
+
+**The type word** (b67efba). `xenos_texture_check` still compared the type words of a chain's levels for compressed
+levels, though the decoder never uses them and what GLEngine writes there is not known: a difference would have
+refused the texture (and a refused compressed texture goes to Apple's rasterizer, which crashes). Not asked any more;
+test-texture's chains carry random row and type words. In the same commit the block path takes a texel's word
+within its tile from a table made once, as `xenos_texture_convert_blocks` does (speed only; not measured).
+
+**Results at the tip's sources.**
+
+| Test | Where | Result |
+| --- | --- | --- |
+| test-texture | host (gcc, Linux) | PASS, 916,388 checks, 0 failures; also under the address and undefined-behaviour sanitizers, no report |
+| test-texture | G5 (`make-gld.sh`'s flags, ppc) | PASS, 916,388 checks, 0 failures; the output byte for byte the host's; `xenos_texture.c` compiles there with -Wall -Wextra without a warning |
+| the old type comparison put back; a wrong table index | host | each FAILS test-texture (16 and 1,326 failures) |
+| test-raster three ways with b67efba's `xenos_texture.c` and the final `texture-ref.h` | host | running since 18:41 (TESTRASTERFINAL: this cell is replaced when it ends) |
+
+**The G5's `make-gld.sh`: started, stopped by me, not finished.** Started 18:36:05 from clean on the tree of 23f6adc
+(`~/osx360-build/dxt/r1-src`, log `r1-build.log`), the load 0.04 before. At 18:41 it had 23 PASS lines and no FAIL
+line and stood in its first test-raster run, and a second test-raster, not mine, was running on the G5 (load 2.3,
+two processors). I stopped my three processes at 18:42 (by their process ids, their command lines checked) rather
+than slow another thread's test, and because the run could not end before this session does and its tree was no
+longer the tip. So "make-gld 39 PASS on the G5" is not shown: 23 of its PASS lines were reached on an older tree,
+test-raster and everything after it did not run there. It is step 1 above.
 
 ### 2026-12-27, 18:23 to 18:37: the decoder, the reference, the cases (host and G5; nothing on the Xbox)
 
