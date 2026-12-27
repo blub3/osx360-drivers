@@ -1200,3 +1200,18 @@ decisions 29 and 30. Nothing on the Xbox.
 
 The lead's check of the range and the merge into `main`. Nothing else
 open in the `stats` thread.
+
+## 2026-12-27 18:47, the burst: XenonStats against the default `l3t` (host lane)
+
+The lead's message of 18:46, after the owner's words of 16:01 and 18:45:
+the host part of this log's "Next step", by `coordination/burst-2026-12-27.md`.
+The last "Next step" (the merge into `main`) is done: `575751c`, "Merge
+the tested XenonStats" (2026-12-11), with tools/stats/ identical to
+`327a3e1`. `main` `38a5f09` merged into this branch: `ccb6d2b`.
+
+### Next step
+
+Host only: check XenonStats by its source against the default `l3t`
+(three processors, PIR 0, 2, 4; XenonSMC from `rfsen`; the Xenos drivers in
+the archive), rebuild `main`'s tools/stats/ on the G5 against the tested
+md5, and write the check that needs the Xbox.
