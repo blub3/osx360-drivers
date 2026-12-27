@@ -10,6 +10,39 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 16:09 to 16:24: the merge branch `gpusys/main-d11`, XMF3.MKE, queue row 233 (the lead's word)
+
+- **The order:** the lead's word (not the owner's) after row 228: the merge branch now, from main `38a5f09` with only
+  gpusys's files as for 0.0.6d8, the keys absent from the repository's Info.plist; the candidate archive by the
+  composition rule (two builds, the same bytes); part 0; a queue row for one short boot.
+- **`gpusys/main-d11`** (from main `38a5f09`, in its own worktree):
+  - `b588784`, `shared:`: XenosCommandCheck.h's ceiling 7,680 to 15,360 (as `90b4aba`);
+  - `61ee624`: XenosGPU/ byte for byte as on this branch at `17d95cb` (0.0.6d9, 0.0.6d10, 0.0.6d11, tools, scripts);
+  - `13d9ecb`: libxenos' `xenos_client.[ch]` byte for byte;
+  - `f657c14`: mf3-part0.sh and mf3-boot.sh; then the docs.
+  - Not in it: gpu's App GLD commits, XenosAccel, other libxenos files. Info.plist names none of the keys (0).
+  - gpu's host test `tools/gpu/test-command-check.c` with the new ceiling: PASS, 0 failures (its build line needs
+    `-lm` for `xenos_2d.c`'s fmin and fmax).
+- **The builds** on the G5 (`mf3-src`, `mf3b-src`, from `git archive` of the branch, with `KEXT_VERSION=0.0.6d11`):
+  exit 0, 0 warnings; executable `c6f7879ed668145bdf90ed59f431b68a`, 360,488 bytes, plist `eacd06f0`, both the same
+  as XFO11's. A first pair built without `KEXT_VERSION` gave 0.0.5 (`e09fe741`); the trees were removed and sent
+  again, since the makefile does not track the version.
+- **XMF3.MKE** `59b61bd30686b70e73821f750738b858`, 507,776 bytes, G5 `~/osx360-build/gpusys/mf3/`:
+  - the default's XL3S.MKE (`e50f827d`) with only XenosGPU's executable and plist replaced (`mkext_edit.py`);
+  - the plist is XL3S's (`0855491e`) with CFBundleVersion 0.0.6d11 (`4011de8d`). The same method gives XMF2's plist
+    `dff9e9e6` exactly;
+  - G5 mkextunpack: 20 files each, the same names, 10 executables; only XenosGPU's two files differ;
+  - plist-keys: against XL3S CFBundleVersion only; against XFO11 four keys missing (XenosGPUFullScreenTest,
+    XenosGPUFullScreenUser, XenosGPURing64K, XenosGPUSubmitWordsFullScreenOnly);
+  - the names MF3 and XMF3 are not on the stick (a look between 16:12 and 16:22, 390 names), in the queue, the desk
+    log or the decisions.
+- **Scripts** (`a15bdc8`): `mf3-part0.sh` (Tiger's checks, 11 criteria; dry run 11 of 11, 3 planted faults each FAIL)
+  and `mf3-boot.sh` (row 206's 16 criteria and P7: XenosGPUSubmitWords 7680 and the other three keys absent in the
+  registry, no line of the two keys, the submission line "up to 7680 words" if logged; dry run 19 of 19, 7 planted
+  faults each FAIL or NOT SHOWN as written).
+- **Queue row 233** (proposed): part 0 on `l3t`, one start of the entry, the reading; about 10 minutes on the Xbox;
+  no owner's eye.
+
 ## 2026-12-27, 15:51 to 15:57: row 228 on `fo11` PASSED, P1 to P7 (the lead's word)
 
 - **The order:** the owner's "Yes, switch to fo11 when the measurement is through" (15:40:50, the desk log); the
@@ -1555,18 +1588,14 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 228 PASSED on `fo11` (15:51 to 15:57, P1 to P7). Main `38a5f09` is merged into this branch (`a92cf52`), and the
-start step's count of the prefixed lines is fixed (`4320235`, dry-run). The merge proposal for XenosGPU 0.0.6d11 is in
-queue row 228 (16:07): a branch of its own from main with gpusys's files only, as `gpusys/main-fullscreen` was for
-0.0.6d8; the keys absent from main's Info.plist (off).
+Row 228 PASSED on `fo11`. The merge branch `gpusys/main-d11` and its main candidate XMF3.MKE (`59b61bd3`) are built;
+queue row 233 proposes one boot of it.
 
-1. **Waiting:** the lead checks the branch and asks the owner. The way back to `l3t` was done at 16:00.
-2. **On the lead's word, host and G5 only:** build the merge branch (from main, gpusys's commits since
-   `gpusys/main-fullscreen`'s tip, no App GLD commit) and its main candidate archive (the default's XL3S.MKE with only
-   XenosGPU from that branch, the keys absent), checked by `mkextunpack` on the G5. Its Tiger checks and one boot are
-   a sitting (as XMF2.MKE's Tiger checks on ft6 and row 206 were for 0.0.6d8).
-3. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build. Quake
-   under the key is measured on a later `fo11` boot (decision 84).
+1. **Waiting:** the lead checks `gpusys/main-d11` and asks the owner for row 233's boot and, after it passes, the merge.
+2. **Row 233, on the lead's word:** `mf3-part0.sh --run` on `l3t` under my claim first; after the start
+   `mf3-boot.sh --run`. Each from a frozen copy.
+3. **At 18:20 (the burst):** the ioreg fix in `gs1-part0.sh` (below), host only.
+4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
 the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read (fs-props now does it for row 176).
