@@ -473,6 +473,38 @@ static void combineTests(void) {
       expect(problem == NULL, "a two-unit COMBINE frame against the CPU path", kind, rep);
       frames2++;
     }
+  /* XF_COMBINE_ALL=1 (not in the plain run: 70,944 frames more): every word a part can have (function, scale, each
+     argument's source and operand), on every base, beside a random other part. */
+  if (getenv("XF_COMBINE_ALL")) {
+    unsigned all = 0;
+    for (int part = 0; part < 2; part++)
+      for (int f = 0; f < 6; f++) {
+        const uint32_t args = f == 0 ? 1u : f == 4 ? 3u : 2u, per = part ? 8u : 16u, combos = args == 1 ? per : args == 2 ? per * per : per * per * per;
+        for (uint32_t sc = 0; sc < 3; sc++)
+          for (uint32_t i = 0; i < combos; i++)
+            for (int b = 0; b < 4; b++) {
+              UnitCase u;
+              const char *problem;
+              u.mode = XF_COMBINE;
+              u.base = (XenosFragmentBase)b;
+              u.c.function[0] = functions[PICK() % 6]; u.c.function[1] = functions[PICK() % 6];
+              RANDOM_CASE(u.c);
+              u.c.function[part] = functions[f];
+              u.c.scale[part] = 1u << sc;
+              for (uint32_t k = 0, v = i; k < 3; k++, v /= per) {
+                const uint32_t arg = v % per;
+                u.c.source[part][k] = sources[arg & 3];
+                u.c.operand[part][k] = 0x0300 + (part ? 2 + (arg >> 2) : arg >> 2);
+              }
+              xenos_fragment_combine_reset();
+              problem = combineFrame(&u, 1, i + 1);
+              if (problem && bad++ < 8) printf("  every word: part %d function 0x%x scale %u arguments %u base %d: %s\n", part, functions[f], 1u << sc, i, b, problem);
+              expect(problem == NULL, "every word of a part against the CPU path", (uint32_t)(part * 6 + f), i);
+              all++;
+            }
+      }
+    printf("COMBINE, every word of a part: %u frames\n", all);
+  }
 #undef RANDOM_CASE
 #undef PICK
   /* The key and the keeping. */

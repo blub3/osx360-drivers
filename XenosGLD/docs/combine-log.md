@@ -43,6 +43,16 @@ sessions", brief 2.
 - The G5 (gcc 4.0.1, -O2, folder `~/osx360-build/combine/`, load 0.04 before): test-fragment at 45f1a36 (one unit
   only): PASS, 15,729 checks, 0 failures, 2 min 10 s. The two-unit frames have not run on the G5 yet.
 
+## 2026-12-27 18:42: every word of a part (an optional run); the note for gpu
+
+- `XF_COMBINE_ALL=1 test-fragment`: every word a part can have (function, scale, each argument's source and
+  operand: 15,408 for the colour, 2,328 for the alpha), on each of the four bases, beside a random other part:
+  70,944 one-unit frames more. Host: PASS, 87,873 checks, 0 failures (88 s). The plain run stays at 16,929 checks.
+- By hand count a unit has at most 18 ALU instructions (7 a part, 4 for the clamp), so a two-unit shader at most
+  44 slots (132 words); the longest seen in the random frames is 105 words.
+- The note for gpu with five questions is in `coordination/notes/gpu.md` under "gpu-combine, 2026-12-27".
+- The G5's load was 2.39 at 18:38 and 2.86 at 18:39 (another thread's work): the two-unit frames were not run there.
+
 ## Next step
 
 (18:38) The two-unit test-fragment on the G5 (if its load is below 1.5), then make-gld's 39 on the G5 (not run by
