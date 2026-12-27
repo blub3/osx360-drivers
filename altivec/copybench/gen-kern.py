@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Writes copykern.s, the inner loops of copybench (Darwin PowerPC assembler, 32-bit ABI).
+"""Writes copykern.s, the inner loops of copybench, or fastcopy-ppc.s, the deliverable's
+(Darwin PowerPC assembler, 32-bit ABI).
 
     python3 gen-kern.py > copykern.s
+    python3 gen-kern.py fast > fastcopy-ppc.s
 
 Every kernel moves whole 128-byte blocks; the C side (copybench.c) does the head and the tail.
 Arguments: r3 destination, r4 source, r5 the number of blocks (at least 1 is not assumed: 0 returns),
@@ -12,6 +14,8 @@ The 64-bit kernels (ld, std, sld, srd, rldimi) run in a 32-bit process on a 64-b
 own commpage bcopy_64 does (xnu-792.24.17 osfmk/ppc/commpage/bcopy_64.s). Assemble with
 -force_cpusubtype_ALL so that the object stays "all PowerPC" (Tiger here refuses G4 and G5 programs).
 """
+
+import sys
 
 out = []
 
@@ -208,4 +212,48 @@ for touch in (False, True):
     loop_end(src=False)
     vec_restore()
 
+
+def fast():
+    """The deliverable's kernels: fc_w32/fc_d64 plain, with touches on both sides (t), with a touch on the
+    source only (r: for a destination that is write-combined or not cached), and fc_s64 (a fill)."""
+    global out
+    out = []
+    emit("; fastcopy-ppc.s: the inner loops of fastcopy.c, written by gen-kern.py (altivec/copybench); do not edit by")
+    emit("; hand. Darwin PowerPC, 32-bit ABI; 64-bit ld/std in a 32-bit process on a 64-bit processor, as Tiger's own")
+    emit("; commpage bcopy_64 does. Assemble with -force_cpusubtype_ALL. Every routine moves whole 128-byte blocks:")
+    emit(";   fc_X(char *d, const char *s, unsigned blocks, unsigned pf)   pf = touch distance in bytes (t and r only)")
+    emit(";   fc_s64(char *d, const char *unused, unsigned blocks, unsigned pattern32)")
+    emit("; Only volatile registers are used (r0, r2 to r12, CTR, CR0).")
+    emit("\t.text")
+    for width, ld, st, step in (("w32", "lwz", "stw", 4), ("d64", "ld", "std", 8)):
+        for mode in ("", "t", "r"):
+            name = "fc_%s%s" % (width, mode)
+            regs = ["r0", "r2", "r5", "r7", "r8", "r9", "r10", "r11"] if mode else \
+                   ["r0", "r2", "r6", "r7", "r8", "r9", "r10", "r11"]
+            what = {"": "", "t": ", dcbt s+pf and dcbtst d+pf", "r": ", dcbt s+pf only"}[mode]
+            head(name, "%s: %s/%s, 128 bytes a loop%s; s at any alignment, d %d-aligned" % (name, ld, st, what, step))
+            first = "1:"
+            if mode:
+                emit("1:\tdcbt r4,r6")
+                if mode == "t":
+                    emit("\tdcbtst r3,r6")
+                first = ""
+            per = 8 * step
+            for g in range(128 // per):
+                for i, r in enumerate(regs):
+                    emit((first if (g == 0 and i == 0) else "") + "\t%s %s,%d(r4)" % (ld, r, per * g + step * i))
+                for i, r in enumerate(regs):
+                    emit("\t%s %s,%d(r3)" % (st, r, per * g + step * i))
+            loop_end()
+            emit("\tblr")
+    head("fc_s64", "fc_s64: std of a 64-bit pattern, 16 per block; d 8-aligned")
+    emit("\trldimi r6,r6,32,0")
+    for i in range(16):
+        emit(("1:" if i == 0 else "") + "\tstd r6,%d(r3)" % (8 * i))
+    loop_end(src=False)
+    emit("\tblr")
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "fast":
+    fast()
 print("\n".join(out))

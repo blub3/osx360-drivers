@@ -33,6 +33,7 @@
 #include <sys/types.h>
 #include <sys/sysctl.h>
 #include <mach/mach_time.h>
+#include "fastcopy.h"
 
 typedef void (*kfn)(char *d, const char *s, unsigned blocks, uintptr_t a6, uintptr_t a7);
 
@@ -40,6 +41,8 @@ typedef void (*kfn)(char *d, const char *s, unsigned blocks, uintptr_t a6, uintp
 K(k_w32); K(k_w32t); K(k_d64); K(k_d64t); K(k_d64s); K(k_d64st);
 K(k_vxa); K(k_vxat); K(k_vxu); K(k_vxut);
 K(k_s32); K(k_s64); K(k_s64t); K(k_vs); K(k_vst);
+extern void fc_w32r(char *, const char *, unsigned, unsigned);   /* fastcopy-ppc.s */
+extern void fc_d64r(char *, const char *, unsigned, unsigned);
 
 #define PF_DEFAULT 1024u     /* touch distance in bytes for the "t" candidates: 8 lines of 128 */
 #define ZCHUNK     32u       /* blocks of 128 cleared by the system's bzero at a time in "z": 4 KiB */
@@ -48,10 +51,10 @@ static unsigned pf = PF_DEFAULT;
 
 /* ---- the candidates ---- */
 
-enum { SYS, GEN };
+enum { SYS, GEN, FAST, FASTNC };
 struct cand {
     const char *name;
-    int how;          /* SYS: the library call; GEN: head + kernel + tail */
+    int how;          /* SYS: the library call; GEN: head + kernel + tail; FAST, FASTNC: fastcopy.c */
     unsigned unit;    /* destination alignment the kernel needs: 8 or 16 */
     kfn ka;           /* source aligned to unit (relative to nothing: s & (unit-1) == 0) */
     kfn ku;           /* source not aligned; NULL: ka takes any source */
@@ -76,12 +79,17 @@ static const struct cand copies[] = {
     { "vx",    GEN, 16, k_vxa,  k_vxu,   0, 0, 0, 1 },
     { "vxt",   GEN, 16, k_vxat, k_vxut,  0, 1, 0, 1 },
     { "vxz",   GEN, 16, k_vxa,  k_vxu,   0, 0, 1, 1 },
+    { "w32r",  GEN, 8,  (kfn)fc_w32r, 0, 0, 1, 0, 0 },       /* the source touched only */
+    { "d64r",  GEN, 8,  (kfn)fc_d64r, 0, 0, 1, 0, 0 },
+    { "fastcopy",    FAST,   0, 0, 0, 0, 0, 0, 0 },
+    { "fastcopy_nc", FASTNC, 0, 0, 0, 0, 0, 0, 0 },
 };
 #define NCOPY (int)(sizeof copies / sizeof copies[0])
 
 struct fcand {
     const char *name;
-    int how;          /* 0 bzero, 1 memset, 2 kernel, 3 bzero then kernel (4 KiB at a time) */
+    int how;          /* 0 bzero, 1 memset, 2 kernel, 3 bzero then kernel (4 KiB at a time), 4 fastfill,
+                         5 fastfill_nc */
     unsigned unit;
     kfn k;
     int touch, vec;
@@ -97,6 +105,8 @@ static const struct fcand fills[] = {
     { "zs64",       3, 8,  k_s64,  0, 0, 0 },
     { "vs",         2, 16, k_vs,   0, 1, 0 },
     { "vst",        2, 16, k_vst,  1, 1, 0 },
+    { "fastfill",   4, 0,  0,      0, 0, 0 },
+    { "fastfill_nc", 5, 0, 0,      0, 0, 0 },
 };
 #define NFILL (int)(sizeof fills / sizeof fills[0])
 
@@ -119,6 +129,8 @@ static void gcopy(const struct cand *c, char *d, const char *s, size_t n)
 {
     size_t al, h, nb;
     if (c->how == SYS) { memcpy(d, s, n); return; }
+    if (c->how == FAST) { fastcopy(d, s, n); return; }
+    if (c->how == FASTNC) { fastcopy_nc(d, s, n); return; }
     al = c->z ? 128 : c->unit;
     if (n < al + 128) { bytes(d, s, n); return; }
     h = (size_t)(-(uintptr_t)d) & (al - 1);
@@ -150,6 +162,8 @@ static void gfill(const struct fcand *f, char *d, int v, size_t n)
     unsigned p32 = (unsigned char)v * 0x01010101u;
     if (f->how == 0) { bzero(d, n); return; }
     if (f->how == 1) { memset(d, v, n); return; }
+    if (f->how == 4) { fastfill(d, v, n); return; }
+    if (f->how == 5) { fastfill_nc(d, v, n); return; }
     al = (f->how == 3) ? 128 : f->unit;
     if (n < al + 128) { bytefill(d, v, n); return; }
     h = (size_t)(-(uintptr_t)d) & (al - 1);
@@ -246,6 +260,8 @@ static int check_fill(const struct fcand *f, int v, size_t n, unsigned dof)
 /* Small sizes in a buffer of their own, checked whole. */
 static char small_s[1024] __attribute__((aligned(128)));
 static char small_d[1024] __attribute__((aligned(128)));
+static char mid_s[4096] __attribute__((aligned(128)));    /* the deliverable's sweep, sizes 300 to 1400 */
+static char mid_d[4096] __attribute__((aligned(128)));
 
 static const size_t mid[] = { 255, 256, 257, 383, 384, 385, 511, 512, 513, 640, 4095, 4096, 4097,
                               65535, 65536, 65537, 1048573, 4194307 };
@@ -278,6 +294,21 @@ static void checks_one(const struct cand *c)
                 check_copy(c, mid[j], offs[k][0], offs[k][1]);
                 t++;
             }
+        if (c->how == FAST || c->how == FASTNC) {
+            for (i = 0; i < 4096; i++) mid_s[i] = (char)(i * 13 + 5);
+            for (n = 300; n <= 1400; n++)
+                for (so = 0; so < 16; so++)
+                    for (k = 0; k < sizeof dofs / sizeof dofs[0]; k++) {
+                        char *s = mid_s + 512 + so, *d = mid_d + 512 + dofs[k];
+                        memset(mid_d, 0xC3, sizeof mid_d);
+                        gcopy(c, d, s, n);
+                        t++;
+                        if (!guards_ok(mid_d, d, n, mid_d + sizeof mid_d))
+                            fail("copy", c->name, n, so, dofs[k], "guard bytes changed (sweep)");
+                        else if (memcmp(d, s, n) != 0)
+                            fail("copy", c->name, n, so, dofs[k], "destination differs (sweep)");
+                    }
+        }
         printf("C\tcopy\t%s\t%ld\t%ld\n", c->name, t, nfail_total - f0);
     }
 }
@@ -321,6 +352,21 @@ static void checks(void)
                     t++;
                 }
         }
+        if (f->how >= 4)
+            for (vi = 0; vi < 3; vi++)
+                for (n = 300; n <= 1400; n++)
+                    for (k = 0; k < 16; k++) {
+                        char *d = mid_d + 512 + k;
+                        size_t m;
+                        memset(mid_d, 0xC3, sizeof mid_d);
+                        gfill(f, d, vals[vi], n);
+                        t++;
+                        if (!guards_ok(mid_d, d, n, mid_d + sizeof mid_d))
+                            fail("fill", f->name, n, (unsigned)vals[vi], k, "guard bytes changed (sweep)");
+                        else
+                            for (m = 0; m < n; m++)
+                                if ((unsigned char)d[m] != (unsigned char)vals[vi]) { fail("fill", f->name, n, (unsigned)vals[vi], k, "wrong value (sweep)"); break; }
+                    }
         printf("C\tfill\t%s\t%ld\t%ld\n", f->name, t, nfail_total - f0);
     }
 }
@@ -527,7 +573,8 @@ int main(int argc, char **argv)
     }
     {   /* the fill rows: which candidate with which value */
         static const struct { int f, v; } rows[] = { {0, 0}, {1, 0}, {1, 0x5A}, {2, 0}, {3, 0}, {3, 0x5A},
-                                                    {4, 0}, {5, 0x5A}, {6, 0}, {7, 0} };
+                                                    {4, 0}, {5, 0x5A}, {6, 0}, {7, 0}, {8, 0}, {8, 0x5A},
+                                                    {9, 0}, {9, 0x5A} };
         int r;
         for (r = 0; r < (int)(sizeof rows / sizeof rows[0]); r++) {
             const struct fcand *f = &fills[rows[r].f];
