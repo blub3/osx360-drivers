@@ -37,6 +37,13 @@ if [ "$MENU" != 0 ]; then CONF="$CONF;capture 1400"; fi
 case ${Q3_DEMO_STREAMS:-0} in 0) ;; 1) CONF="$CONF;streams shared";; *) echo "Q3_DEMO_STREAMS 0 or 1"; exit 2;; esac
 # Q3_DEMO_SPLIT=N (r50f, the lead's order received after 05:55): the conf word `split N` (500 to 7680 words; off by default).
 case ${Q3_DEMO_SPLIT:-0} in 0) ;; [5-9][0-9][0-9]|[1-7][0-9][0-9][0-9]) CONF="$CONF;split $Q3_DEMO_SPLIT";; *) echo "Q3_DEMO_SPLIT 500 to 7999"; exit 2;; esac
+# Q3_DEMO_TIMES=1 (row 230, decision 81): the conf word `times on` (the GLD's game-thread times a frame) and the game's
+# `+set com_speeds 1` (its own times a frame in the console log). Q3_DEMO_MAP=NAME (row 230; the owner allowed the first map
+# by script without playing, 08:46:54): no demo; q3.sh's menu mode with `+map NAME` for SECONDS, the pictures at frames 20,
+# 50 and 80 of the map, then the game ended as in the menu row; nothing typed.
+case ${Q3_DEMO_TIMES:-0} in 0) ;; 1) CONF="$CONF;times on"; EXTRA="$EXTRA +set com_speeds 1";; *) echo "Q3_DEMO_TIMES 0 or 1"; exit 2;; esac
+MODE=timedemo; MAP=${Q3_DEMO_MAP:-}
+case $MAP in "") ;; q3dm[0-9]|q3dm1[0-7]) [ "$MENU" = 0 ] || { echo "Q3_DEMO_MAP and Q3_DEMO_MENU: one of them"; exit 2; }; MODE=menu; EXTRA="+map $MAP${EXTRA#+set nextdemo quit}"; AFTER=3;; *) echo "Q3_DEMO_MAP q3dm0 to q3dm17"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
 OWNER=${Q3_MENU_OWNER:-}
@@ -62,8 +69,8 @@ xbox 'if ps -axco command | grep -qx ScreenSaverEngine; then /tmp/sw/saver-wake;
 xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; echo captures before: \$(wc -l < /tmp/q3/caps-before)" | tee -a "$out/check.txt"
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
-if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=timedemo Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
-else Q3_MODE=timedemo Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
+if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
+else Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
 log "4b) the captured pictures (new since the start) copied here and removed from the Xbox"
 caps=$(xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort | comm -13 /tmp/q3/caps-before - | tr '\\n' ' '")
 for c in $caps; do case $c in /var/tmp/xenos-capture.[0-9]*.raw) ;; *) continue;; esac
