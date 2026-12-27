@@ -16,6 +16,11 @@ libxenos stay `gpu`'s.
   row 161 (c) 4 of 247 GPU frames were refused as too long, and their pictures are not GL's from the refusal on.
   A band over two submissions cannot work, because EDRAM keeps nothing between them. `gpu` has confirmed that this
   way is off its plan, and is looking at 16-row bands instead.
+  - **Corrected on 2026-12-27 (04:05):** that holds outside the full screen, where the desktop present draws
+    through EDRAM every tick. While the full screen is attached the present is off, and the kernel's suffix and
+    prefix neither draw nor resolve. Whether EDRAM keeps its contents between two submissions there is not known.
+    Other clients' submissions are still taken then. The answer of that day is in `coordination/notes/gpu.md`
+    ("the submission's 7,680 words").
 - **The proposal, A1.** The kernel takes submissions of up to **7,680 words** in its present 32 KiB ring. It guards the
   ring's space and publishes the limit as the registry property `XenosGPUSubmitWords`. 4,096 stays the size every
   program may count on.

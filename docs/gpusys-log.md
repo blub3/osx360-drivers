@@ -10,6 +10,34 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 03:58 to 04:05: job 2b: the submission's 7,680 words and a band over two submissions (decision 71 (2))
+
+- **The order:** the lead's message of 03:46, a design only, host only, no staging. The answer is in
+  `coordination/notes/gpu.md` (04:04, "the submission's 7,680 words"). gpu's numbers of 03:50 are in
+  `coordination/notes/gpusys.md`: the play's maximum strip was 9,956 words, 0 frames were over 10,000, and a finer
+  plan does not help (a band of 32 rows is one tile of the resolved picture).
+- **(a) What bounds a submission:**
+  - the hard bound is the 32 KiB ring, drained before each write; with 376 kernel words around a submission, the most
+    is 7,815;
+  - `kXenosCheckLimitWords` = 7,680 is the check's ceiling, the copy buffer's size and the published limit's cap;
+  - 10,000 words need a 64 KiB ring (at most 16,007); 16,384 need 128 KiB (at most 32,391);
+  - whether the command processor runs either size is not known; only 32 KiB has run on this console;
+  - the cost: the submit call measured on 12-15 at 167 µs + 0.37 µs a word, with no step, so about 3.9 ms at
+    10,000 words and 6.2 ms at 16,384 if it stays linear.
+- **(b) A band over two submissions:**
+  - while the full screen is attached the present is off and the kernel's suffix and prefix neither draw nor resolve,
+    so XenosGPU writes nothing into EDRAM between two submissions;
+  - whether EDRAM keeps its contents is not known; it can be tested without a restart by a fs-test mode `span` on a
+    full-screen kernel (not built);
+  - the state is reset to the present's, and the check starts fresh for each submission;
+  - another client's submission is taken even while the full screen is attached, and may draw anywhere in EDRAM.
+  - My study's sentence of 12-15 ("EDRAM keeps nothing between them") is corrected for the full screen in
+    `docs/gpusys-larger-submission.md`.
+- **(c) What I would build:** the 64 KiB ring behind a new key `XenosGPURing64K`, published at 15,360 words, with a
+  60 KiB copy buffer; absent the key, the ring and the limit stay as now. Its test row (P1 to P6) is in the note; it is
+  not yet in the queue (the lead's to order).
+- XMF2, the candidate for `main`, is untouched.
+
 ## 2026-12-27, 03:43 to 03:57: jobs 2 and 3: XenosGPU 0.0.6d9 (XFT7.MKE, Tiger's check PASS), the IOSleep(1) probe, rows 208 and 209
 
 - **The order:** the lead's of 03:29, jobs 2 and 3. Job 2: the two small fixes as the next development version, built
@@ -1122,13 +1150,16 @@ The Xbox stays up on the `ft6` boot of 00:22:45 tonight for gpu's rows (the owne
 running"). The stick's default is `l3t`; the restart onto it is owed with the owner (row 204). Row 206 (one boot of the
 main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
 
-1. Done (03:43): XMF2.MKE `b74781d7`, Tiger's check 11 of 11, row 206, the privacy counts 0. Open: what the lead
-   answers on XenosGPUScreenTest (it stays, as the default has it).
+1. Done (03:43): XMF2.MKE `b74781d7`, Tiger's check 11 of 11, row 206, the privacy counts 0. The lead checked it on
+   the host (its message after 03:46): XenosGPUScreenTest stays, as the default has it; no new archive. Row 206 goes to
+   the owner in the morning; the lead prepared the entry `mf2` (MF2.ELF `dd1c4d97`), nothing staged.
 2. Done (03:58): 0.0.6d9 `7d7c117`, XFT7.MKE `7f93cd49`, Tiger's check 9 of 9, row 209 (for a later sitting). When it
    is ordered: `fs7-steps.sh` from `fs6-steps.sh`, the refusal-line criterion in `fs1-run.sh` behind a flag, dry runs.
 3. Done (03:58): `sleep-probe` `075bc80f`, `probe-run.sh`, row 208 (no sitting; the lead's to order).
-4. Stand ready for gpu's questions about the 113 s (my reading: no XenosGPU wait outlasts the end). No Xbox look while
-   another thread holds the desk.
+4. Done (04:05): job 2b, the answer in `coordination/notes/gpu.md`. Proposed: the 64 KiB ring behind a key, at
+   15,360 words, in the next development version after 0.0.6d9; a build and a queue row only when the lead orders
+   them. Open: gpu's word on the split band and on its GLD's buffer sizes.
+5. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
