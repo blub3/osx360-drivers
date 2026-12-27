@@ -93,6 +93,7 @@ static uint32_t lastUsed, lastDiffers;
 static XenosBuffer textures;         /* A1b: the frame's texture levels (grown, kept) */
 static XenosTexturePlace place;      /* r46 (conf `cache N`): the copies kept in textures between frames */
 static void (*say)(char, const char *, const uint32_t *, unsigned);
+static uint32_t splitPieces, splitGaps;   /* r50f: pieces ended without a resolve, fence gaps after them (all frames) */
 
 static void note(const char *what, uint32_t a, uint32_t b) {
   const uint32_t words[2] = {a, b};
@@ -709,14 +710,12 @@ static int draw(uint32_t context, XenosRaster *r) {
       /* r50f: the part after a piece of a split band: another client's submission between the two (a gap in the fence
          sequence, which counts every client's submissions) may have drawn over the band's EDRAM; counted and noted, the frame
          kept [what to do then: for later] */
-      static uint32_t gaps;
-      if (sequence != pieceSequence + 1) note("app split fence gap", ++gaps, sequence - pieceSequence);
+      if (sequence != pieceSequence + 1) note("app split fence gap", ++splitGaps, sequence - pieceSequence);
     }
     pieceSequence = 0;
     if (batchAt) {
-      static uint32_t pieces;
       pieceSequence = sequence;
-      if (pieces++ % 600 == 0) note("app split piece", pieces, words | band << 24);
+      if (splitPieces++ % 600 == 0) note("app split piece", splitPieces, words | band << 24);
     }
     if (band >= plan.bands && conf.presentThread && conf.fullScreen && conf.rowsTop && conf.backgroundLast && fsState == 1 && presentStart()) {
       handOver = 1;                                  /* r46z: the last part's wait is the presenter's */
@@ -736,9 +735,9 @@ static int draw(uint32_t context, XenosRaster *r) {
        every frame of the first 256, then every 32nd */
     static uint32_t framesTold;
     if (say && (framesTold < 256 || framesTold % 32 == 0)) {
-      const uint32_t w[9] = {context, framesTold, plan.bands, parts, xenos_raster_fullest_strip(r), r->stripMembers - r->batches, r->batches,
-                             r->tooLongWanted, r->tooLongStrip};
-      say('D', "app bands", w, 9);
+      const uint32_t w[11] = {context, framesTold, plan.bands, parts, xenos_raster_fullest_strip(r), r->stripMembers - r->batches, r->batches,
+                              r->tooLongWanted, r->tooLongStrip, splitPieces, splitGaps};   /* r50f: the last two */
+      say('D', "app bands", w, conf.splitWords ? 11 : 9);
     }
     framesTold++;
     lastBands = plan.bands;                          /* r50: the next frame's hint */

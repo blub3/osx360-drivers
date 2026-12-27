@@ -35,6 +35,8 @@ CONF="depth gpu;rows top;enter 2;textures on;zscale 1073741824;homogeneous on;ba
 if [ "$MENU" != 0 ]; then CONF="$CONF;capture 1400"; fi
 # Q3_DEMO_STREAMS=1: the conf word `streams shared` (App GLD r50d; off by default). Only this word can be added.
 case ${Q3_DEMO_STREAMS:-0} in 0) ;; 1) CONF="$CONF;streams shared";; *) echo "Q3_DEMO_STREAMS 0 or 1"; exit 2;; esac
+# Q3_DEMO_SPLIT=N (r50f, the lead's order received after 05:55): the conf word `split N` (500 to 7680 words; off by default).
+case ${Q3_DEMO_SPLIT:-0} in 0) ;; [5-9][0-9][0-9]|[1-7][0-9][0-9][0-9]) CONF="$CONF;split $Q3_DEMO_SPLIT";; *) echo "Q3_DEMO_SPLIT 500 to 7999"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
 OWNER=${Q3_MENU_OWNER:-}
