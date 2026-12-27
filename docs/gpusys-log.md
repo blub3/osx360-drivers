@@ -10,6 +10,41 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 10:08 to 10:18: row 206, the main candidate's boot on `mf2`: PASS 16 of 16
+
+- **The boot:** the lead's restart onto `mf2` (MF2.ELF `dd1c4d97` with XMF2.MKE `b74781d7`), the eject start of
+  10:13:22 on the owner's "Yes, go ahead" of 10:10. The stick's default is `l3t` again.
+- **The reading:** `mf2-boot.sh --run` under my claim on a free desk, from a frozen copy, with `MF2_KIND=cache` as
+  `next-boot.sh` predicted. Results in `gpu-work/gpusys-mf2-boot2` (never committed).
+- **First try, 10:15:17, stopped before any reading.** The awk program's comment "the year's end" closed the shell's
+  single quote, so bash on the Xbox refused the remote script (syntax error at line 26). Only the folder was made,
+  filled and removed. The claim was released by the script's trap.
+  - The dry test's fake ssh had never parsed the remote script. It now runs `bash -n` on it: the old script fails, the
+    fixed one passes (16 of 16).
+  - The boot-time cut was tested on a sample log with mawk, busybox awk and Leopard's awk on the G5. It keeps only this
+    boot's lines, also across the end of a year.
+  - The fix is `f19df8d`, frozen into `gpu-work/gpusys-mf2-frozen2` (`99453d60`).
+- **Second try, 10:16:39 to 10:16:57: PASS 16 of 16.**
+  - P1: WindowServer 75, loginwindow 79, Finder 190 and Dock 187; processors running 3; `hw.tbfrequency` 49875000;
+    the driver cache used (BootXCacheHits 0xc4), as predicted.
+  - P2: the nine project kexts at XMF2's versions, XenosGPU 0.0.6d8.
+  - P3: the tools at `b35b264b` and `6647c4a7`. `fs-test --property` says "XenosGPUFullScreenTest absent,
+    XenosGPUScreenTest true". `fs-test short` as root and `fs-test user` as the login user are both REFUSED, nothing
+    attached ("XenosGPUFullScreenTest is not true", status 9), exit 2.
+  - P4: the six numbers before the health suite are 0, 0, 0, 0, 0, 0; after it XenosGPUDrainSubmits is 1 and the
+    other five are 0.
+  - P5: the log reaches back to 03:15:08. This boot's XenosGPU lines: 12, with 0 full screen, 0 stall, 0 hang and
+    0 refused batches.
+  - P6: HEALTH PASS (31 runs, 0 failed).
+- **Why only 1 submit counted (from the code, `drainNote`):** the registry numbers are published at the start, at a
+  busy answer, and at a submit 1 s or more after the last publication. The suite's first submit published 1. The
+  rest of its submits (0.13 s of GPU time between them) fell within that second, and nothing has submitted since. So
+  the registry shows 1 while the kernel's count is higher. The criterion asked only for "higher", which holds.
+  - The lead's health of 10:14 had left the count at 0, and the log had no refused-batch line before mine. So that
+    check submitted nothing on this path; whether its suite ran is not known from here.
+- **For main:** nothing found against 0.0.6d8 on the default's archive. Released 10:16:57: nothing loaded or
+  unloaded, no GPU client left open, the folder removed.
+
 ## 2026-12-27, 09:56 to 09:59: the refused 98-word batch, and a note for the plan
 
 - **The lead's question:** gpu found "refused a batch of 98 words: reason 9 at word 52" three times during the
@@ -1405,6 +1440,8 @@ main candidate XMF2) is proposed. Host only, by the lead's order of 03:29:
    further variant; stopped for the night.
 8. Row 215 on r64: P1 to P5 ran 09:36 to 09:42, and fs counters 8 of 8 at 09:54 (above). Still to do: XR32 a boot
    later (`R64_KIND=xr32`; freeze again into a new folder).
+8b. Done (10:16): row 206 on `mf2` (the boot of 10:13:22): PASS 16 of 16. The merge for main is the lead's: the
+   branch `gpusys/main-fullscreen` with its one `shared:` commit `4b05172`.
 9. Stand ready for gpu's questions. No Xbox look while another thread holds the desk.
 (c) is answered (18:40 entry). Its test build waits for the lead and for `gpu`'s reading of libGLSystem's bind type.
 
