@@ -442,6 +442,11 @@ Marks: [measured], [read], [inferred], [unknown], as in `docs/input-controller-s
 - **T0 and T1 PASS again;** T2 to T4 were not asked for in the rerun.
 - **Row 162 complete:** T0 to T4 from 08:40, T5 from 08:52 (`docs/input-two-2026-12-15.md`).
 
+## 2026-12-27 18:46: the burst block (host and G5 only; the lead's message of 18:46)
+
+The owner's words of 16:01 and 18:45 (desk log, by the lead): use the week's budget for progress before 19:00, and
+work on as far as the 5-hour window allows. Stop when the 5-hour window is above 65 % (46 % at 18:47).
+
 ## Next step
 
 I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the triggers were not tried (the owner, 21:50).
@@ -462,7 +467,15 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    - Finding: after a fresh boot the pads link only with the receiver's first configure, within 0.05 s of it.
    - The rerun of step 5 (08:52 to 08:55): T5 PASS. A was pressed together 10 times and seen 10 times on each pad;
      0 read errors. **Row 162 complete.**
-4. **On the host, when there is room** (no console work until the lead names a slot):
+4. **This block (2026-12-27 from 18:46, host and G5 only), in order:**
+   1. main `38a5f09` into the branch (rule 7).
+   2. P4, part 1: padmap writes a profile back as text (`pm_format`) and sets one control (`pm_set_key`,
+      `pm_set_button`, `pm_set_none`). `padmap-test` checks the round trip (text, then the map, then text, then the
+      same map) on Linux and the G5.
+   3. P4, part 2: padview edits in the window. A click on a control's label, then the next key pressed is its key;
+      Escape cancels; Delete sets none. Saved to `padmap.txt`. A test option `--edit CONTROL=KEY` works in a replay
+      on the G5. The owner's try of it is a later queue row.
+5. **On the host, when there is room** (no console work until the lead names a slot):
    - The mapping's defaults wired into padview (the built-in `quake3` and `quake3-keys` profiles and the dead zone):
      decide what should be set in the app rather than in `padmap.txt`.
-5. **P4 and P5** in the order of `docs/input-padview-plan.md`.
+6. **P5 and the rest** in the order of `docs/input-padview-plan.md` (P5's Send exists since P3).
