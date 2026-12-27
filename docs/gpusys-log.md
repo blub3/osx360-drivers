@@ -10,6 +10,25 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 09:56 to 09:59: the refused 98-word batch, and a note for the plan
+
+- **The lead's question:** gpu found "refused a batch of 98 words: reason 9 at word 52" three times during the
+  owner's play on r64. The answer is in `docs/gpusys-r64-plan-note.md`, section 3.
+  - Reason 9 is `kXenosCheckVertexFetch`, raised at the draw packet (word 52).
+  - The batch is libxenos' isolation test (`xenos_driver_tests.c`, part 2): a second client's clear pointing into
+    the first client's memory, which must be refused.
+  - Built on the host and checked against the second client's memory only, it gives the same 98 words, reason 9 at
+    word 52, with the detail = the first allocation + 0x2000 (0x08212000 on the 32 KiB layout, 0x08222000 on r64's).
+  - `xbox-health.sh` runs it in every `xenos-test run all`. The records show the same line on every boot since 12-01.
+  - Nothing of mine ran during the play. No look at the Xbox was needed.
+- **The plan note** (same file, sections 1 and 2):
+  - **Starved presents:** the desktop's present timer draws only on a tick that finds the ring free, and no share
+    is kept for it. The full-screen client is not affected; a windowed client sending big batches back to back is.
+  - **Options:** present priority in the submit path, the present queued behind the batch, or the large limit only
+    for the full-screen client. My recommendation: the last first, the first as a row of its own.
+  - **What XR32 and the way back need:** XR32 needs an entry and a restart, about 8 minutes of mine, then the way
+    back. The way back needs one restart onto `l3t`; the stick's default is already `l3t`.
+
 ## 2026-12-27, 09:35 to 09:44: queue row 215 on r64: P1 to P5
 
 - **The order:** the lead's message of 09:35, information and not the owner's go: run row 215's readings on the r64
