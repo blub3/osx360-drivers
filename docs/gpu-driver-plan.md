@@ -133,6 +133,22 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 05:51–05:55: the second game's first start, written as queue row 220; the night's end
+
+- **A fact about Apple's loader (row 219):** AGL/CGL takes AGL_ACCELERATED (73) out of the list before it calls a
+  renderer's gldChoosePixelFormat and then tests the returned format records' flags itself; on Tiger bit 0x100 of a format
+  record means accelerated (0x2 there makes no context).
+- **Full screen:** `agl-accel-check` (2da6ad4) takes a third argument `fs` (AGL_FULLSCREEN in every list, chosen only).
+  On the G5 Apple's software renderer (0x20400) finds no list with AGL_FULLSCREEN, not even the plain one; the hardware
+  renderer finds all three. So the second game must most likely start windowed: in full screen it would fail at the
+  pixel format as on 12-26 even with bit 0x100 (step 0 of row 220 checks it on the Xbox).
+- **Row 220 PROPOSED:** the owner's first start of Knights of the Old Republic through the App GLD (r50e, `accelerated
+  0x100`, `enter 1000000`: Apple's software renderer draws everything), windowed, the settings copied aside first, the
+  criteria and the way back in the row. The owner starts the game; nobody else answers any prompt.
+- **Next step (for the morning):** row 217 (the owner's play with r50d `streams shared`); row 220's step 0 (a check run on
+  the lead's word) and then the sitting with the owner; the 15,360-word kernel (decision 73) for the frames over a
+  submission; way (b) for the menus' depth. Nothing of gpu's is left on the Xbox (desk released 05:48); the ft6 boot runs.
+
 ### 2026-12-27 05:36–05:50: rows 218 and 219, the second game's accelerated format: bit 0x100
 
 - **Row 218 PASS** (`aac-run.sh` 6c51c32; agl-accel-check built for Tiger, 82498f28): with Apple's renderers alone and
