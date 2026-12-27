@@ -101,10 +101,32 @@ test-fragment's check of the limit follows (16,930 checks, one more).
 State at this commit: compiled on the host without a warning; test-fragment PASS, 16,930 checks, 0 failures.
 test-raster has not run on this commit yet, and has no COMBINE case yet.
 
+## 2026-12-27 19:03: stopped on the lead's word (the usage); the raster proposal's tests
+
+- `gpu/combine-raster` at 1028b7b, host, the whole test-raster in the three ways, each PASS with 0 failures and the
+  base's count plus the COMBINE phase's 1,583 checks: plain 425,117 (base 423,534); `XR_STREAMS=1` 425,137 (base
+  423,554); `XR_STREAMS=1 XR_SPLIT=600` 424,912 (base 423,329). The bases were run from 8b1a4f0 in the same session.
+- The COMBINE phase: 450 frames, 1,125 drawings (543 with two units: both COMBINE 189, unit 0 only 186, unit 1
+  only 168), 3,807,600 pixels within 1 a channel of `xenos_cpu_draw`; under XR_SPLIT 400 of 850 submissions end
+  inside a band; 8 checks of the keys and the refusals (DOT3, TEXTUREn, a colour operand in alpha, a scale of 3,
+  unit 0's ADD under a unit 1). No key had to be left out for the model's 96 words in these frames.
+- test-fragment on this branch: PASS, 16,930 checks, 0 failures (host).
+- The G5: the script waited from 18:48 for a load below 1.5 and started make-gld.sh from clean at 642f6da
+  (`gpu/combine`) at 18:58:56. Stopped by its process ids at 19:02 on the lead's word: 23 PASS lines and 0 FAIL
+  lines so far, **not finished** (it stood in test-texture-place); `XF_COMBINE_ALL=1` did not run there. Nothing of
+  this session runs on the G5 now. Its folder `~/osx360-build/combine/` holds the tree and the partial `gld-out`.
+- Not run on this branch: make-gld (the G5), so the other tests that read `XenosGLDRaster` (test-gld-raster,
+  test-gld-app, raster-replay) are not shown with the nine added words. Not started: DOT3, the crossbar sources.
+- A proposal for the model, for gpu (not changed here): `tools/gpu/gpu-model.h` `programWords[96]` to 144 and
+  `step[32]` to 48: by hand count the longest two-unit COMBINE shader is 44 slots (132 words); 105 words were seen.
+
 ## Next step
 
-(18:56, on `gpu/combine-raster`) COMBINE frames in test-raster against the CPU path; the three ways (plain,
-XR_STREAMS=1, XR_STREAMS=1 XR_SPLIT=600) with the old counts unchanged and the new on top. On the G5 a script waits
-for a load below 1.5 (every 2 minutes, 20 minutes at most) to run make-gld.sh from clean at `gpu/combine`'s tip
-642f6da and then `XF_COMBINE_ALL=1 test-fragment` (`~/osx360-build/combine/run.log`). Then, if time is left, DOT3
-and the crossbar sources. Open with gpu: the five questions in `coordination/notes/gpu.md`.
+(19:03; the session ended here) 1. make-gld.sh from clean on the G5: first at `gpu/combine` (642f6da, the 39),
+then at `gpu/combine-raster`, which changes `XenosGLDRaster`; then `XF_COMBINE_ALL=1 test-fragment` there. 2. gpu
+reads the proposal (`gpu/combine-raster`, the entry of 18:56 names every line outside the brief's files and why)
+and the five questions in `coordination/notes/gpu.md`. 3. The crossbar sources (TEXTURE0, TEXTURE1 with two units):
+a third bit for a source in the part's word, the other unit's texel register and base in the shader; the CPU path
+has them, so the same tests apply. 4. DOT3: no opcode in the encoder (ADD, MUL and swizzles would do it in about
+seven instructions), and the CPU path has no DOT3, so its reference must be written from the spec. 5. Trilinear
+with COMBINE. 6. On the Xbox (gpu's sitting): a COMBINE quad by a check program before anything relies on it.
