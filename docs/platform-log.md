@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**18:51 (2026-12-27): the host pieces of the burst are done** (row 202 and row 232 checked for tonight; the plan for the hang after I2, entry below). Usage was 56 % at 18:50; stopped to keep the window for tonight's Q1, Q3, Q4, I2's pre-check and start. Next on the host, when the window allows: the register census (a small kext call; the plan's census) as a design.
+
 **18:32 (2026-12-27): row 202's run sheet is checked for tonight** (the burst's piece 7; the entry below, the row's new paragraph "Checked for tonight"). Open for the lead: the stall beacon left off on the `i2` boot (`stick-i2.sh` needs no remake: the lead's check of 18:37). Open for platform under a claim before the shutdown: `session-baseline/2026-12-27-i2/precheck.sh` (the two Xbox-side files by MD5; one SSH call; dry run 4 of 4), then `ondisk-run.sh`. Then the start with the frozen copies (`session-baseline/2026-12-27-i2/`) on the owner's own words. Also in that claim, by the lead's word of 18:37: `tools/host/dcbz/ondisk-run.sh OUTDIR` (CoreGraphics against the G5's `09c8641c…`; criteria R1 to R3 written first; dry run 5 of 5), reads only, under 2 minutes.
 
 **14:33 (2026-12-27): B measured where it can be, XenonPlatform 0.0.5d32 built, `XL3Q.MKE` composed, queue row 232 written** (entry "B, 0.0.5d32 and the l3q row"). Next:
@@ -708,7 +710,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **What every hang so far has in common** [r]:
 - PIR 0 and PIR 1, core 0's two threads, were both running Tiger, with at least one more processor.
-- The lock word named a thread of core 0 as holder seven times, always at place 8, stage 3: past `tlbsync`, at `ptesync` or before the release.
+- The lock word named a thread of core 0 as holder six times (PIR 0 four times, PIR 1 twice), always at place 8, stage 3: past `tlbsync`, at `ptesync` or before the release.
 - No run without PIR 1 has hung: PIR 0, 2, 3, 5 ran 163 + 480 minutes, and PIR 0, 2, 4 ran 920 minutes.
 - Core 1's two threads (PIR 2 and 3) both ran in those 643 minutes. So "any core pair stalls" (H3) is weak already: only core 0's pair has hung [i].
 
@@ -724,7 +726,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - **Device load:** the load is fork-storm plus the health check's 8 MiB transfer. A night of network or disk traffic with the interrupts on PIR 3 is not tested.
 - **A void run** (D0 to D2 fail, or the interrupts found back on PIR 0) decides nothing.
 
-**The one change next if it hangs again** (A, the likely case: seven holders of seven on core 0):
+**The one change next if it hangs again** (A, the likely case: six holders of six on core 0):
 - **The change:** the holder's sibling held quiet across the holder's `tlbie` to release window ("switch C"). The holder sets a word before `tlbie` and clears it at the release. Its sibling, if it is in Tiger's decrementer or idle path, waits at low thread priority (`or 1,1,1`) until the word clears; in user code it is caught at its next decrementer.
 - **Why this one:** it is the single factor every hang shares and no passing run had: core 0's other thread executing during the holder's `ptesync`.
 - **Its precedent:** switch A, the waiters at low priority, delayed the hang to 279.4 min without removing it. It slowed only the waiters, not a sibling doing other work.
