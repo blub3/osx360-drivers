@@ -472,9 +472,16 @@ I1 passed (21:13, row 144). I2 ran (21:34, row 145): a pad read under Tiger; the
    2. **Done (`cc617a2`; padmap-test PASS on Linux and the G5):** P4, part 1: padmap writes a profile back as text (`pm_format`) and sets one control (`pm_set_key`,
       `pm_set_button`, `pm_set_none`). `padmap-test` checks the round trip (text, then the map, then text, then the
       same map) on Linux and the G5.
-   3. P4, part 2: padview edits in the window. A click on a control's label, then the next key pressed is its key;
-      Escape cancels; Delete sets none. Saved to `padmap.txt`. A test option `--edit CONTROL=KEY` works in a replay
-      on the G5. The owner's try of it is a later queue row.
+   3. **Done (`d882781`; G5 build `b3d2ff0b`, 121,720 bytes):** P4, part 2, the editor in the window.
+      - A click on a control's label waits for a key. The next key becomes the control's key (Escape included);
+        Delete sets none; a right click sets mouse 2, a middle click mouse 3, an Option click mouse 1; a second click
+        cancels.
+      - Each edit is saved to `padmap.txt` at once.
+      - Tested by a replay on the G5: three edits saved, one cancel; a second start read and drew the edits.
+   4. **Next with the Xbox and the owner** (a queue row, not written yet): build `b3d2ff0b`.
+      - The owner clicks a label, presses a key, quits, starts padview again and sees the key.
+      - Then Send with the new key into TextEdit.
+      - Stopped at 18:52, with the 5-hour window at 61 % (the stop is above 65 %).
 5. **On the host, when there is room** (no console work until the lead names a slot):
    - The mapping's defaults wired into padview (the built-in `quake3` and `quake3-keys` profiles and the dead zone):
      decide what should be set in the app rather than in `padmap.txt`.
