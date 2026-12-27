@@ -10,6 +10,24 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 14:06 to 14:08: row 228's part 0 PASS 9 of 9 (the lead's word)
+
+- **The order:** the lead's word after gpu's release at 14:04. Release by 14:14 at the latest.
+- **The run:** firmware held the desk until 14:07. The run was `fo11-part0.sh --run` from a frozen copy (`2b74f252`,
+  the same bytes as `6915937`). It claimed at 14:07:29 and released at 14:07:48. quiet=no.
+- **The boot:** `r64`, eject start 13:45:59, up 22 minutes; XenosGPU 0.0.6d10 loaded.
+- **All 9 PASS:**
+  - the copies (XFO11 `4833e58b`, XR64 `2f095bc8`) and the unpacks;
+  - 20 files, the same names, 10 executables;
+  - only XenosGPU's plist `d6b88a55` and executable `c6f7879e` differ;
+  - kextload -n -t -z "appears to be valid";
+  - the no-load link exit 0, with symbol files for XenosGPU (284,656 bytes), the kernel, kpi.bsd and IOPCIFamily;
+  - plist-keys: 2 differences (CFBundleVersion 0.0.6d10 to 0.0.6d11, `XenosGPUSubmitWordsFullScreenOnly` extra
+    true);
+  - Ring64K and the full-screen keys true;
+  - kexts the same before and after (9).
+- Nothing was loaded and no GPU client was opened; the folder was removed. Results are in gpu-work/gpusys-fo11-part0.
+
 ## 2026-12-27, to 13:50: row 228's scripts (the lead's word after the 0.0.6d11 report)
 
 - **The lead's word:** part 0 is allowed under a short claim, but only after gpu's row 227 and the lead's message; no
@@ -1499,9 +1517,7 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 0.0.6d11 is ready for row 228: `XFO11.MKE` `4833e58b`, and both scripts are dry-run (`6915937`, `03359e4`). Nothing
 ran on the Xbox.
 
-1. **Wait for the lead's word** after gpu's row 227. Then run `fo11-part0.sh --run` under a short claim (quiet=no,
-   nothing loaded, the folder removed, released with what ran), and report the result to the lead in one line.
-   No look at the Xbox before that word or while the owner plays.
+1. **Part 0 PASSED** at 14:07 (9 of 9). No look at the Xbox until the lead's next word: it shuts down for ram1.
 2. **For the sitting** (the lead asks the owner, in the owner's order after ram1 and I2):
    - `fo11-steps.sh freeze` once;
    - run every step from the frozen copy in the order of row 228;
