@@ -40,7 +40,7 @@ case ${AAC_SET:-0} in 0) [ -z "$SIZE" ] || { echo "aac-fsbits: AAC_SIZE needs AA
   [ $# = 1 ] || { echo "aac-fsbits: AAC_SET=1 takes one bit"; exit 2; };; *) echo "aac-fsbits: AAC_SET 0 or 1"; exit 2;; esac
 CONF=/Library/OSX360/XenosGLDApp.conf
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "aac-fsbits: the desk is not held by gpu; nothing done"; exit 1; }
-out=$top/gpu-work/aacs-$(date +%m%d-%H%M); [ $DRY = 1 ] && out=$(mktemp -d)
+out=$top/gpu-work/aacs-$(date +%m%d-%H%M%S); [ $DRY = 1 ] && out=$(mktemp -d)
 mkdir -p "$out"; log() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/check.txt"; }
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-240; else timeout 150 ssh $S -n xbox "$1"; fi; }
 copy() { if [ $DRY = 1 ]; then echo "DRY copy g5:$1 to xbox:$2 ($3)"; return 0; fi
@@ -58,7 +58,10 @@ for b in "$@"; do
   xbox "printf 'program \"/private/tmp/aac/aac\"\\nrows top\\naccelerated 0x100\\n$FSLINE' > /tmp/aac/conf && sudo cp /tmp/aac/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/check.txt"
   RUNARGS="32 0 fs$SET"; [ $CONTROL = 1 ] && RUNARGS=offscreen
   log "try $b: agl-accel-check with the folder: $RUNARGS"
+  k0=; [ -n "$SET" ] && k0=$(xbox 'sudo grep -c "kernel\[0\]" /var/log/system.log')   # (c): the kernel lines of the mode switch
   r=$(xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/aac/logs-before; GL_RESOURCES=/tmp/aac/f/ perl -e 'alarm 30; exec @ARGV' /tmp/aac/aac $RUNARGS 2>&1; echo \"exit \$?\"; for l in \`ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/aac/logs-before -\`; do echo \"== log \$l\"; grep -E 'app on|app off|accelerated|gldGetRendererInfo|gldChoosePixelFormat|gldCreateContext|gldAttach|fs-|app drawable' \$l | head -60; rm -f \$l; done")
+  [ -n "$k0" ] && [ $DRY = 0 ] && r="$r
+$(xbox "sleep 2; sudo grep 'kernel\[0\]' /var/log/system.log | tail -n +$((k0 + 1)) | cut -c1-200 | tail -20 | sed 's/^/K /'")"
   echo "$r" | tee -a "$out/check.txt" > "$out/try-$b.txt"
   cleanup
   if [ $CONTROL = 1 ]; then
