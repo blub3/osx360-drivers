@@ -133,6 +133,22 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 15:35 to 15:45: rows 229 and 230 on r64 (boot 15:34:01)
+
+- Row 229 (the crash check, agl-accel-check tiger6): (a) off screen and (b) on the full screen at 1280x720 through
+  r50m's mark (the owner watching): the RGBA textured quad draws (gl error 0); the DXT1 quad crashes the program in
+  Apple's GLRasterARGB8888D32 glrPolyRGB207 (a jump to 0), both times. The second game crashed in glrPolyRGB107 under the
+  same chain. So: Apple's software rasterizer on Tiger crashes on compressed textures; the mark is not the cause. The
+  second game's way on is compressed textures on the GPU path (feature list item 3), or textures unpacked for Apple's.
+- Row 230 (times on, com_speeds; the GLD's submissions 7,680 words as all morning): the live map q3dm0 standing still
+  85.6 ms a frame, 7,448 calls a frame, the calls 55.4 ms of which the glue's own hooks 28.5 ms (3.8 us a call), the gap
+  before the first call 30.1 ms, the end call 0.1 ms (no wait for the GPU); the game's back end 74 of 85 ms. The demo
+  33.6 ms (26.7 fps with the times on), 2,303 calls, calls 18.8 ms (hooks 9.1), gap 11.8 ms.
+- Reading: the live map's frame is the game thread making 3.2 times the demo's calls; half of the call time is the glue.
+- Next step: (1) a census of the map's calls by kind (the recorder's call lines stop at 512; a count per index in the
+  times line); (2) the glue's per-call cost on the host and the G5 (replay with the hooks timed); (3) then (a) if vertex
+  calls are the bulk. Then the second game's compressed textures (feature list item 3).
+
 ### 2026-12-27 14:28 to 14:32: the owner's order; the second game's GPU feature list (no code)
 
 - The owner (14:28:52 via the lead): "Yes, I agree with that order": frames in Quake's play first (row 230, then (a)),
