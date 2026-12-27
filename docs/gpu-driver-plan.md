@@ -144,9 +144,14 @@ Newest first.
   G5 39 PASS, AppG a27d367f. Not run: for the next `r64` boot, check programs only.
 - The split band's G5 runs: split600 and plain PASS (423,329 and 423,534 checks, 0 failures); streams running.
 - main 9dfe51b merged (e7f50f2); one comment conflict, main's text taken.
-- Next step: the merged tree's G5 build; then on the next `r64` boot (the lead asks the owner): the control, the
-  search with r50m (no screen change), then (b) announced. If it fails: way (A) of row 227 (Apple's renderer on a
-  buffer of the GLD's own, copied to the screen at each swap). Then row 217 step 2 and the demo row for r50g.
+- The merged tree's G5 build: 39 PASS, the same imports.
+- r50m on the running `r64` boot (decision 77; the owner's "Yes, one more colour test first, then the AltiVec
+  sitting"): control and search PASS 10:52 (all three full-screen lists: format found, context made); (b) 10:53:53:
+  aglSetFullScreen true, two frames swapped, Apple's attach of the framebuffer accepted; the colours by the
+  owner's eye in the lead's record. HEALTH PASS, released 10:54:17 for `l3v`.
+- Next step: on a later `r64` boot, (c) (1280 x 720, one 800 x 600 try), then the game's start staged with r50m
+  (`kotor-stage.sh … 0 fs`) for the owner; W3 (single buffer on the screen) is then visible, way (A) is its fix.
+  Then row 217 step 2 and the demo row for r50g.
 
 ### 2026-12-27 10:08–10:17: r50k, the full-screen drawable on the display's own framebuffer (row 227 X1c written)
 
