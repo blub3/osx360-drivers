@@ -5,11 +5,13 @@
    No game is started or read. With GL_RESOURCES set, the renderers of that folder are the ones asked (as q3.sh does).
 
    Build (G5): gcc -O2 -o agl-accel-check tools/gpu/agl-accel-check.c -framework AGL -framework Carbon -framework OpenGL
-   Run:        agl-accel-check [DEPTH [RENDERER_ID]] (a renderer ID in hex, e.g. 20400, asks that renderer only)                                                                                  */
+   Run:        agl-accel-check [DEPTH [RENDERER_ID [fs]]] (a renderer ID in hex, e.g. 20400, asks that renderer only; 0 for any;
+               fs adds AGL_FULLSCREEN to each list, as the second game asks in full screen: chosen only, the screen is not switched)                                                                                  */
 #include <AGL/agl.h>
 #include <Carbon/Carbon.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int askFormat(const char *what, const GLint *attributes) {
   GDHandle device = GetMainDevice();
@@ -36,13 +38,15 @@ static int askFormat(const char *what, const GLint *attributes) {
 int main(int argc, char **argv) {
   const GLint depth = argc > 1 ? (GLint)atoi(argv[1]) : 16;
   const GLint id = argc > 2 ? (GLint)strtoul(argv[2], NULL, 16) : 0;
+  const GLint fs = argc > 3 && !strcmp(argv[3], "fs") ? AGL_FULLSCREEN : AGL_NONE;   /* AGL_NONE ends the list there */
   /* with an ID, AGL_RENDERER_ID id is the list's first pair; without one that pair is AGL_RGBA twice (harmless) */
   const GLint a0 = id ? AGL_RENDERER_ID : AGL_RGBA, a1 = id ? id : AGL_RGBA;
   const GLint full[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_NO_RECOVERY, AGL_ACCELERATED, AGL_DEPTH_SIZE, depth,
-                        AGL_STENCIL_SIZE, 8, AGL_NONE};
+                        AGL_STENCIL_SIZE, 8, fs, AGL_NONE};
   const GLint noAccel[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_NO_RECOVERY, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8,
-                           AGL_NONE};
-  const GLint plain[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8, AGL_NONE};
+                           fs, AGL_NONE};
+  const GLint plain[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8, fs, AGL_NONE};
+  if (fs != AGL_NONE) printf("all lists with AGL_FULLSCREEN\n");
   int found = askFormat("accelerated, no recovery", full);
   askFormat("no recovery only", noAccel);
   askFormat("neither", plain);
