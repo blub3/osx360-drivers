@@ -745,6 +745,17 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
                                    (uint32_t)depth | (uint32_t)hooks.allowDepth << 1};
         hooks.line('D', "app refused call", words, 9);
       }
+      /* r50c (row 201: the key prompt's and the main menu's frames have no clear, and their first refused drawing tests depth):
+         a refused drawing with depth or stencil on, the first 16 of the program: the depth test, function and write mask, the
+         stencil test, its function and write mask, the frame's reason (decides whether way (a), ALWAYS with writes off, fits) */
+      if (depth) {
+        static int32_t toldDepth;
+        if (OSAtomicIncrement32(&toldDepth) <= 16) {
+          const uint32_t words[9] = {context, x->policy.frames, slot, s.depthTest, rs.depthFunc, rs.depthMask, s.stencilTest,
+                                     rs.stencilWriteMask, (uint32_t)x->frame->reason};
+          hooks.line('D', "app refused depth", words, 9);
+        }
+      }
       /* r37: the texture state of a drawing refused XR_TEXTURE (the first 16 of the program): the three units' target words
          and environment words (mode in the high half) as GLEngine's state holds them, and the texture reason; whether row
          139's refusals are unit 1 (the lightmaps of Quake 3, inferred) is read from it */
