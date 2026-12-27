@@ -133,6 +133,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 16:05 to 17:40: the census by call kind, a drawing's cost by stage; row 231 ready
+
+- Census (row 230's slot lines, total calls over swaps): the live map about 4,400 element drawings (slot 18) and
+  2,880 strips (slot 13) a frame, quads 247 and clears 3,785 in the whole run; the demo about 1,080 and 1,310. So the
+  map's 7,448 calls a frame are nearly all drawings.
+- The replay (3272b7b; demo frame 50, 741 strips and 690 element drawings): the G5 8.69 ms for the frame's calls,
+  about 6 us a drawing, both kinds alike; the host 1.29 us. drawOne by stage (-DXR_STAGE_TIMES), G5 / host: checks
+  5.1 / 10.8 %, textures 20.3 / 20.3 %, vertices read 8.8 / 3.5 %, triangles put 65.8 / 65.4 %. The stage "triangles
+  put" holds the per-triangle loop: the vertex writes and the polygon offset, and for a textured drawing GL's level
+  choice per triangle (xenos_texture_memo_choose_w) and the batch. Hashes unchanged by the flag.
+- The first G5 stage build hung (86 minutes, stopped): Apple's assembler reads `;` as a comment, so the asm read the
+  time base once and looped. One instruction a line now.
+- Texture keep (b) dropped (ef0e136): 97 % hits, no gain on the G5.
+- Row 231: the G5's make-gld at the tip exit 0, 42 PASS, 0 FAIL; AppG 08bbc71d, desktop GLDriverXenos-direct
+  c461193c; scenes-mrg.sh (24d3b70) and the demo script frozen in gpu-work/frozen/d231, dry runs 0 ssh calls; the lead
+  told 17:33. Its mf2 boot comes after 19:00.
+- Next step: split "triangles put" further (the vertex writes, the level choice per triangle, the batch) on the
+  host and the G5; if the level choice is the bulk, choose it once a drawing where the texture is not mipmapped or
+  gpulod holds; then (a), the vertex work into a shader, by those numbers. Then merge the parallel sessions'
+  branches (gpu/dxt, gpu/combine) when they come back.
+
 ### 2026-12-27 15:35 to 15:45: rows 229 and 230 on r64 (boot 15:34:01)
 
 - Row 229 (the crash check, agl-accel-check tiger6): (a) off screen and (b) on the full screen at 1280x720 through
