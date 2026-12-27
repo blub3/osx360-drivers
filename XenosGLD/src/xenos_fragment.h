@@ -65,7 +65,8 @@ int xenos_fragment_key(uint32_t mode, uint32_t internalFormat, XenosFragmentKey 
 /* The pixel shader for the key (NULL if not known); built once, kept. */
 const XenosShader *xenos_fragment_shader(XenosFragmentKey key);
 const XenosShader *xenos_fragment_vertex_shader(void);
-/* Loads the pair, the program control word and the constants (the environment colour, 0 to 1; the fraction 0). */
+/* Loads the pair, the program control word and the constants (the environment colour, 0 to 1; the fraction 0; for one
+   unit's COMBINE the group of xenos_fragment_constants_combine). */
 int xenos_fragment_load(XenosCmd *cmd, XenosFragmentKey key, const float environment[4]);
 /* The two halves of it: the pair and the program control word; the group of constants (environment colour, trilinear fraction). */
 int xenos_fragment_load_shaders(XenosCmd *cmd, XenosFragmentKey key);

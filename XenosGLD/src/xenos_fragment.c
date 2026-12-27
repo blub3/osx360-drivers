@@ -492,6 +492,7 @@ void xenos_fragment_constants(XenosCmd *cmd, const float environment[4], float f
 
 int xenos_fragment_load(XenosCmd *cmd, XenosFragmentKey key, const float environment[4]) {
   if (!xenos_fragment_load_shaders(cmd, key)) return 0;
-  xenos_fragment_constants(cmd, environment, 0.0f);
+  if (key.mode == XF_COMBINE) xenos_fragment_constants_combine(cmd, environment, 0);   /* one unit's COMBINE: its own constants */
+  else xenos_fragment_constants(cmd, environment, 0.0f);
   return 1;
 }

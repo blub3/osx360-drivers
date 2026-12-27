@@ -309,9 +309,13 @@ static const char *combineFrame(const UnitCase *u, uint32_t units, uint32_t seed
   xenos_wait_idle(&cmd);
   xenos_sync_memory(&cmd, kGpu + kVertex, 0x2000, XENOS_COHER_VERTEX_CACHE);
   xenos_sync_memory(&cmd, kGpu + kRect, 4096, XENOS_COHER_VERTEX_CACHE);
-  if (!xenos_fragment_load_shaders(&cmd, key)) return "load";
-  if (u[0].mode == XF_COMBINE || (two && u[1].mode == XF_COMBINE)) xenos_fragment_constants_combine(&cmd, envf[0], two ? envf[1] : NULL);
-  else xenos_fragment_constants2(&cmd, envf[0], envf[1]);
+  if (!two) {                                          /* one unit: by xenos_fragment_load, which sends COMBINE's constants */
+    if (!xenos_fragment_load(&cmd, key, envf[0])) return "load";
+  } else {
+    if (!xenos_fragment_load_shaders(&cmd, key)) return "load";
+    if (u[0].mode == XF_COMBINE || u[1].mode == XF_COMBINE) xenos_fragment_constants_combine(&cmd, envf[0], envf[1]);
+    else xenos_fragment_constants2(&cmd, envf[0], envf[1]);
+  }
   xenos_reg(&cmd, XENOS_REG_RB_COPY_CONTROL, 0);
   xenos_state_default(&state, S, S);
   xenos_state_emit(&cmd, &state);
