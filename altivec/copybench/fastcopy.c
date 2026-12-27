@@ -1,12 +1,14 @@
 /*
  * fastcopy.c: see fastcopy.h. The choices follow copybench's measurements on the Xbox (RESULTS.md):
  *  - Tiger's memcpy here is the commpage's bcopy_64: ld/std without touches inside the loop. With dcbt on the
- *    source and dcbtst on the destination 1,024 bytes ahead, once a 128-byte line, the same ld/std copy is about
- *    2.8 times as fast from memory to memory (16 MiB: 1,398 against 498 MB/s).
+ *    source 1,024 bytes ahead, once a 128-byte line, the same ld/std copy is about 3.2 times as fast from memory
+ *    to memory (row 210, 16 MiB aligned: 1,627 against 502 MB/s), and 3.4 times at 64 KiB (in the L2).
+ *    A dcbtst on the destination as well made it slower (1,435 at 16 MiB, 5,610 against 8,287 at 64 KiB), so
+ *    the destination is never touched: fastcopy suits a write-combined destination as well.
  *  - A source 4 bytes past the destination's 8-byte alignment: 32-bit lwz/stw (every load aligned) beats
  *    misaligned ld. Any other misalignment: misaligned ld, as bcopy_64 does. Shifting aligned doublewords
  *    together (sld/srd) is slow on this processor.
- *  - Up to 16 KiB (the L1 data cache is 32 KiB) the touches cost more than they bring.
+ *  - Below 16 KiB (the L1 data cache is 32 KiB) the touch brings nothing (within 1 %, row 210), so it starts there.
  *  - Fills: 0 is the system's bzero (dcbz128). Another value from 512 KiB up: bzero on 4 KiB, then the pattern
  *    stored over it, so that no line is read from memory first.
  */
@@ -16,10 +18,8 @@
 #include "fastcopy.h"
 
 extern void fc_w32(char *, const char *, unsigned, unsigned);
-extern void fc_w32t(char *, const char *, unsigned, unsigned);
 extern void fc_w32r(char *, const char *, unsigned, unsigned);
 extern void fc_d64(char *, const char *, unsigned, unsigned);
-extern void fc_d64t(char *, const char *, unsigned, unsigned);
 extern void fc_d64r(char *, const char *, unsigned, unsigned);
 extern void fc_s64(char *, const char *, unsigned, unsigned);
 
@@ -31,8 +31,10 @@ extern void fc_s64(char *, const char *, unsigned, unsigned);
 
 typedef void (*fc_kernel)(char *, const char *, unsigned, unsigned);
 
-static void copy_with(char *d, const char *s, size_t n, int nc)
+void fastcopy(void *dst, const void *src, size_t n)
 {
+    char *d = dst;
+    const char *s = src;
     size_t h, nb;
     fc_kernel k;
     int touch;
@@ -41,17 +43,15 @@ static void copy_with(char *d, const char *s, size_t n, int nc)
     if (h) { memcpy(d, s, h); d += h; s += h; n -= h; }
     touch = n >= FC_TOUCH_MIN;
     if (((uintptr_t)s & 7) == 4)
-        k = touch ? (nc ? fc_w32r : fc_w32t) : fc_w32;
+        k = touch ? fc_w32r : fc_w32;
     else
-        k = touch ? (nc ? fc_d64r : fc_d64t) : fc_d64;
+        k = touch ? fc_d64r : fc_d64;
     nb = n >> 7;
     k(d, s, (unsigned)nb, FC_PF);
     d += nb << 7; s += nb << 7;
     if (n & 127) memcpy(d, s, n & 127);
 }
 
-void fastcopy(void *dst, const void *src, size_t n) { copy_with(dst, src, n, 0); }
-void fastcopy_nc(void *dst, const void *src, size_t n) { copy_with(dst, src, n, 1); }
 
 void fastfill(void *dst, int c, size_t n)
 {

@@ -51,10 +51,10 @@ static unsigned pf = PF_DEFAULT;
 
 /* ---- the candidates ---- */
 
-enum { SYS, GEN, FAST, FASTNC };
+enum { SYS, GEN, FAST };
 struct cand {
     const char *name;
-    int how;          /* SYS: the library call; GEN: head + kernel + tail; FAST, FASTNC: fastcopy.c */
+    int how;          /* SYS: the library call; GEN: head + kernel + tail; FAST: fastcopy.c */
     unsigned unit;    /* destination alignment the kernel needs: 8 or 16 */
     kfn ka;           /* source aligned to unit (relative to nothing: s & (unit-1) == 0) */
     kfn ku;           /* source not aligned; NULL: ka takes any source */
@@ -82,7 +82,6 @@ static const struct cand copies[] = {
     { "w32r",  GEN, 8,  (kfn)fc_w32r, 0, 0, 1, 0, 0 },       /* the source touched only */
     { "d64r",  GEN, 8,  (kfn)fc_d64r, 0, 0, 1, 0, 0 },
     { "fastcopy",    FAST,   0, 0, 0, 0, 0, 0, 0 },
-    { "fastcopy_nc", FASTNC, 0, 0, 0, 0, 0, 0, 0 },
 };
 #define NCOPY (int)(sizeof copies / sizeof copies[0])
 
@@ -130,7 +129,6 @@ static void gcopy(const struct cand *c, char *d, const char *s, size_t n)
     size_t al, h, nb;
     if (c->how == SYS) { memcpy(d, s, n); return; }
     if (c->how == FAST) { fastcopy(d, s, n); return; }
-    if (c->how == FASTNC) { fastcopy_nc(d, s, n); return; }
     al = c->z ? 128 : c->unit;
     if (n < al + 128) { bytes(d, s, n); return; }
     h = (size_t)(-(uintptr_t)d) & (al - 1);
@@ -294,7 +292,7 @@ static void checks_one(const struct cand *c)
                 check_copy(c, mid[j], offs[k][0], offs[k][1]);
                 t++;
             }
-        if (c->how == FAST || c->how == FASTNC) {
+        if (c->how == FAST) {
             for (i = 0; i < 4096; i++) mid_s[i] = (char)(i * 13 + 5);
             for (n = 300; n <= 1400; n++)
                 for (so = 0; so < 16; so++)
@@ -585,7 +583,7 @@ int main(int argc, char **argv)
                            (unsigned long)sizes[j], time_fill(f, rows[r].v, sizes[j], faligns[a].dof));
         }
     }
-    {   /* touch distance: d64t and s64t at the largest size, aligned */
+    {   /* touch distance: d64t, d64r and s64t at the largest size, aligned */
         static const unsigned pfs[] = { 128, 256, 512, 1024, 2048, 4096 };
         size_t n = sizes[nsizes - 1];
         unsigned keep = pf;
@@ -593,6 +591,7 @@ int main(int argc, char **argv)
         for (k = 0; k < 6; k++) {
             pf = pfs[k];
             printf("P\tcopy\td64t\t%u\t%lu\t%.1f\n", pf, (unsigned long)n, time_copy(&copies[5], n, 0, 0));
+            printf("P\tcopy\td64r\t%u\t%lu\t%.1f\n", pf, (unsigned long)n, time_copy(&copies[15], n, 0, 0));
             printf("P\tfill0\ts64t\t%u\t%lu\t%.1f\n", pf, (unsigned long)n, time_fill(&fills[4], 0, n, 0));
         }
         pf = keep;

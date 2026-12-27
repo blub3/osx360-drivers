@@ -214,8 +214,8 @@ for touch in (False, True):
 
 
 def fast():
-    """The deliverable's kernels: fc_w32/fc_d64 plain, with touches on both sides (t), with a touch on the
-    source only (r: for a destination that is write-combined or not cached), and fc_s64 (a fill)."""
+    """The deliverable's kernels: fc_w32/fc_d64 plain and with a touch on the source only (r), and fc_s64
+    (a fill). The variant with a touch on the destination too was slower on the Xenon (row 210)."""
     global out
     out = []
     emit("; fastcopy-ppc.s: the inner loops of fastcopy.c, written by gen-kern.py (altivec/copybench); do not edit by")
@@ -226,7 +226,7 @@ def fast():
     emit("; Only volatile registers are used (r0, r2 to r12, CTR, CR0).")
     emit("\t.text")
     for width, ld, st, step in (("w32", "lwz", "stw", 4), ("d64", "ld", "std", 8)):
-        for mode in ("", "t", "r"):
+        for mode in ("", "r"):
             name = "fc_%s%s" % (width, mode)
             regs = ["r0", "r2", "r5", "r7", "r8", "r9", "r10", "r11"] if mode else \
                    ["r0", "r2", "r6", "r7", "r8", "r9", "r10", "r11"]
