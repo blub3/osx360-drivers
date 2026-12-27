@@ -155,7 +155,12 @@ static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
   /* The rasterizer works in 1/16 of a pixel. The hardware cuts down to it (PA_SU_VTX_CNTL round mode TRUNCATE) after its own
      float arithmetic, so a position a hair below the grid loses 1/16 (c3b's second run); with exactPositions only positions
      exactly on the grid are accepted (the product of two floats and the sum are exact in double). */
-  if (m->exactPositions && (v.x * 16 != floor(v.x * 16) || v.y * 16 != floor(v.y * 16))) fail(m, "a vertex position off the 1/16-pixel grid");
+  if (m->exactPositions && (v.x * 16 != floor(v.x * 16) || v.y * 16 != floor(v.y * 16))) {
+    if (getenv("XR_DUMP"))                         /* r50f debugging: the vertex and the viewport */
+      printf("off grid: index %u x %.9g y %.9g p %.9g %.9g %.9g %.9g vport %08x %08x %08x %08x\n", (unsigned)index, v.x, v.y, p[0], p[1],
+             p[2], p[3], m->regs[0x210f], m->regs[0x2110], m->regs[0x2111], m->regs[0x2112]);
+    fail(m, "a vertex position off the 1/16-pixel grid");
+  }
   v.x = floor(v.x * 16 + 0.5) / 16;
   v.y = floor(v.y * 16 + 0.5) / 16;
   v.z = p[2];

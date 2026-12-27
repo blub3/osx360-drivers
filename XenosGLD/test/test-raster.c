@@ -782,6 +782,10 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
   const uint8_t *pointers[16];
   XenosGLDState s;
   XenosGLDRaster rs;
+  if (getenv("XR_ONLY")) {                     /* r50f debugging: XR_ONLY=SEED or SEED:WIDTH, only that frame (the rest skipped) */
+    const char *o = getenv("XR_ONLY"), *c = strchr(o, ':');
+    if ((uint32_t)atoi(o) != seed || (c && (uint32_t)atoi(c + 1) != width)) return NULL;
+  }
   seedState = seed * 2654435761u + 7;
   const int depthFrame = rnd(3) != 0;
   int borderFrame = 0;                         /* r42: a drawing with GL_CLAMP and a linear filter taken */
@@ -1060,7 +1064,13 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       gTexBatches++;
       gTexFilters[x->choice.filter]++;
       gTexTrilinear += x->key.trilinear;
-      gTexLevels[gRaster.texture[x->texture].levelNumber]++;
+      {
+        /* r50f: a chain's level number carries XR_CHAIN (0x100): the level alone counted. Before, the index ran past the
+           12 counters and its increment landed elsewhere in the test's memory (on the G5 the low byte of a recorded vertex's
+           x, found under XR_SPLIT, whose second build reads the vertices again) */
+        const uint32_t level = gRaster.texture[x->texture].levelNumber & 0xFF;
+        if (level < XT_MAX_LEVELS) gTexLevels[level]++;
+      }
       gTexClamps[x->choice.clampS]++;
       gTexBases[gRaster.texture[x->texture].base]++;
     }
@@ -1119,6 +1129,10 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       }
     }
     if (split && xenos_raster_split_words && words > gSplitMostWords) gSplitMostWords = words;
+    if (getenv("XR_DUMP")) {                   /* r50f debugging: each part's words, as numbers (the same on both byte orders) */
+      printf("part %u words %u band %u batch %u\n", parts, words, band, batchAt);
+      for (uint32_t k = 0; k < words; k++) printf("w %u %08x\n", k, gMemory[kCommandOffset / 4 + k]);
+    }
     runModel(&gModel, gMemory + kCommandOffset / 4, words);
     if (gModel.error) return gModel.error;
     wasPiece = split && batchAt != 0;
