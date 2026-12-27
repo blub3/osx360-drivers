@@ -704,6 +704,22 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-27: precheck.sh and ondisk-run.sh on the Xbox (19:01:53 to 19:02:04 under platform's claim, released 19:02:33; the lead's word of 19:00; written 19:03)
+
+On the `l3t` boot of 16:00:21 (three processors, the default), after gpusys's release of 19:01.
+- **precheck.sh: PASS.** On the Xbox, `fork-storm.sh` is `9af90e4f…` and `smp6r-rec.pl` is `a0792637…`, as the frozen copies: I2's load files are right.
+- **ondisk-run.sh** (`session-baseline/2026-12-27-i2/ondisk-1/ondisk.txt`; 8 s): `ONDISK pages 1125 bytes 4607756 cached b6e20b03… disk 09c8641c… pagesdiffer 3 primary0cache 76 primary0disk 41`.
+  - **The verdict as written: FAIL.** R1 PASS. R2 failed on its second part: 41 words of the primary-0 form on the disk, not 0. R3 failed on 76 > 41.
+  - **The criteria were wrong, not the disk.** The G5's original itself holds 41 words of the primary-0 form, besides its 41 dcbz words (a count on the G5 at 19:03). My criteria assumed 0. I had counted only the dcbz form at 18:38.
+  - **The deciding measurement passes as written:** the disk's MD5 is the G5's original, `09c8641c…`. So the disk holds CoreGraphics byte for byte as shipped, and the dcbz rewrites are in memory only (the lead's question (a)).
+  - **Against the original's own 41:**
+    - 76 − 41 = 35 words are rewritten in the cache. That is altivec's 35 of 15:19 on `ram1`, with the same cached MD5 `b6e20b03`.
+    - They lie in 3 pages, as altivec's offsets 0x9038b744 and 0x90419f0c to 0x9041a764 do (3 pages).
+    - The disk's 41 are the original's 41.
+    - Re-judged so, R2 and R3 PASS. That is a judgement after the run, named as such.
+- **The script now counts against the original's own words** (`ORIGP0=41`, `ORIGDCBZ=41`). Its dry run passes 5 of 5 again.
+- **Left on the Xbox:** `~/osx360-platform/dcbz/ondisk.pl` and `CoreGraphics.disk-190154-3776399` (4.6 MB, the disk's copy).
+
 ## 2026-12-27: the hang after I2: what tonight decides, what it cannot, and the one change next (a plan, no code; 18:49 to 18:49 by `date`; the lead's pick (1))
 
 [r] from the records in CLAUDE.md rule 12 and row 202; [i] inferred.

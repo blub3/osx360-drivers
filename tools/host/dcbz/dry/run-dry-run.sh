@@ -27,7 +27,7 @@ om=$(md5sum < "$V/orig" | cut -c1-32); sz=$(stat -c %s "$V/orig")
 ok=0; bad=0; chk() { if eval "$2"; then echo "ok   $1"; ok=$((ok+1)); else echo "FAIL $1"; bad=$((bad+1)); fi; }
 one() { # CASE VOLFILE [env...]
   local c=$1 vf=$2; shift 2
-  env "$@" DRYW="$W" DRYVOL="$V/$vf" ONDISK_MAP="$V/map.txt" PATH="$W/bin:$PATH" DESK="$W/desk.sh" FILE="$V/cache" G5MD5=$om SIZE=$sz PAGES=8 \
+  env "$@" DRYW="$W" DRYVOL="$V/$vf" ONDISK_MAP="$V/map.txt" PATH="$W/bin:$PATH" DESK="$W/desk.sh" FILE="$V/cache" G5MD5=$om SIZE=$sz PAGES=8 ORIGP0=0 ORIGDCBZ=6 \
     bash "$RUN" "$W/out-$c" > "$W/$c.txt" 2>&1; echo $? > "$W/$c.rc"; }
 : > "$W/calls.log"; one clean vol
 chk "clean: exit 0 and RESULT PASS" '[ "$(cat $W/clean.rc)" = 0 ] && grep -q "RESULT ONDISK PASS" $W/clean.txt'
