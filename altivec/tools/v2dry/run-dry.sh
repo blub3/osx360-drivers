@@ -15,6 +15,9 @@ while IFS='|' read -r name fault setup want pat; do
   n=$((n + 1)); export DRY_HOME=$S/home-$name; rm -rf "$DRY_HOME"; mkdir -p "$DRY_HOME/SysCrash"; : > "$DRY_HOME/system.log"
   case "$setup" in noclaim) touch "$DRY_HOME/NOCLAIM";; novec) export DRY_VEC=0;; *) unset DRY_VEC;; esac
   case "$setup" in only-avmig) export V2_STEPS=avmig;; *) unset V2_STEPS;; esac
+  unset V2_ENTRY DRY_UNITON
+  case "$setup" in l3q) export V2_ENTRY=l3q DRY_VEC=0 DRY_UNITON=1;; l3q-on-l3t) export V2_ENTRY=l3q DRY_VEC=0;;
+    l3q-vec1) export V2_ENTRY=l3q DRY_UNITON=1;; esac
   DRY_FAULT=$fault bash "$here/tools/v2-xbox.sh" run "$S/out-$name" > "$S/log-$name.txt" 2>&1; rc=$?
   got=$(grep -m1 -E 'RESULT|REFUSED' "$S/log-$name.txt")
   ran=$(grep -o 'STEP [a-z]*' "$S/log-$name.txt" | cut -d' ' -f2 | tr '\n' ',')
@@ -46,12 +49,20 @@ crash|avtest:2:crash||1|crash entries are not the named
 ill|yield:1:ill||1|FAIL yield: a crash report, an Illegal-instruction line, a mismatch
 hot|avtest:1:hot||1|FAIL avtest stopped: SC-1: CPU 81.00 C reached
 down|cold:1:down||1|FAIL cold: SSH did not answer
-avmigonly|none|only-avmig|0|PASS V2 out-avmigonly: avmig, 3 of 3
+avmigonly|none|only-avmig|0|PASS V2 out-avmigonly (l3v): avmig, 3 of 3
 avmigonlycrc|avmig:2:crc|only-avmig|1|32 of 33 lines equal
 avmigmism|avmig:1:mismatch|only-avmig|1|a mismatch or refusal counter
 avmigcoldref|avmig:2:coldref|only-avmig|1|a mismatch or refusal counter
 coldmism|cold:1:mismatch||1|FAIL cold: a crash report
 avmigother|avmig:1:othercrash|only-avmig|1|FAIL avmig: the crash entries are not the named
+q2pass|none|l3q|0|PASS V2 out-q2pass (l3q)
+q2onl3t|none|l3q-on-l3t|2|XenonAltiVecUnitOn is not 1
+q2vec1|none|l3q-vec1|2|not '0 3' (l3q)
+q2est|avtest:a:estout|l3q|1|estimate lines 387 of 388 equal to l3v's
+q2vsl|avtest:a:vsl|l3q|1|33033 of 33034 lines equal
+q2notmine|avtest:2:notmine0|l3q|0|PASS V2 out-q2notmine (l3q)
+q2self|avtest:1:selfnoacc|l3q|1|crash entries are not the named
+q2novec_l3v|none|novec|2|not '1 3'
 CASES
 echo "DRY $ok of $n as designed (outputs in $S)"
 [ $ok = $n ]

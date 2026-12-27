@@ -17,6 +17,9 @@
 # more than 5.00 C within 60 s, kills the programs and stops the run.
 # Exit: 0 PASS, 1 FAIL or stopped, 2 a step could not run, 3 refused (no claim, a build that is not the G5's).
 # V2_STEPS may name a subset of the four steps, in this order (for example V2_STEPS=avmig), on the lead's word.
+# V2_ENTRY=l3q: Q2 of row 232 (the entry l3q: AltiVec usable, hw.vectorunit hidden). It wants hw.vectorunit 0 and
+# XenonAltiVecUnitOn 1, runs avmig with -f, judges avtest's estimates against l3v's of 12-27 and avmig's
+# hw.vectorunit line as 0, and records RefusedNotMine without judging it (the row's criteria).
 # Dry run: tools/v2dry/run-dry.sh sets SSH, DESK and V2_SLEEP to stubs. Never against the Xbox without the claim.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -46,7 +49,7 @@ if [ -z "${V2_FROZEN:-}" ]; then
   mkdir -p "$out/frozen/ref" "$out/frozen/bin" || exit 2
   cp "$0" "$here/tools/v2-judge.py" "$out/frozen/" && \
   cp "$here/b2b/reference/g5-cold.txt" "$here/b2b/reference/g5-yield.txt" "$here/reference/g5.txt" \
-     "$here/avmig/reference/g5-t6-n20000.txt" "$out/frozen/ref/" && \
+     "$here/avmig/reference/g5-t6-n20000.txt" "$here/reference/l3v-2026-12-27-estimates.txt" "$out/frozen/ref/" && \
   cp "$here/out/v2/bin/b2b" "$here/out/v2/bin/avtest" "$here/out/v2/bin/avmig" "$out/frozen/bin/" || {
     echo "REFUSED: the frozen copies could not be made"; exit 3; }
   out=$(cd "$out" && pwd)
@@ -92,7 +95,7 @@ for t0, old in rows[:-1]:
 print("OK")' "$1"; }
 cmp_snaps() { python3 -I -c '
 import sys
-step = sys.argv[3]
+step, entry = sys.argv[3], sys.argv[4]
 def rd(p):
     c, cr, ill, hw = {}, {}, None, None
     for l in open(p):
@@ -116,7 +119,11 @@ print("CRASHES new or grown %d, of these programs %d, new EXC_BAD_INSTRUCTION %d
 nm0, nm1 = c0.get("XenonAltiVecRefusedNotMine"), c1.get("XenonAltiVecRefusedNotMine")
 nm_want = 3 if step == "avtest" else 0
 nm_ok = nm0 is not None and nm1 is not None and nm1 - nm0 == nm_want
-print("NOTMINE " + ("RefusedNotMine +%d (want +%d)" % (nm1 - nm0, nm_want) if nm0 is not None and nm1 is not None else "RefusedNotMine could not be read") + ("" if nm_ok else ": FAIL"))
+if entry == "l3q":
+    print("NOTMINE " + ("RefusedNotMine +%d" % (nm1 - nm0) if nm0 is not None and nm1 is not None else "RefusedNotMine could not be read") + " (recorded, not judged in Q2)")
+    nm_ok = True
+else:
+    print("NOTMINE " + ("RefusedNotMine +%d (want +%d)" % (nm1 - nm0, nm_want) if nm0 is not None and nm1 is not None else "RefusedNotMine could not be read") + ("" if nm_ok else ": FAIL"))
 ill = (int(i1) - int(i0)) if (i0 or "").isdigit() and (i1 or "").isdigit() else None
 print("ILLEGAL " + ("+%d" % ill if ill is not None else "not readable (%s, %s)" % (i0, i1)))
 print("SAMEBOOT " + ("yes" if h0 == h1 and h0 else "NO (%s, %s)" % (h0, h1)))
@@ -124,7 +131,7 @@ guard = ["XenonAltiVecMismatch", "XenonAltiVecRefusedNoVec", "XenonAltiVecRefuse
 risen = [k.replace("XenonAltiVec", "") for k in guard if d.get(k, 0) != 0]
 cnt_ok = bool(c0) and bool(c1) and not risen
 print("GUARD " + ("the mismatch and refusal counters +0 (%d read)" % len(guard) if cnt_ok else "FAIL: " + (", ".join(risen) + " rose" if risen else "the counters could not be read")))
-sys.exit(1 if (new or mine or bad > 0 or (ill or 0) > 0 or h0 != h1 or not h0 or not cnt_ok or not nm_ok) else 0)' "$1" "$2" "$3"; }
+sys.exit(1 if (new or mine or bad > 0 or (ill or 0) > 0 or h0 != h1 or not h0 or not cnt_ok or not nm_ok) else 0)' "$1" "$2" "$3" "${V2_ENTRY:-l3v}"; }
 crash_new() {  # the bytes each crash report gained between two reads, into $3, each file's after '=== FILE name'
   : > "$3"
   python3 -I -c '
@@ -153,12 +160,19 @@ ssh_ok() {  # after a step: SSH back within 5 min, else nothing more on the Xbox
 snap before
 hw=$(grep -m1 '^HW ' "$out/before.txt")
 set -- $hw
-[ "${2:-}" = 1 ] && [ "${3:-}" = 3 ] || { res "FAIL before the start: hw.vectorunit and hw.ncpu are '${2:-} ${3:-}', not '1 3'"; exit 2; }
+if [ "${V2_ENTRY:-l3v}" = l3q ]; then
+  [ "${2:-}" = 0 ] && [ "${3:-}" = 3 ] || { res "FAIL before the start: hw.vectorunit and hw.ncpu are '${2:-} ${3:-}', not '0 3' (l3q)"; exit 2; }
+  grep -q '^CNT XenonAltiVecUnitOn = 1$' "$out/before.txt" || { res "FAIL before the start: XenonAltiVecUnitOn is not 1: not l3q (l3t has no such property)"; exit 2; }
+  AVMIG_F='-f '; EST_ARG="--estimates=$F/ref/l3v-2026-12-27-estimates.txt"; HID_ARG=--hidden
+else
+  [ "${2:-}" = 1 ] && [ "${3:-}" = 3 ] || { res "FAIL before the start: hw.vectorunit and hw.ncpu are '${2:-} ${3:-}', not '1 3'"; exit 2; }
+  AVMIG_F=''; EST_ARG=''; HID_ARG=''
+fi
 t=$(temps "$out/before.txt")
 case "$t" in *-*) res "FAIL before the start: the four temperatures are '$t' (SC-1 cannot be watched)"; exit 2;; esac
 echo "$(date +%s) $t" > "$out/temps.txt"
 v=$(sc1 "$out/temps.txt"); case "$v" in BREAK*) res "FAIL before the start: SC-1 ${v#BREAK }"; exit 1;; esac
-say "before: hw.vectorunit 1, hw.ncpu 3; temperatures CPU GPU eDRAM chassis $t (hundredths of a degree C)"
+say "before: entry ${V2_ENTRY:-l3v}, hw.vectorunit $2, hw.ncpu 3; temperatures CPU GPU eDRAM chassis $t (hundredths of a degree C)"
 bash "$DESK" state altivec > "$out/state-before.txt" 2>&1
 say "boot: $(grep -m1 -i booted "$out/state-before.txt" | cut -c1-160)"
 
@@ -179,7 +193,7 @@ for step in ${V2_STEPS:-cold yield avtest avmig}; do
     cold)   cmd='./b2b -cold';  ref=g5-cold.txt;  lim=120 ;;
     yield)  cmd='./b2b -yield'; ref=g5-yield.txt; lim=120 ;;
     avtest) cmd='./avtest';     ref=g5.txt;       lim=300 ;;
-    avmig)  cmd='./avmig -t 6 -n 20000 -D 300'; ref=g5-t6-n20000.txt; lim=360 ;;
+    avmig)  cmd="./avmig ${AVMIG_F}-t 6 -n 20000 -D 300"; ref=g5-t6-n20000.txt; lim=360 ;;
   esac
   say "STEP $step: three copies of '$cmd' started together (limit ${lim} s)"
   X $((lim + 30)) "cd $RD && t0=\$(date +%s) && for k in 1 2 3; do $cmd > $step-\$k.txt 2> $step-\$k.err & echo \$! > $step-\$k.pid; done; for k in 1 2 3; do wait \$(cat $step-\$k.pid); echo \$? > $step-\$k.rc; done; echo \"secs \$((\$(date +%s) - t0))\"" \
@@ -200,7 +214,8 @@ for step in ${V2_STEPS:-cold yield avtest avmig}; do
   snap "after-$step"
   secs=$(sed -n 's/^secs //p' "$out/$step-session.txt" | head -1)
   say "$step: ${secs:-?} s on the Xbox (ssh exit $sx); temperatures $(temps "$out/after-$step.txt")"
-  python3 -I "$F/v2-judge.py" "$step" "$F/ref/$ref" "$out/$step" | tee -a "$L" | sed 's/^/  /'
+  case $step in avtest) jx=$EST_ARG;; avmig) jx=$HID_ARG;; *) jx='';; esac
+  python3 -I "$F/v2-judge.py" "$step" "$F/ref/$ref" "$out/$step" $jx | tee -a "$L" | sed 's/^/  /'
   j=${PIPESTATUS[0]}
   cmp_snaps "$out/$prev.txt" "$out/after-$step.txt" "$step" | tee -a "$L" | sed 's/^/  /'
   c=${PIPESTATUS[0]}
@@ -215,5 +230,5 @@ for step in ${V2_STEPS:-cold yield avtest avmig}; do
   steps=$((steps + 1))
 done
 bash "$DESK" state altivec > "$out/state-after.txt" 2>&1
-res "PASS V2 $tag: ${V2_STEPS:-cold yield avtest avmig}, 3 of 3 copies each equal to the G5, exit 0, 0 SIGILL, no crash entry but avtest's named self-test entries, RefusedNotMine as named, the same boot"
+res "PASS V2 $tag (${V2_ENTRY:-l3v}): ${V2_STEPS:-cold yield avtest avmig}, 3 of 3 copies each equal to the G5, exit 0, 0 SIGILL, no crash entry but avtest's named self-test entries, RefusedNotMine as named, the same boot"
 exit 0

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """V2 of queue row 224, and of a second S1: judges one step's three copies against the G5's reference.
 
-    v2-judge.py STEP REFERENCE DIR
+    v2-judge.py STEP REFERENCE DIR [--estimates=FILE] [--hidden]
     v2-judge.py crash STEP DIR
 
 STEP is cold, yield, avtest or avmig. DIR holds STEP-1.txt to STEP-3.txt and STEP-1.rc to STEP-3.rc (the exit
@@ -23,6 +23,13 @@ decision 82 on altivec/docs/ALTIVEC-TO-DEFAULT.md, section 9 (D1, V2 for a secon
     avmig        every line equal to the reference's, except the S line (the time) and the
                  'I hw.model' line (the machine's name)
     every copy   exit 0; an exit of 132 is named SIGILL
+
+  Q2 of row 232 (the entry l3q, AltiVec usable but hw.vectorunit hidden; the row's criteria):
+    avtest --estimates=FILE   every line that does not start with '#' and is not one of the four estimates
+                 equal to the G5's (vsl and vsr included: on l3v they equalled the G5's), and the estimate lines
+                 byte for byte equal to FILE's (l3v's of 12-27); no D1, no byte-identity demanded (shown)
+    avmig --hidden            as avmig, and the 'I hw.vectorunit' line set aside from the G5 comparison but
+                 required to read 0 (the hidden answer) in each copy
 
     crash        DIR/crash-new.txt holds the bytes the crash reports gained over the step, each file's part after
                  a line '=== FILE name'; DIR/STEP-1.pid to STEP-3.pid hold the copies' PIDs. Over avtest: exactly
@@ -61,12 +68,14 @@ def op_of(l):
     return l.split(' ', 1)[0]
 
 
-def keep(step, ls):
+def keep(step, ls, est_ref=None, hidden=False):
     if step in ('cold', 'yield'):
         return [l for l in ls if not l.startswith('#')]
     if step == 'avtest':
-        return [l for l in ls if not l.startswith('#') and op_of(l) not in SET_ASIDE + EST]
-    return [l for l in ls if not l.startswith('S\t') and not l.startswith('I\thw.model\t')]
+        aside = EST if est_ref is not None else SET_ASIDE + EST
+        return [l for l in ls if not l.startswith('#') and op_of(l) not in aside]
+    return [l for l in ls if not l.startswith('S\t') and not l.startswith('I\thw.model\t')
+            and not (hidden and l.startswith('I\thw.vectorunit\t'))]
 
 
 # estcmp.py's arithmetic
@@ -168,13 +177,14 @@ def d1(ref_est, got_est, ins):
     return n, c1, c2, worst, bad
 
 
-def judge(step, refp, d):
+def judge(step, refp, d, est_refp=None, hidden=False):
     try:
         refraw = lines(refp)
+        est_ref = lines(est_refp) if est_refp else None
     except OSError as e:
         print('%s FAIL the reference cannot be read: %s' % (step, e))
         return 2
-    ref = keep(step, refraw)
+    ref = keep(step, refraw, est_ref, hidden)
     ref_est = [l for l in refraw if not l.startswith('#') and op_of(l) in EST]
     ins = dict(l.split(' ', 2)[1:3] for l in refraw if l.startswith('in ') and len(l.split(' ', 2)) == 3)
     why, md5s = [], {}
@@ -188,10 +198,18 @@ def judge(step, refp, d):
             print('copy %d: missing (%s)' % (k, e))
             why.append('copy %d missing' % k)
             continue
-        got = keep(step, raw)
+        got = keep(step, raw, est_ref, hidden)
         same = sum(1 for a, b in zip(ref, got) if a == b)
         note, est_bad = '', []
-        if step == 'avtest':
+        if step == 'avtest' and est_ref is not None:
+            got_est = [l for l in raw if not l.startswith('#') and op_of(l) in EST]
+            eq = sum(1 for a, b in zip(est_ref, got_est) if a == b)
+            note = ', estimate lines %d of %d equal to l3v\'s' % (eq, len(est_ref))
+            if eq != len(est_ref) or len(got_est) != len(est_ref):
+                why.append('copy %d: estimate lines %d of %d equal to l3v\'s%s' % (
+                    k, eq, len(est_ref), '' if len(got_est) == len(est_ref) else ' (the copy has %d)' % len(got_est)))
+                est_bad = ['l3v: %s | copy: %s' % (a[:70], b[:70]) for a, b in zip(est_ref, got_est) if a != b]
+        elif step == 'avtest':
             set_aside = sum(1 for l in raw if not l.startswith('#') and op_of(l) in SET_ASIDE)
             got_est = [l for l in raw if not l.startswith('#') and op_of(l) in EST]
             n, c1, c2, worst, est_bad = d1(ref_est, got_est, ins)
@@ -205,8 +223,11 @@ def judge(step, refp, d):
             if len(c2) != CASE2_PER_COPY:
                 why.append('copy %d: case 2 of D1 %d times, not %d' % (k, len(c2), CASE2_PER_COPY))
         if step == 'avmig':
-            extra = [l for l in raw if l.startswith('S\t') or l.startswith('I\thw.model\t')]
+            extra = [l for l in raw if l.startswith('S\t') or l.startswith('I\thw.model\t')
+                     or (hidden and l.startswith('I\thw.vectorunit\t'))]
             note = ', set aside: ' + ' | '.join(l.replace('\t', ' ') for l in extra)
+            if hidden and [l for l in raw if l.startswith('I\thw.vectorunit\t')] != ['I\thw.vectorunit\t0']:
+                why.append('copy %d: the I hw.vectorunit line is not exactly one reading 0' % k)
         sig = ' (SIGILL)' if rc == '132' else (' (signal %d)' % (int(rc) - 128) if rc.isdigit() and int(rc) > 128 else '')
         print('copy %d: exit %s%s, %d of %d lines equal to the G5%s%s' % (
             k, rc, sig, same, len(ref), '' if len(got) == len(ref) else ' (the copy has %d)' % len(got), note))
@@ -220,7 +241,10 @@ def judge(step, refp, d):
             why.append('copy %d exit %s%s' % (k, rc, sig))
         if same != len(ref) or len(got) != len(ref):
             why.append('copy %d %d of %d lines equal' % (k, same, len(ref)))
-    if step == 'avtest' and len(md5s) == 3:
+    if step == 'avtest' and len(md5s) == 3 and est_ref is not None:
+        print('copies 1 to 3 %s (shown, not judged in Q2)' % (
+            'byte-identical (md5 %s)' % md5s[1][:8] if len(set(md5s.values())) == 1 else 'not byte-identical'))
+    elif step == 'avtest' and len(md5s) == 3:
         if len(set(md5s.values())) != 1:
             why.append('the three outputs are not byte-identical (%s)' % ', '.join(
                 '%d %s' % (k, md5s[k][:8]) for k in sorted(md5s)))
@@ -230,7 +254,9 @@ def judge(step, refp, d):
         print('%s FAIL %s' % (step, '; '.join(why)))
         return 1
     tail = ''
-    if step == 'avtest':
+    if step == 'avtest' and est_ref is not None:
+        tail = ', the %d estimate lines equal to l3v\'s in each' % len(est_ref)
+    elif step == 'avtest':
         tail = ', byte-identical, the four estimates within D1 (case 2 exactly %d in each)' % CASE2_PER_COPY
     print('%s PASS 3 of 3 copies exit 0, %d of %d lines equal in each%s' % (step, len(ref), len(ref), tail))
     return 0
@@ -344,11 +370,16 @@ def crash(step, d):
 
 
 def main():
-    a = sys.argv[1:]
-    if len(a) == 3 and a[0] == 'crash' and a[1] in ('cold', 'yield', 'avtest', 'avmig'):
+    a = [x for x in sys.argv[1:] if not x.startswith('--')]
+    opt = [x for x in sys.argv[1:] if x.startswith('--')]
+    est = [x.split('=', 1)[1] for x in opt if x.startswith('--estimates=')]
+    hidden = '--hidden' in opt
+    if [x for x in opt if not x.startswith('--estimates=') and x != '--hidden']:
+        a = []
+    if len(a) == 3 and a[0] == 'crash' and a[1] in ('cold', 'yield', 'avtest', 'avmig') and not opt:
         return crash(a[1], a[2])
     if len(a) == 3 and a[0] in ('cold', 'yield', 'avtest', 'avmig'):
-        return judge(a[0], a[1], a[2])
+        return judge(a[0], a[1], a[2], est[0] if est else None, hidden)
     print('\n'.join(__doc__.strip().splitlines()[2:4]))
     return 2
 

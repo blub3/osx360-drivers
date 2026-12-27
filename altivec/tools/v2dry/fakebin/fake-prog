@@ -29,7 +29,8 @@ case $st in
       mine && [ "$kind" = selfextra ] && entry $pid 'EXC_BAD_ACCESS (0x0001)' 'Codes:      KERN_INVALID_ADDRESS (0x0001) at 0x00000100' '0x00005bf8 av_stubs + 256'
     } | flock "$DRY_HOME/lock" tee -a "$CR/avtest.crash.log" > /dev/null
     n=1; mine && [ "$kind" = notmine0 ] && n=0; mine && [ "$kind" = notmine2 ] && n=2; bump $n ;;
-  avmig) sed -e 's/^I\thw.model\t.*/I\thw.model\tXbox360,1/' -e '/^E\t/i S\t61.20 s\t1961 iterations/s' "$R/g5-t6-n20000.txt" > $DRY_HOME/o.$$.o ;;
+  avmig) if [ "${DRY_VEC:-1}" != 1 ] && [ "${1:-}" != -f ]; then echo "avmig: hw.vectorunit is ${DRY_VEC}: refused (-f runs it)" >&2; exit 4; fi
+         sed -e 's/^I\thw.model\t.*/I\thw.model\tXbox360,1/' -e "s/^I\thw.vectorunit\t.*/I\thw.vectorunit\t${DRY_VEC:-1}/" -e '/^E\t/i S\t61.20 s\t1961 iterations/s' "$R/g5-t6-n20000.txt" > $DRY_HOME/o.$$.o ;;
 esac
 rc=0
 if mine; then
