@@ -1,0 +1,16 @@
+11:12:21 START V2 l3v-2b (frozen copy b68479fc, judge 3ee1ed5b)
+11:12:22 before: hw.vectorunit 1, hw.ncpu 3; temperatures CPU GPU eDRAM chassis 7265 6914 6403 4219 (hundredths of a degree C)
+11:12:23 boot: booted 12-27 10:58:57; firmware handle 07e69a14; kboot.conf 87ed5ab21beaecb2e5734acc7c1e253b default=l3t; drivers: XenonPlatform XenosAccel XenonPCI XenonFrameb
+11:12:26 staged ~/osx360-altivec/v2/l3v-2b: b2b 46ec0183, avtest dd5f33e7, avmig f994b8b4, equal to the G5's builds
+11:12:31 STEP avmig: three copies of './avmig -t 6 -n 20000 -D 300' started together (limit 360 s)
+11:12:55 avmig: 11 s on the Xbox (ssh exit 0); temperatures 7385 6945 6413 4222
+copy 1: exit 0, 33 of 33 lines equal to the G5, set aside: I hw.model Xenon | S 11.46 s 10475 iterations/s
+copy 2: exit 0, 33 of 33 lines equal to the G5, set aside: I hw.model Xenon | S 11.46 s 10470 iterations/s
+copy 3: exit 0, 33 of 33 lines equal to the G5, set aside: I hw.model Xenon | S 11.46 s 10473 iterations/s
+avmig PASS 3 of 3 copies exit 0, 33 of 33 lines equal in each
+COUNTERS EmulatedUser+360000 ColdClaimed+90985 Mismatch+0 RefusedNoVec+0 RefusedIntsOn+0 ColdRefused*+0
+CRASHES new or grown 0, of these programs 0, new EXC_BAD_INSTRUCTION 0
+ILLEGAL +0
+SAMEBOOT yes
+GUARD the mismatch and refusal counters +0 (11 read)
+11:12:56 RESULT PASS V2 l3v-2b: avmig, 3 of 3 copies each equal to the G5, exit 0, 0 SIGILL, 0 new crash reports, the same boot
