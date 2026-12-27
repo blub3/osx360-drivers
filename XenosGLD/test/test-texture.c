@@ -163,6 +163,8 @@ static void blocksSame(const XenosTextureLevel *l, XenosTextureBase base, const 
 /* ---- Compressed levels (2026-12-27): DXT1 (RGB and RGBA), DXT3 and DXT5 against texture-ref.h's decoder and against values
    worked out by hand from the extension's formulas. ---- */
 static unsigned gDxtLevels, gDxtTexels, gDxtChains, gDxtVectors;
+static uint32_t gFrameDxt;   /* frame(): 0, or the compressed format of every level of the frame's texture */
+static const char *frame(uint32_t seed);
 static uint32_t dxtSeed = 83;
 static uint32_t dxtRnd(uint32_t n) { dxtSeed = dxtSeed * 1664525u + 1013904223u; return (dxtSeed >> 8) % n; }
 
@@ -351,6 +353,24 @@ static void partDxt(void) {
   }
   printf("dxt: %u hand-made blocks, %u levels (%u texels) and %u chains down to 1x1 against the reference decoder\n", gDxtVectors,
          gDxtLevels, gDxtTexels, gDxtChains);
+  {
+    /* frames as part 3's, the texture compressed: read from the container, checked, converted, drawn by the GPU model and
+       compared with GL's rule on the reference decoder's texels */
+    const unsigned framesBefore = gFrames, pixelsBefore = gPixels, trilinearBefore = gTrilinear;
+    unsigned tried = 0;
+    for (int f = 0; f < 4; f++) {
+      gFrameDxt = formats[f];
+      for (uint32_t seed = 5001; seed <= 5300; seed++, tried++) {
+        const char *e = frame(seed);
+        expect(e == NULL, e ? e : "", seed, formats[f]);
+      }
+    }
+    gFrameDxt = 0;
+    printf("dxt: %u of %u frames with a compressed texture drawn by the model (%u pixels compared, %u frames with two levels)\n",
+           gFrames - framesBefore, tried, gPixels - pixelsBefore, gTrilinear - trilinearBefore);
+    expect(gFrames - framesBefore >= tried / 2 && gPixels - pixelsBefore >= 100000, "dxt: frames drawn often", gFrames - framesBefore,
+           gPixels - pixelsBefore);
+  }
 }
 
 static const char *frame(uint32_t seed) {
@@ -374,6 +394,16 @@ static const char *frame(uint32_t seed) {
   base = rnd(XT_BASES);
   t.internal = kInternal[base];
   t.client = (int)rnd(3) == 0;
+  if (gFrameDxt) {
+    /* a compressed texture: every level's format word the code; the internal word an RGB or RGBA format, the code's base
+       (with the code itself there xenos_fragment_key refuses: xenos_fragment.c's glBase does not know it) */
+    static Source compressed;
+    compressed.format = gFrameDxt; compressed.type = 0; compressed.bytes = 4;
+    t.source = &compressed;
+    base = gFrameDxt == 0x83f0 ? XT_RGB : XT_RGBA;
+    t.internal = kInternal[base];
+    t.client = 0;
+  }
   t.base = t.levels > 1 && rnd(3) == 0 ? 1 : 0;
   t.maxLevel = rnd(3) ? 1000 : t.base + rnd(p + 1);
   t.wrapS = wraps[rnd(4)]; t.wrapT = wraps[rnd(4)];
@@ -388,9 +418,17 @@ static const char *frame(uint32_t seed) {
     if (t.client && t.source->bytes != 3) row = (w * t.source->bytes + 3) / 4 * 4 / t.source->bytes;   /* 4-byte alignment */
     if (t.client && t.source->bytes == 3 && w * 3 % 4) row = w;          /* (refused by the check) */
     t.row[k] = row;
+    if (gFrameDxt) {                           /* random blocks; the row word 0 (not asked) */
+      const uint32_t blockBytes = dxtImageBytes(gFrameDxt, w, h);
+      t.row[k] = 0;
+      for (uint32_t i = 0; i < blockBytes; i++) pictures[k][i] = (uint8_t)rnd(256);
+      for (uint32_t yy = 0; yy < h; yy++)
+        for (uint32_t xx = 0; xx < w; xx++) texels[k][yy * w + xx] = dxtWord(gFrameDxt, (int)base, pictures[k], w, xx, yy);
+    } else {
     for (uint32_t i = 0; i < row * h * t.source->bytes; i++) pictures[k][i] = (uint8_t)rnd(256);
     for (uint32_t yy = 0; yy < h; yy++)
       for (uint32_t xx = 0; xx < w; xx++) texels[k][yy * w + xx] = texel(t.source, (int)base, pictures[k] + (yy * row + xx) * t.source->bytes);
+    }
     levels[k].width = (int)w; levels[k].height = (int)h; levels[k].texels = texels[k];
     levels[k].border = (uint32_t)floor(t.border[3] * 255 + 0.5) << 24 | (uint32_t)floor(t.border[0] * 255 + 0.5) << 16 |
                        (uint32_t)floor(t.border[1] * 255 + 0.5) << 8 | (uint32_t)floor(t.border[2] * 255 + 0.5);
