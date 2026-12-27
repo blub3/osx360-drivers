@@ -133,6 +133,17 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 05:53–05:55: row 220 step 0: the second game must start windowed
+
+- `aac-fs.sh` (5e6bea6), on the lead's word for step 0 only, under gpu's claim on ft6. The check program with r50e and
+  `accelerated 0x100` naming only itself: windowed at depth 16, 24, 32 all lists found (0x20248, accelerated 1, no
+  recovery 1, stencil 8, context made); with AGL_FULLSCREEN no list found at any depth, and the GLD logs say
+  "accelerated-choose 0 0": Apple's chooser itself returns no full-screen format, so the bit has nothing to mark. As on the
+  G5. Conf and folder removed, HEALTH PASS. No game started.
+- **Next step (for the morning):** row 217 (the owner's play with r50d `streams shared`); row 220 with the owner, windowed
+  (B3 required); the 15,360-word kernel (decision 73); way (b) for the menus' depth. gpu stops for the night; nothing of
+  gpu's is on the Xbox (desk released 05:54).
+
 ### 2026-12-27 05:51–05:52: the second game's first start, written as queue row 220; the night's end
 
 - **A fact about Apple's loader (row 219):** AGL/CGL takes AGL_ACCELERATED (73) out of the list before it calls a
