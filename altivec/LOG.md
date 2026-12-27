@@ -2667,3 +2667,17 @@ option, the scanner behaves as before.
   - A G5 tool reads the word at symbol + offset in the G5's copy of that file and says whether it is a vector
     word.
   - Commit; report to the lead at 18:58 in five lines.
+- **2026-12-27 18:33, QD0's G5 half built** (`altivec/to-default` `2ceb361`, pushed).
+  - `qd0-parse.py`'s `E` lines carry frame 0's image path. `tools/qd0-g5word.py` reads the word at symbol + offset
+    in the G5's Tiger and says TRAP22, vector or scalar.
+  - Tried on the G5: CoreGraphics' `_layer_blit_stack_scanline_altivec + 1724` is `vmhraddshs` (TRAP22), `+ 0` is
+    scalar, and both an offset past the function and an unknown symbol fail. One fault in the saved-output mode
+    (argument count) was fixed before the commit.
+  - Both dry runs again: QD0 16 of 16, `sccost` 13 of 13. No disassembly committed (it stays in the G5 folder
+    `sccost/cg-blit.txt` and in scratch).
+- **Next step** (18:34, for after the 18:58 report; each on the lead's word):
+  1. QD0's look on an `l3t` boot with the desk free: `tools/qd0-look.sh out/qd0/l3t-1` from `altivec/` of
+     `altivec/to-default` `2ceb361`. Match the dates to the desk log's boots, and read each `l3t` entry's word with
+     `qd0-g5word.py`.
+  2. `sccost` on Tiger once, as a try: copy it to `~/osx360-altivec/sccost/` and run it on the `l3t` boot.
+  3. Q2 on `l3q` in row 232's sitting, as already logged.
