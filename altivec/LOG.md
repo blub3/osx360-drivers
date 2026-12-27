@@ -2186,5 +2186,9 @@ The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:
     entries). So the vector candidates are timed on the G5 only.
   - Rows 142 and 143 measured scalar speed, not copies.
 
-  Checks pass on the G5. Next: time it on the G5 once the G5 is idle (load 2.4 at 03:48 from other threads' work), write
-  the queue row, and run on the Xbox only when the desk is free.
+  Checks pass on the G5. The runner `copybench-run.sh` passed its dry run, 9 of 9 (`1f400d6`). Queue row 207 is written
+  (03:51).
+  Next:
+  - The G5 timing: `gpu-work/copybench/g5-1227-0350`, started 03:50; it waits up to 150 minutes for an idle G5.
+  - Row 207 on the Xbox only in a free slot after gpu's demo rows, with nothing beside it.
+  - Then the result document, and the notes for `gpu` and `gpusys`.
