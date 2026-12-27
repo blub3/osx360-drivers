@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-27 18:22 to 18:38: runs into addBatch (branch gpu/raster-runs), rows 234 written, the r_primitives question
+### 2026-12-27 18:22 to 18:36: runs into addBatch (branch gpu/raster-runs), row 234 written, the r_primitives question
 
 - **gpu/raster-runs b329c35** (from this branch's 20eee77): drawOne gives addBatch a run of triangles of one binding
   once instead of each triangle. Host test-raster PASS three ways; the replay's hashes equal for lod 0 and 1 and parts
