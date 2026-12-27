@@ -133,6 +133,28 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 18:22 to 18:38: runs into addBatch (branch gpu/raster-runs), rows 234 written, the r_primitives question
+
+- **gpu/raster-runs b329c35** (from this branch's 20eee77): drawOne gives addBatch a run of triangles of one binding
+  once instead of each triangle. Host test-raster PASS three ways; the replay's hashes equal for lod 0 and 1 and parts
+  15360, 7680, 2000, 600; G5 with lod gpu 6.49 -> 6.22 ms a frame's calls (-4 %). Small, because a drawing has 1.5
+  triangles on average in demo frame 50 (2,116 triangles in 1,431 drawings): the cost is per drawing (4.3 us on the
+  G5). On its own branch so row 231 merges what was tested: this branch's xenos_raster.c compiles to the same machine
+  code as ef0e136 on the host (the stage macros are empty without -DXR_STAGE_TIMES).
+- What is per drawing, host profile with lod gpu: xenos_texture_read (the texture object's 13 levels read every
+  drawing) is the largest callee, then the vertex reads, addBatch, the memo start. xenos_texture.c is gpu-dxt's file
+  until its branch is back: a cached read comes after it.
+- (a), the vertex work into a shader, reaches only the vertex writes (15 % on the G5): not the next cut.
+- **r_primitives** (the lead's question): in id's GPL renderer, R_DrawElements draws a surface as strips by
+  glArrayElement (1, the slot-13 strips) or as one glDrawElements of triangles (2, slot 18); 0 picks 2 when compiled
+  vertex arrays exist. Read from the public source, not checked against the Mac binary. q3-demo-run.sh (20eee77) has
+  Q3_DEMO_PRIMITIVES and Q3_DEMO_RECORD; queue row 234 (on row 231's mf2 boot, after its criteria): the live map's
+  version 3 recording, then the demo with the config's value, 1 and 2; frozen in gpu-work/frozen/d234, dry runs
+  0 ssh calls.
+- Next step: row 231 and row 234 on the mf2 boot (the lead's word after the owner's); on row 234's recording the
+  replay's per-drawing split; after gpu-dxt's branch, a cached texture read; then fewer drawings (the game's
+  setting, or joining the game's small strips of one state in the glue) by row 234's numbers.
+
 ### 2026-12-27 16:05 to 17:38: the census by call kind, a drawing's cost by stage; row 231 ready
 
 - Census (row 230's slot lines, total calls over swaps): the live map about 4,400 element drawings (slot 18) and
