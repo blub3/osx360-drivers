@@ -655,7 +655,7 @@ static void publishAltiVecEmulation(XenonPE *pe) {
   {
     // The processor's feature word as Tiger keeps it in SPRG2 (start.s:252-256; every processor's is the
     // boot processor's, cpu.c:227): pfAltivec (0x40000000) on means Tiger gives a process the vector unit,
-    // whatever hw.vectorunit answers. Lets a script tell l3a (on, hidden) from l3t (off).
+    // whatever hw.vectorunit answers. Lets a script tell l3q (on, hidden) from l3t (off).
     UInt32 features;
 
     __asm__ volatile ("mfsprg %0,2" : "=r" (features));
