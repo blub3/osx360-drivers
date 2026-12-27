@@ -2345,6 +2345,40 @@ The job came after row 225 (V4 FAIL 4 of 8: text drawing 94.5 times slower with 
   - The Xbox-only Mach-O files of the 2,921 candidates are named as not read until their magic check has run.
 - A static count is not an execution count. The result says so.
 
+**The counted scan, 13:46:18 to 13:54:30 on the G5** (`vecscan.py` of `f9e2ff8`, `--files` with the 3,301 paths,
+`--noclosure`, ppc slices; at `nice 10`, load about 1):
+
+- **X1 PASS** (13:44:58 to 13:46:07). The 12-12 start list gives `files.tsv`, `funcs.tsv`, `mnemonics.tsv`,
+  `list.tsv` and `missing.txt` byte-identical to `tiger2`.
+- **X2 PASS.** 3,247 functions and 288 file-form pairs were compared, with 0 differing. The totals are 19,087 in
+  each table.
+- **X3 FAIL as written, 2 of 3** (the 3 files with the most of the 22).
+  - XUL (Aquafox) and iDVD: `otool -tv` equals the scanner form by form. CoreGraphics and ATS, counted besides, also
+    equal it.
+  - QuickTimeComponents: `otool -tv` gives 2,131, the scanner 2,251.
+- **The cause, read:** the 120 more words lie in its `__TEXT,__const`.
+  - That section has the flag 0x400 (some instructions), and the scanner reads every section so flagged.
+  - The words follow data symbols: `_sJPEGyuvrgbTables`, `_yuvs_y_bias`, zlib's `_lenfix`, `_XC_WB_SRCRB_7600` and
+    others. So they are data tables that decode as words of the 22, not code.
+  - Counted per section in the 46 files with the 22, `__text` alone holds exactly `otool`'s count for
+    QuickTimeComponents.
+  - The only other words outside `__text` are 60 in `__textcoal_nt`, which is coalesced code. `otool -tv` does not
+    show that section.
+- **X4:** not done yet. The Xbox went down at 13:43 for `r64`, before the 3 differing files could be read again.
+
+**Correction, criteria written at 14:00, before the corrected scan.** `vecscan.py --code-only` reads only sections
+flagged as pure instructions and the sections named `__text`, `__textcoal_nt` and `__coalesced_text`. Without the
+option, the scanner behaves as before.
+
+- **X1c.** Without `--code-only`, the 12-12 start list again gives the `tiger2` files byte for byte.
+- **X2c.** As X2, on the `--code-only` scan.
+- **X3c.** For QuickTimeComponents, XUL, iDVD, CoreGraphics and ATS, `--code-only`'s count of the 22 equals, form
+  by form:
+  - `otool -tv`'s lines;
+  - plus `otool -v -s __TEXT __textcoal_nt`'s lines, where that section exists.
+- **X3d.** In the 46 files, `--code-only`'s total of the 22 is the full scan's total minus the 120 words of
+  QuickTimeComponents' `__const`: 18,967.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec

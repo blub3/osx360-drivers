@@ -11,6 +11,11 @@
 #     OUTDIR files.tsv, funcs.tsv, mnemonics.tsv, forms22.tsv, list.tsv,
 #            missing.txt are written there
 #     --noclosure  read only the files named, not the libraries they load
+#     --code-only  read only sections marked as pure instructions, and those named
+#                  __text, __textcoal_nt or __coalesced_text; without it, every
+#                  section marked as holding some instructions is read too
+#                  (2026-12-27: QuickTimeComponents' __TEXT,__const has the flag
+#                  0x400 and holds data tables that decode as 120 words of the 22)
 #
 # forms22.tsv (2026-12-27): per file, slice and function, the words of each
 # of the 22 forms that trap on the Xenon (TRAP22), one line per form.
@@ -179,6 +184,16 @@ def symbols(data, off, is64, symtab):
     return keys, [addrs[k] for k in keys]
 
 
+CODE_NAMES = ('__text', '__textcoal_nt', '__coalesced_text')
+CODE_ONLY = False
+
+
+def is_code(sect, flags):
+    if CODE_ONLY:
+        return bool(flags & S_ATTR_PURE_INSTRUCTIONS) or sect in CODE_NAMES
+    return bool(flags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS)) or sect == '__text'
+
+
 def scan_slice(data, off, size, tbl):
     va, vc, vx, x31 = tbl
     r = parse(data, off)
@@ -199,7 +214,7 @@ def scan_slice(data, off, size, tbl):
         return names[i]
 
     for (sect, addr, sz, soff, flags) in secs:
-        if not (flags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS)) and sect != '__text':
+        if not is_code(sect, flags):
             continue            # kernels' and kexts' __text carry no instruction flag
         if soff == 0 or sz == 0:
             continue
@@ -330,6 +345,8 @@ def main():
     root, table, outdir = sys.argv[1], sys.argv[2], sys.argv[3]
     want64 = '--ppc64' in sys.argv
     closure = '--noclosure' not in sys.argv
+    global CODE_ONLY
+    CODE_ONLY = '--code-only' in sys.argv
     tbl = read_table(table)
     if '--only' in sys.argv:
         roots = [(sys.argv[sys.argv.index('--only') + 1], 'only')]
