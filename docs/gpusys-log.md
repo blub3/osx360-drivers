@@ -10,6 +10,32 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 18:20 to 18:23: the burst: `gs1-part0.sh`'s ioreg check fixed (host only)
+
+- The lead's word after the merge branch ("At 18:20 then your other item (the ioreg fix), by the burst's
+  rules"). The 5-hour window read 0 % right after 18:20:12 (its reset).
+- **The fault** (found 12-15, part 0 of gs1): `ioreg -r -c XenosGPU -l -d 1` printed Tiger's usage text (Tiger's
+  `ioreg` has no `-r` and no `-d`), so 0.6's ioreg half counted 0 lines whatever the registry held: a criterion that
+  could not fail. And Tiger's `ioreg -c XenosGPU -l` stops at the IODTNVRAM entry before XenosGPU (gpu 2026-12-13;
+  part 1, 2026-12-15), so no ioreg form can carry the criterion.
+- **The fix:** 0.6 rests on `gs1-submit --property`'s own registry read: `XenosGPUSubmitWords absent` exactly (the
+  tool prints `absent: no XenosGPU service` when XenosGPU itself is missing) and exit 2. The refusal criterion keeps
+  only the refusal lines. `ioreg -c XenosGPU -l` runs once as a note (exit, lines, XenosGPU objects, property lines,
+  stops, usage lines), printed under the criteria; no word of its output is in the checked lines, so 0.3/0.4's
+  search for "error" cannot catch it. Still 11 criteria.
+- **Search:** only `gs1-part0.sh` had the `-r`/`-d` form in `XenosGPU/test` and `XenosAccel/test` (between 18:20 and
+  18:21); `fo11-steps.sh`'s `ioreg -p IODeviceTree -w0 -n chosen` is Tiger's form and read the boot kind in row 228.
+- **Dry run behind fakes** (the canned answer is part 0's real answer of 12-15 with the ioreg lines replaced):
+  - the good answer: 11 of 11, PASS, the note printed; 0 unexpected calls; desk status, claim, release;
+  - the remote script holds the new form once and the `-r`/`-d` form 0 times;
+  - planted faults: XenosGPU missing (`absent: no XenosGPU service`), the property present (`= 7680`, exit 0), and
+    exit 0 alone: each 0.6 FAIL, the script's exit 1, released;
+  - the note with a property line, and no note at all: PASS (the note is not a criterion; "ioreg note: none");
+  - the two new remote lines run against a canned `ioreg` (XenosGPU, the property, the IODTNVRAM stop): one note
+    line, 0 words that 0.3/0.4 would catch.
+- The heading of 12-15's question (c), second part, said "18:40 to 18:37". Its commit `aa5fe41` is from 18:37:14;
+  its start is not recorded. The heading now says so.
+
 ## 2026-12-27, 16:09 to 16:24: the merge branch `gpusys/main-d11`, XMF3.MKE, queue row 233 (the lead's word)
 
 - **The order:** the lead's word (not the owner's) after row 228: the merge branch now, from main `38a5f09` with only
@@ -961,7 +987,7 @@ The lead's GO of 18:36 (decision 59). Commit `6c29764`. Host lane only; nothing 
 - **Queue row 176** (entry `ft4`, `FT4.ELF` = `L3T.ELF` with `XL3S.MKE` changed to `XFT4.MKE`): WRITTEN, NOT STAGED.
   Part 0 is not run yet (the Xbox is `gpu`'s for the evening and the night).
 
-## 2026-12-15, 18:40 to 18:37: question (c), second part: a public ATI dump; what the published source decides
+## 2026-12-15, to 18:37 (its commit aa5fe41 at 18:37:14; the start not recorded): question (c), second part: a public ATI dump; what the published source decides
 
 - **A public ATI dump** (`johannes.sipsolutions.net/PowerBook/ioreg/`, read through the web reader, nothing saved):
   - The machine is a PowerBook5,6 (ATI RV360, Radeon 9600); its line reads "IOKit Component Version 7.8 … Dec 22 2004".
@@ -1594,13 +1620,8 @@ queue row 233 proposes one boot of it.
 1. **Waiting:** the lead checks `gpusys/main-d11` and asks the owner for row 233's boot and, after it passes, the merge.
 2. **Row 233, on the lead's word:** `mf3-part0.sh --run` on `l3t` under my claim first; after the start
    `mf3-boot.sh --run`. Each from a frozen copy.
-3. **The burst (18:20 to 18:58), in progress since 18:20:** the ioreg fix in `gs1-part0.sh` (below), host only: 0.6
-   by `gs1-submit --property`'s own registry read, ioreg (`-c XenosGPU -l`, Tiger's form) a note; a dry run behind
-   fakes with planted faults. Only `gs1-part0.sh` has the `-r`/`-d` form (a search of `XenosGPU/test` and
-   `XenosAccel/test`, 18:22).
+3. **The burst (18:20 to 18:58):** the ioreg fix in `gs1-part0.sh` is done (18:23, dry run behind fakes, above);
+   nothing else ordered. Five lines to the lead by 18:58.
 4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build.
 
-Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
-the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read (fs-props now does it for row 176).
-For any repeat of row 170: a count of clients by type, or a larger `XenosAccelLogLines`. The heading "18:40 to 18:37"
-of question (c)'s second part has its times wrong; the right ones are not recorded.
+Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
