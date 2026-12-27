@@ -2482,3 +2482,24 @@ progress; host and G5 only; stop when the 5-hour window is above 65 % (46 % at 1
    (BSD, like Tiger).
 2. **`audio/au12-timebase-prop` up to date with `main` `38a5f09`**, and a clean G5 build that
    gives the same executable as the one T0 passed with (`21bf7db3`), for the merge rule.
+
+**Step 1 done (18:5x): the guard's "driver:" line, and `bootline()`, read only this boot.**
+
+- `bootline()` looked for `vm_page_bootstrap`. On `l3s` and `l3t` that line is lost with the
+  boot's first kernel lines, so it named an older boot. The "driver:" line read the whole log.
+- Now `bootline()` gives the first line of `system.log` stamped at or after `kern.boottime`.
+  - It takes the first number of `sysctl -n kern.boottime`: Tiger prints plain seconds (as
+    `desk.sh state` uses them), Leopard prints `{ sec = N, usec = 0 }`.
+  - It formats that with `date -r`, then BWK `awk` compares month, day and time.
+  - A month more than 6 away counts as the other year. If there is no line of this boot yet, it
+    gives the line after the last.
+- The "driver:" line reads from there (`tail -n +$(bootline)`), as `state()` already did.
+- **Tests:**
+  - 5 of 5 made-up logs give the expected line: an older boot before this one, the boot's own
+    second, a year's turn, a single-digit day, and no line of this boot yet.
+  - On the G5 (Leopard's `sysctl`, `date` and `awk`), its own `system.log` gives line 1. That is
+    right: that log starts on 12-27 00:01:20, after the G5's boot of 12-26 22:21:08.
+  - `DRY=1 audio-au11.sh check`, `guard` and `tb` behind a fake ssh run through. The guard's
+    command is now `tail -n +900 … | grep -h 'Test switches'`. No Xbox contact; the only `ssh`
+    was `ssh -G` from `xbox-common.sh`, which caught it and which connects nowhere anyway.
+- Not run on Tiger: the next run of `audio-au11.sh` on the Xbox is the first.

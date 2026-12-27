@@ -65,6 +65,7 @@ if [ -n "$DRY" ]; then
       *"audio clock"*) echo "learnTimeBase(): Time base from the audio clock: 49851000 ticks/s (run 1, 11 wraps, mean period 17015896 ticks, longest tick gap 453387); the boot's delay figures 681327000 and 50513000 ticks/s" ;;
       *logTimerDiag*) echo "Timer: 31000 ticks in 6400 ms, longest gap 415000 time base ticks (8300 us), wraps stamped 18, lost 0, wrap mode $w" ;;
       *"Test switches"*) echo "setProperties(): Test switches: ... keep running $k, idle signal $i, aligned starts 0, gain top $g, sample swap $s, timer wrap $w" ;;
+      *"awk -v t="*) echo 900 ;;
       *"kern.boottime"*) echo "{ sec = 1765450000, usec = 0 }" ;;
       *vm_page_bootstrap*) echo 900 ;;
       *xenon-audio-set-a8*)
@@ -101,8 +102,13 @@ desk() {
   return 0
 }
 
-# The first line of this boot in system.log (vm_page_bootstrap is logged at every boot).
-bootline() { x 'grep -n "vm_page_bootstrap" /var/log/system.log | tail -1 | cut -d: -f1' | tr -d ' '; }
+# The first line of this boot in system.log: the first line stamped at or after kern.boottime
+# (plain seconds on Tiger, "{ sec = N, ... }" on Leopard). Not vm_page_bootstrap: on l3s and l3t
+# the boot's first kernel lines are lost, so that line would name an older boot. The year's turn
+# is handled (a month more than 6 away counts as the other year); no line of this boot yet gives
+# the line after the last.
+BOOTLINE_CMD='b=$(sysctl -n kern.boottime | tail -1 | sed -n "s/^[^0-9]*\([0-9][0-9]*\).*/\1/p"); t=$(date -r "$b" "+%m %d %H:%M:%S"); awk -v t="$t" "BEGIN{split(\"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec\",m,\" \"); for(i=1;i<=12;i++) n[m[i]]=i; bm=substr(t,1,2)+0} {mo=n[\$1]; if(!mo) next; if(mo<bm-6) mo+=12; if(mo>bm+6) mo-=12; k=sprintf(\"%02d %02d %s\",mo,\$2,\$3); if(k>=t){print NR; f=1; exit}} END{if(!f) print NR+1}" /var/log/system.log'
+bootline() { x "$BOOTLINE_CMD" | tr -d ' '; }
 
 # The driver's state from this boot's last "Test switches" line, else the plist's: "gain swap keep idle timer".
 state() {
@@ -154,7 +160,7 @@ guard)
   desk claim
   log "== guard: swap 0 at gain top 20 must be refused (no sound)"
   if sw swap 0; then fail "swap 0 accepted at gain top 20"; else log "  refused, as written"; fi
-  log "  driver: $(x 'grep -h "Test switches" /var/log/system.log | tail -1 | sed "s/^.*XenonAudioDevice:://"')"
+  log "  driver: $(x "tail -n +$(bootline) /var/log/system.log | grep -h 'Test switches' | tail -1 | sed 's/^.*XenonAudioDevice:://'")"
   log "  state: $(state)"
   ;;
 tb)
