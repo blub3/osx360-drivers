@@ -716,7 +716,14 @@ Asked: `altivec/docs/ALTIVEC-TO-DEFAULT.md` (`altivec/to-default` `1b89b71`), K1
   - The project's reader agrees (10 kexts, 9 identical).
   - The G5's `mkextunpack`: exit 0 for both; 10 kexts and 20 files each. Only `XenonPlatform.kext`'s `Info.plist` (`2b3da5ca…`) and executable (`279ab9c2…`) differ.
 - **Decision 34** (`tools/gpu/plist-keys.py --versions`, `XL3S`'s plist against `XL3V`'s): exactly 2 differences, both in the XenonPE personality: `XenonAltiVecColdEmulate` extra (true) and `XenonAltiVecEmulate` extra (true). XenonCPU, XenonInterruptController and the top-level keys, the versions included, are equal.
-- **Tiger's checks: pending** (a look under platform's claim on a free desk).
+- **Tiger's checks: PASS 1 to 4 [m]**, 09:24:08 to 09:24:31, under platform's claim (09:24 to 09:24:40, the lead's word of about 09:26, the desk free since 09:22:49). They ran on the `ft6` boot of 00:22:45 with 3 processors, from a frozen copy of the script.
+  - 1: both archives on the Xbox by MD5.
+  - 2: Tiger's `mkextunpack` shows 10 kexts in each; 9 are identical; XenonPlatform is d31 with the `l3v` plist, against the default's.
+  - 3: `kextload -n -t -z` exits 0, "appears to be valid".
+  - 4: linked with no undefined symbol: `XenonPlatform.sym` is 103,348 bytes for XL3V and 81,800 for XL3S (the control), and `com.apple.kernel.6.0.sym` is 184,532 for both.
+  - Nothing was loaded: `kextstat` showed the 9 project drivers before and after.
+  - Left on the Xbox: `~/osx360-platform/l3v` (4,264 KiB). The record is `session-baseline/2026-12-27-l3v/tiger-check-2026-12-27.txt`.
+- Earlier, before the run:
   - The script: `session-baseline/2026-12-27-l3v/l3v-tiger-check.sh` (`7044e4adf378ae8467d5f310b01bc5ce`), as `i2-tiger-check.sh` with `XL3S.MKE` as the control.
   - Its dry run behind a fake ssh (`dry/`, running the commands in a fake home with the project's own mkext reader):
     - without the claim: REFUSED, exit 3, no host contacted;
@@ -729,7 +736,7 @@ Asked: `altivec/docs/ALTIVEC-TO-DEFAULT.md` (`altivec/to-default` `1b89b71`), K1
 - **225 = S2:** V4 against `l3t`. It can share 224's boots. `av-speed.sh` must first be made fit for three processors and for `l3t`.
 - **226 = S3:** V6, 420 minutes.
 - Each row says that three processors on a test entry need the owner's own words for that start.
-- Not done for them: Tiger's checks, `L3V.ELF`, the V1/V3 run script, `av-speed.sh`'s change, the soak script.
+- Not done for them: `L3V.ELF`, the V1/V3 run script, `av-speed.sh`'s change, the soak script.
 
 ## 2026-12-26: I2's runner dry-run again behind a rebuilt fake ssh; decision 34; the morning in row 202 (host only; 23:34 to 23:47 by `date`; the lead's yes of 23:34)
 
