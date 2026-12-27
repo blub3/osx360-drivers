@@ -702,6 +702,42 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-27: the hang after I2: what tonight decides, what it cannot, and the one change next (a plan, no code; 18:49 to 18:49 by `date`; the lead's pick (1))
+
+[r] from the records in CLAUDE.md rule 12 and row 202; [i] inferred.
+
+**What every hang so far has in common** [r]:
+- PIR 0 and PIR 1, core 0's two threads, were both running Tiger, with at least one more processor.
+- The lock word named a thread of core 0 as holder seven times, always at place 8, stage 3: past `tlbsync`, at `ptesync` or before the release.
+- No run without PIR 1 has hung: PIR 0, 2, 3, 5 ran 163 + 480 minutes, and PIR 0, 2, 4 ran 920 minutes.
+- Core 1's two threads (PIR 2 and 3) both ran in those 643 minutes. So "any core pair stalls" (H3) is weak already: only core 0's pair has hung [i].
+
+**What I2 decides** (the device interrupts moved from PIR 0 to PIR 3; the five PIR 0, 1, 2, 3, 5; marks, parts 15; fork-storm for 420 min; criteria A, B, C of row 202):
+- **B,** a hang naming PIR 2 or 3: the hang follows the device interrupts. H1 is supported, and H2 and H3 are refuted.
+- **A,** a hang naming PIR 0 or 1: the interrupts are not needed on core 0. H1 is refuted. H2 (core 0's own setup) is left, with H3 already weak [i].
+- **C,** no hang in the first 120 min: a chance of 0.19 % if the move changed nothing. H2 and H3 are refuted, and the move becomes the candidate way to run PIR 1.
+- **What 420 minutes without a hang adds:** a 95 % lower bound on the new mean time to a hang of 420/ln 20 = about 140 min. It does not show "never". Four processors with PIR 1 once ran 316 min before hanging.
+
+**What I2 cannot decide:**
+- **The mechanism:** why `ptesync` does not complete; nor, in C, why PIR 1 matters only with the interrupts on core 0.
+- **The default:** I2 runs `hw26`'s drivers (XenonPlatform d26, the old sound and SMC drivers, no Xenos kexts) on `HW26.ELF`, not `l3t`'s drivers and firmware. A C result does not carry over to the default by itself.
+- **Device load:** the load is fork-storm plus the health check's 8 MiB transfer. A night of network or disk traffic with the interrupts on PIR 3 is not tested.
+- **A void run** (D0 to D2 fail, or the interrupts found back on PIR 0) decides nothing.
+
+**The one change next if it hangs again** (A, the likely case: seven holders of seven on core 0):
+- **The change:** the holder's sibling held quiet across the holder's `tlbie` to release window ("switch C"). The holder sets a word before `tlbie` and clears it at the release. Its sibling, if it is in Tiger's decrementer or idle path, waits at low thread priority (`or 1,1,1`) until the word clears; in user code it is caught at its next decrementer.
+- **Why this one:** it is the single factor every hang shares and no passing run had: core 0's other thread executing during the holder's `ptesync`.
+- **Its precedent:** switch A, the waiters at low priority, delayed the hang to 279.4 min without removing it. It slowed only the waiters, not a sibling doing other work.
+- **The test:** `hw26`'s profile with switch C behind a key that is off by default (parts value 64; the marks on, as in the runs it compares with), the interrupts on PIR 0 as in those runs, the five under fork-storm for 420 min.
+- **Criteria, written now:**
+  - **C1, the switch removes the hang:** no hang in 420 min. Without a change, these five hung after 4.6 and 33.7 min, mean 19.15.
+  - **C2, the sibling's activity is not the cause:** a hang naming core 0 at place 8, stage 3, with the switch's count of sibling waits above 0. A count of 0 would be void: the switch did not act.
+  - **C3, recorded:** the holder's mean wait for its sibling, and fork-storm's burst rate against `hw26`'s. A slowdown above 10 % is noted for any later default.
+- **Before C, a read-only census on one boot** (a small kext call, no load): HID0, HID1, HID4, HID5, HID6, TSCR, TSSR, LPCR and HRMOR on all six threads [i: the names are the Cell/Xenon PPE's].
+  - A difference between core 0's threads and cores 1 and 2 in a register that the secondary start path writes is a candidate for H2. It would be tested by equalizing it, instead of switch C.
+  - No difference weakens H2 and leaves switch C as the test.
+- **If C instead:** no new change. The move is ported into the default's XenonPlatform behind a key that is off by default, and five run one night on the default's drivers with the same criteria. Only that could lead to PIR 1 on the default.
+
 ## 2026-12-27: row 232 (l3q) checked for tonight (host and G5 only; 18:46 to 18:48 by `date`; the lead's pick (2) after the owner's words of 18:45)
 
 The row's new paragraph "Checked for tonight" holds the details. In short:
