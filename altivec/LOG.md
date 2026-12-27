@@ -2546,3 +2546,25 @@ option, the scanner behaves as before.
   - Nothing of Apple's was copied off the Xbox: only MD5s, a `find` listing and sizes.
   - My last look ended at 13:42:23. One more SSH try at 13:43:12, before the message, timed out with the Xbox
     already going down; nothing was read.
+- **2026-12-27 14:21, the lead's decision 82** (D1's wording and the second S1's V2 and V3d stand as written in
+  section 9; X4 waits for the lead's word; no look before it).
+  - Point 4 is done: how the hot code decides, in `coordination/notes/platform.md` (14:21).
+    - CoreGraphics follows one flag, `_CGSUseVelocityEngine`, read through its pointer by 52 functions, the blit
+      and the convolver among them.
+    - The flag is set from `sysctl` {CTL_HW, HW_VECTORUNIT} by number, and `hw.vectorunit` is the boot processor's
+      `pfAltivec` (xnu `machine_routines.c`:549-550) [r].
+    - ATS asks once in `SystemHasAltivecSupport()` (its name not read). QuickTime's test is not read.
+  - **Next, host work (decision 82, point 1):**
+    - `tools/v2-judge.py`'s `avtest` step gets D1's estimate rule: the manual's bound against the exact value, by
+      `estcmp.py`'s arithmetic; case 2 exactly 2 elements per copy; anything else of the four fails; `vsl` and
+      `vsr` set aside; the three copies byte-identical.
+    - `tools/v2-xbox.sh`:
+      - record each copy's PID (`$!`);
+      - after `avtest`, read the new entries of `avtest.crash.log`: exactly one EXC_BAD_INSTRUCTION at
+        `av_self_illegal + 0` and one EXC_BAD_ACCESS at 0x100 in `av_stubs + 256` per PID, nothing else;
+      - `RefusedNotMine` +3 over `avtest`, +0 over the other steps.
+    - Then dry runs in `tools/v2dry/` with planted faults: an out-of-bound estimate; a third vexptefp flush; a
+      NaN mismatch; one copy unlike the others; a missing or extra self-test entry; an entry under a foreign PID;
+      `RefusedNotMine` +2 and +4.
+    - V2's own records must pass the new `avtest` judge.
+    - Commit on `altivec/to-default`.
