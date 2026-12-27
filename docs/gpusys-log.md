@@ -10,6 +10,91 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 18:46 to 18:53: the kernel's side of a misbehaving or dying full-screen client (code read, the lead's word)
+
+- **The order** (the lead, 18:46, after the owner's words of 18:45:31 in the desk log): read XenosGPU's client paths
+  against a misbehaving or dying full-screen client, for the review's finding 4 (`coordination/notes/gpu.md` from
+  line 1257: the App GLD never detaches; the kernel's 3 s watchdog is the way back). Findings with file and line,
+  fixes only as proposals. Read on `gpusys/a1-submit-words` (XenosGPU 0.0.6d11, the same `XenosGPU/` as
+  `gpusys/main-d11`); the GLD's lines are `origin/gpu/xenos-driver` `8b1a4f0`. Nothing changed, nothing run.
+- **K1, the answer to finding 4: the kernel's quick way back exists and is measured; the GLD does not call it.**
+  `xenos_fullscreen_detach` (`libxenos/xenos_client.c:172-174`) goes through `XenosGPUClient::screen`
+  (`XenosGPUClient.cpp:124-132`: no privilege beyond being the owner) to the full screen's detach
+  (`XenosGPU_Flip.cpp:447-451`) and `fullScreenEnd` (`XenosGPU_FullScreen.cpp:195-203`). The desktop was back 33.6 to
+  34.2 ms after a detach (fs-test `short` and `long`, rows 173, 176 and 228) and 33.3 to 34.2 ms after SIGKILL (10 of
+  10, row 173), against 3,016.9 ms by the watchdog (row 173 P2). In the play row (176 on `ft6`) all five of the
+  game's attaches ended by the watchdog, each a picture standing for about 3 s. **Proposal (gpu's files):** the GLD
+  calls `xenos_fullscreen_detach` at each way back to Apple's renderer while attached (the three places of finding 4)
+  and when its context ends. An attach right after it answers busy until the way back is done (about 34 ms;
+  `XenosGPU_FullScreen.cpp:52`). No kernel change; the hardware test exists (fs-test `short`).
+- **K2, the watchdog** (`XenosGPU_FullScreen.cpp:60-61, 252-256`; `XenosFullScreen.h:32-34, 244`): 3,000 ms without an
+  accepted present (key `XenosGPUFullScreenWatchdogMS`, clamped to 500..30,000). Busy, bad-fence and not-permitted
+  presents do not count (`XenosFullScreen.h:209-223`). A client that keeps presenting a fence already completed keeps
+  the screen without drawing (`:215` accepts any fence up to the last submitted): by design, ended only by its
+  detach or close. A stopped or hung client: the watchdog. A shorter watchdog would shorten K1's stand but end
+  attaches in slow stretches (loads); the longest gap between two presents of a game is not measured. **Proposal:**
+  count the longest gap between two accepted presents of an attach in `XenosFullScreen::present` (one compare) and
+  print it in the off line; host test in `test-full-screen.cpp`. Then the watchdog can be chosen by a number.
+- **K3, a race, there since step 1.4 (not new in 0.0.6d11): a free or a close is not ordered against a submit.** The
+  submit runs in the gate (`XenosGPU_Submit.cpp:289`), reads the client's regions under the heap lock (`:159-168`),
+  waits up to 100 ms for a drained ring (`:205-213`), writes the ring (`:215-247`), and only then marks the regions'
+  last use (`:249-258`). `freeMemory` (`XenosGPU_Memory.cpp:183-215`, from `XenosGPUClient::release`,
+  `XenosGPUClient.cpp:189-191`) and `freeAllMemory` (`XenosGPU_Memory.cpp:220-236`, from `clientClose`,
+  `XenosGPUClient.cpp:54`) take only the heap lock. An allocation that another thread of the same client unmaps and
+  frees between `:168` and `:250` passes the fence test with its old last use; its pages go back to the heap (and may
+  go to another client) while the queued batch reads or writes them. Needs two threads of one client; the drain wait
+  makes the window up to 100 ms. The App GLD frees and grows its picture and texture memory
+  (`xenos_gld_app_gpu.c:336, 342, 353`) while a player thread may submit (`raster pipeline` or `pair`): whether its
+  drain orders the two is gpu's code. Whether a dying process's close can overlap its own submit: not known (xnu's
+  order of task termination was not read). **Proposal:** in `submitActionBody`, after the drain wait and before the
+  first ring word, one heap-locked section that checks each used region's slot still holds the same handle and
+  owner (else kIOReturnNotFound, nothing written) and sets its last use to the sequence this batch takes
+  (`_fenceSubmitted + 1`; the gate keeps any other fence out until `:234`). Host test: the check-and-mark as an inline
+  function over a slot table (as `XenosSubmitLimit.h`): unchanged, marked; freed in between, refused; reused by
+  another owner, refused. The race itself only on hardware (a two-thread fs-test mode).
+- **K4, my libxenos (0.0.6d11): the attach mark can outlive the attach.** The kernel's status is one for all clients
+  (`XenosGPU_Flip.cpp:443-445`): 1 or 2 while anyone holds the screen surface, also during the way back until
+  `flipOff` (at most 200 ms, `XenosFullScreen.h:35`). libxenos clears the mark only on a status of 0, a detach or a
+  not-permitted present (`xenos_client.c:40-58, 211-218`). So a large submit refused during the way back keeps the
+  mark (one more refusal follows), and while another client holds the screen (`XenosGPUScreen` is true in the
+  default's plist: WindowServer may attach the screen surface) every batch of this client above 7,680 is refused,
+  each with a status call. Reached today: no. The GLD reads `xenos_submit_words` once at open, before any attach
+  (`xenos_gld_app_gpu.c:329-330`), and decision 87 clamps it to 7,680. **Proposal:** in `xenos_submit`, after
+  kIOReturnBadArgument with reason 0 for a size above the plain number, clear the mark when the call's other reason-0
+  causes are ruled out on the client's side (offset a multiple of 4, offset + 4 x words within the buffer): then
+  the size alone was refused, so this client is not attached. Host test: cases in `test-client-words.c`.
+- **K5, for the review's finding 8: while attached, every batch between two of the client's own takes a fence.**
+  `present()` hands each tick to `fullScreenTick` (`XenosGPU.cpp:442-445`), so the desktop's present (no fence,
+  `:460-466`) and `pointerTick` do not run; stale and lift answer unsupported (`XenosGPU_Flip.cpp:464-466`); a hold's
+  end writes no ring words (`XenosGPU_Pointer.cpp`, `holdEnd`). The way back's record takes a fence
+  (`XenosGPU_FullScreen.cpp:214`, `XenosGPU_Debug.cpp:92-98`), and so does every other client's submit
+  (`XenosGPU_Submit.cpp:234`). So the GLD's fence-gap guard sees every batch between two pieces of a frame; "the
+  kernel's own present between two pieces" does not happen while attached. Not read: the debug client's operations
+  (a test tool; `injectHang` writes with a fence).
+- **K6, what a second client sees while one is attached.** Its attach: busy (`XenosGPU_FullScreen.cpp:52`;
+  `XenosGPU_Flip.cpp:490` for the screen surface). Its present: not permitted (`XenosGPU_Flip.cpp:464-466`); stale and
+  lift: unsupported; detach: not permitted (`:448`). Its submits go into the one FIFO between the attached client's,
+  at most 7,680 words with the key (`XenosGPU_Submit.cpp:118-127`), and the address check gives it neither scanout
+  buffer (`:171-182` add them only for the owner). Its fence waits as before. The status tells it the screen is
+  attached (1 or 2), not by whom. After an end the old owner gets the same: in the play row the GLD's next batch drew
+  into the old buffer and was refused by the address check (reason 7 at word 198, four times): the screen's guard
+  after the end is measured.
+- **K7, a dying client.** `clientClose` (`XenosGPUClient.cpp:52-61`) runs the gated close (`XenosGPU_Flip.cpp:344-370`):
+  the way back starts; a present sleeping in the gate wakes and answers aborted (`XenosGPU_FullScreen.cpp:139-141,
+  199`); its sleeps are interruptible (`:147`, `XenosGPU_Debug.cpp:191`); a submit in its drain wait ends within
+  100 ms. Its allocations become zombies until their fences and mappings are gone (`XenosGPU_Memory.cpp:220-256`). The
+  way back records only on a drained ring (`XenosFullScreen.h:241`) and starts with a wait for idle
+  (`XenosGPU_FullScreen.cpp:207-208`), so the client's last batch finishes before the desktop is drawn; a batch whose
+  read pointer stands still 2 s is a hang (`:226-236`): the GPU is lost for the boot and the CPU refresh comes back
+  (`XenosGPU.cpp:402-424`). Minor, there before: once the attach has ended, the client's fence waits sleep with
+  `IOSleep(1)` again (`XenosGPU_Debug.cpp:145`), uninterruptible, up to the wait's limit (at most 10 s), and a kill
+  waits that out.
+- **K8, the gate during a submit's drain wait:** up to 100 ms of `IODelay(10)` polls in the gate
+  (`XenosGPU_Submit.cpp:205-213`); the tick, the watchdog, flips and closes wait behind it. Measured: 0 waited and 0
+  busy in the game's 24,005 submits of the play row.
+- **For the merge of 0.0.6d11:** nothing here is new in 0.0.6d11 or blocks it; K3 and K4 are proposals for a later
+  version, K1 is gpu's.
+
 ## 2026-12-27, 18:20 to 18:23: the burst: `gs1-part0.sh`'s ioreg check fixed (host only)
 
 - The lead's word after the merge branch ("At 18:20 then your other item (the ioreg fix), by the burst's
@@ -1625,8 +1710,9 @@ queue row 233 proposes one boot of it.
 1. **Waiting:** the lead checks `gpusys/main-d11` and asks the owner for row 233's boot and, after it passes, the merge.
 2. **Row 233, on the lead's word:** `mf3-part0.sh --run` on `l3t` under my claim first; after the start
    `mf3-boot.sh --run`. Each from a frozen copy.
-3. **The burst (18:20 to 18:58):** the ioreg fix in `gs1-part0.sh` is done (18:23, dry run behind fakes, above);
-   nothing else ordered. Five lines to the lead by 18:58.
+3. **The lead's two pieces of 18:46** (host and G5 only, stop above 65 % of the 5-hour window): (1) the kernel's side
+   of a misbehaving or dying full-screen client: done (above, K1 to K8). (2) open: a queue row for a night on
+   `fo11`'s archive (0.0.6d11 with both keys), with what must hold before the keys can be on in the default's archive.
 4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build.
 
 Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
