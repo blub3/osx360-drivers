@@ -1,15 +1,34 @@
 #!/bin/bash
 # The three programs on the fake Xbox: print the G5's reference as the Xbox would (its own header lines, its own
-# avmig time and model), with the fault DRY_FAULT=prog:copy:kind planted in one copy.
+# avmig time and model), with the fault DRY_FAULT=prog:copy:kind planted in one copy (copy 'a': in all three).
+# avtest prints the G5's reference with V2's 135 differing estimate lines of 12-27 put in (avtest-diff-1.txt), and
+# each copy writes its self-test's two crash entries (the format as remembered [i]) and raises RefusedNotMine by 1.
 prog=$1; shift
 case "$prog${*:+ $*}" in "b2b -cold") st=cold;; "b2b -yield") st=yield;; avtest) st=avtest;; avmig*) st=avmig;; esac
 k=$(flock "$DRY_HOME/lock" bash -c "n=\$(cat '$DRY_HOME/n-$st' 2>/dev/null || echo 0); echo \$((n+1)) > '$DRY_HOME/n-$st'; echo \$((n+1))")
 R=$DRY_REF
 f=${DRY_FAULT:-none}; fp=${f%%:*}; r=${f#*:}; fk=${r%%:*}; kind=${r#*:}
-mine() { [ "$fp" = "$st" ] && [ "$fk" = "$k" ]; }
+mine() { [ "$fp" = "$st" ] && { [ "$fk" = "$k" ] || [ "$fk" = a ]; }; }
+skip=-
+mine && [ "$kind" = flush1 ] && skip='vexptefp nj=0 b=v262'
+CR=$HOME/Library/Logs/CrashReporter
+entry() {  # PID EXCEPTION CODES FRAME0: one entry as Tiger's CrashReporter appends it (as remembered)
+  printf '\n**********\n\nHost Name:      xbox\nDate/Time:      2026-12-27 11:03:08.000 +0100\nOS Version:     10.4.11 (Build 8S165)\nReport Version: 4\n\nCommand: avtest\nPath:    ./avtest\nParent:  bash [100]\n\nVersion: ??? (???)\n\nPID:    %s\nThread: 0\n\nException:  %s\n%b\n\nThread 0 Crashed:\n0   avtest                 \t%s\n1   avtest                 \t0x00002a40 main + 64\n\n' "$1" "$2" "$3" "$4"; }
+bump() { flock "$DRY_HOME/lock" bash -c "n=\$(cat '$DRY_HOME/cnt-RefusedNotMine' 2>/dev/null || echo 0); echo \$((n+$1)) > '$DRY_HOME/cnt-RefusedNotMine'"; }
 case $st in
   cold|yield) sed 's/^# machine .*/# machine ncpu=3 altivec=1 commpage capabilities=0x18020f13 vrsave=0x00000000/' "$R/g5-$st.txt" > $DRY_HOME/o.$$.o ;;
-  avtest) sed 's/^# machine .*/# machine cputype=18 cpusubtype=0 altivec=1 ncpu=3 model=Xbox osrelease=8.11.0/' "$R/g5.txt" > $DRY_HOME/o.$$.o ;;
+  avtest) awk -v skip="$skip" 'NR == FNR { if (sub(/^> /, "")) { x = $0; sub(/ [~>] .*/, "", x); r[x] = $0 }; next }
+           { x = $0; sub(/ [~>] .*/, "", x); if (!/^#/ && (x in r) && x != skip) print r[x]; else print }' \
+             "$R/avtest-diff-1.txt" "$R/g5.txt" |
+           sed 's/^# machine .*/# machine cputype=18 cpusubtype=0 altivec=1 ncpu=3 model=Xbox osrelease=8.11.0/' > $DRY_HOME/o.$$.o
+    pid=$$; mine && [ "$kind" = selfforeign ] && pid=1
+    fn='0x00005ab8 av_self_illegal + 0'; mine && [ "$kind" = selfwrongfn ] && fn='0x00005abc av_self_illegal + 4'
+    mkdir -p "$CR"
+    { entry $pid 'EXC_BAD_INSTRUCTION (0x0002)' 'Code[0]:    0x00000002\nCode[1]:    0x00005ab8' "$fn"
+      mine && [ "$kind" = selfnoacc ] || entry $pid 'EXC_BAD_ACCESS (0x0001)' 'Codes:      KERN_INVALID_ADDRESS (0x0001) at 0x00000100' '0x00005bf8 av_stubs + 256'
+      mine && [ "$kind" = selfextra ] && entry $pid 'EXC_BAD_ACCESS (0x0001)' 'Codes:      KERN_INVALID_ADDRESS (0x0001) at 0x00000100' '0x00005bf8 av_stubs + 256'
+    } | flock "$DRY_HOME/lock" tee -a "$CR/avtest.crash.log" > /dev/null
+    n=1; mine && [ "$kind" = notmine0 ] && n=0; mine && [ "$kind" = notmine2 ] && n=2; bump $n ;;
   avmig) sed -e 's/^I\thw.model\t.*/I\thw.model\tXbox360,1/' -e '/^E\t/i S\t61.20 s\t1961 iterations/s' "$R/g5-t6-n20000.txt" > $DRY_HOME/o.$$.o ;;
 esac
 rc=0
@@ -17,7 +36,7 @@ if mine; then
   case $kind in
     line)    sed -i '0,/check ok/s/check ok/check BAD/' $DRY_HOME/o.$$.o ;;
     sigill)  head -20 $DRY_HOME/o.$$.o > $DRY_HOME/o.$$.p; mv $DRY_HOME/o.$$.p $DRY_HOME/o.$$.o; rc=132 ;;
-    vsl)     sed -i '0,/^vsl /s/^\(vsl .*d=\)0/\1f/' $DRY_HOME/o.$$.o ;;
+    vsl)     sed -i '0,/^vsl /s/^\(vsl .* > d=\)a/\1f/' $DRY_HOME/o.$$.o ;;  # the first vsl line's d= starts with a
     vaddubm) sed -i '0,/^vaddubm /s/^\(vaddubm .*d=\)./\1f/' $DRY_HOME/o.$$.o ;;
     crc)     sed -i '0,/^T\t2\t/s/^\(T\t2\t.*\t\)[0-9a-f]*$/\1deadbeef/' $DRY_HOME/o.$$.o ;;
     exit5)   rc=5 ;;
@@ -28,6 +47,23 @@ if mine; then
     mismatch) echo 1 > "$DRY_HOME/cnt-Mismatch" ;;
     othercrash) mkdir -p "$HOME/Library/Logs/CrashReporter"; printf 'Exception:  EXC_BAD_ACCESS (0x0001)\n' >> "$HOME/Library/Logs/CrashReporter/Finder.crash.log" ;;
     coldref)  echo 2 > "$DRY_HOME/cnt-ColdRefusedLevel" ;;
+    notmine)  bump 1 ;;
+    copydiff) echo '# an extra comment line' >> $DRY_HOME/o.$$.o ;;
+    estout|nan) python3 -I -c '
+import sys, struct, re
+p, how = sys.argv[1], sys.argv[2]
+op = "vrefp nj=0" if how == "estout" else "vrsqrtefp nj=0"
+ls = open(p).read().split("\n")
+for i, l in enumerate(ls):
+    m = re.match(r"^(" + op + r" b=\w+ ~ d=)(\w{8})(.*)$", l)
+    if m:
+        b = int(m.group(2), 16)
+        if (b >> 23) & 0xff not in (0, 255):
+            v = struct.unpack(">f", struct.pack(">I", b))[0] * 1.01
+            nb = struct.unpack(">I", struct.pack(">f", v))[0] if how == "estout" else 0x7fc00000
+            ls[i] = m.group(1) + "%08x" % nb + m.group(3)
+            break
+open(p, "w").write("\n".join(ls))' $DRY_HOME/o.$$.o $kind ;;
   esac
 fi
 cat $DRY_HOME/o.$$.o; rm -f $DRY_HOME/o.$$.o

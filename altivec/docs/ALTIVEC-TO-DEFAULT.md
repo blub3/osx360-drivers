@@ -248,9 +248,15 @@ outside the emulator: V2 at `avtest`, and V3d.
   The difference is at most 2^-127 in absolute terms, and it lies in the Xenon's own unit, which no setting changes.
 - V2's `avtest` output would pass this rule. By section 6's numbers, every normal result and both `vrefp` denormals
   keep the bound, and the 2 `vexptefp` elements are case 2 [i].
-- The judge is not built. `tools/v2-judge.py` needs this rule, using `estcmp.py`'s arithmetic. Then it needs a dry
-  run in which V2's records pass the `avtest` step with exactly 2 elements under case 2 and a planted
-  out-of-bound element fails. That comes before any second S1.
+- The lead's decision 82 (2026-12-27) took this wording, and V2 and V3d below, as written.
+- **Built, 2026-12-27 14:31:** `tools/v2-judge.py` applies the rule, using `estcmp.py`'s arithmetic copied in.
+  - On V2's own records (`out/v2/l3v-1/avtest`) it passes, the same in each copy: 32,840 of 32,840 lines equal, 194
+    lines of `vsl` and `vsr` set aside, and 277 estimate elements differing from the G5. Of those, 275 are case 1
+    (worst relative error `vrefp` 3.14e-05, `vrsqrtefp` 1.72e-04, `vexptefp` 4.18e-03; `vlogefp` worst absolute
+    4.72e-03) and 2 are case 2, at x = -127 and -149.
+  - The dry run (`tools/v2dry/run-dry.sh`, 31 of 31 as designed) fails each planted fault: an element 1 % off, a
+    NaN, one flush put back (case 2 once), one copy unlike the others, a missing, extra, foreign-PID or wrong-frame
+    self-test entry, and `RefusedNotMine` +2, +4, or +1 over `yield`.
 
 **V2 for a second S1.** It is V2 of row 224 with V2b's `avmig`, and with these changes:
 
@@ -271,9 +277,13 @@ outside the emulator: V2 at `avtest`, and V3d.
   stay at +0 over every step.
 - **Unchanged:** `b2b -cold` and `-yield` (61 of 61 lines, three copies); `avmig` as V2b (33 lines but `S` and
   `I hw.model`); 0 SIGILL; 0 "Illegal instruction" lines; the same boot; the stop rules.
-- **What the script needs (host work, then a dry run):** `tools/v2-xbox.sh` must record each copy's PID. It must
-  read the new crash entries' exception, address and function instead of failing on any new entry. It must also
-  check `RefusedNotMine` per step.
+- **The script (built 2026-12-27, dry run 31 of 31):** `tools/v2-xbox.sh` records each copy's PID and judges the
+  bytes the crash reports gained over each step entry by entry (`v2-judge.py crash`). It checks `RefusedNotMine`
+  per step.
+- **Open before a second S1:** the entry format the judge reads is Tiger's crash report as remembered [i]: a line
+  of asterisks, `PID:`, `Exception:`, `Codes: ... at 0x...`, and `Thread N Crashed:` with its frame `0`. An entry
+  it cannot read fails, so a wrong memory can cost a false FAIL, never a false PASS. The check is one look:
+  V2's six entries in `~/Library/Logs/CrashReporter/avtest.crash.log` on the Xbox, through the judge.
 
 **V3d for a second S1.** Over the whole boot:
 

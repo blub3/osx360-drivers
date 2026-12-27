@@ -10,6 +10,9 @@
 #
 # Runs as the normal user, no sudo, nothing loaded. Reads the counters (ioreg -c XenonPE), the temperatures
 # (ioreg -c XenonSMC), the crash reports and system.log's "Illegal instruction" lines before and after each step.
+# A second S1 (the lead's decision 82, altivec/docs/ALTIVEC-TO-DEFAULT.md section 9): each copy's PID is recorded;
+# the bytes the crash reports gained over a step are judged entry by entry (v2-judge.py crash): over avtest only
+# its self-test's two named entries per copy, over the others none; RefusedNotMine +3 over avtest, +0 otherwise.
 # SC-1 is watched every 10 s while a step runs: CPU 80.00, GPU 76.00, eDRAM 71.00, chassis 50.00 C, or a rise of
 # more than 5.00 C within 60 s, kills the programs and stops the run.
 # Exit: 0 PASS, 1 FAIL or stopped, 2 a step could not run, 3 refused (no claim, a build that is not the G5's).
@@ -89,6 +92,7 @@ for t0, old in rows[:-1]:
 print("OK")' "$1"; }
 cmp_snaps() { python3 -I -c '
 import sys
+step = sys.argv[3]
 def rd(p):
     c, cr, ill, hw = {}, {}, None, None
     for l in open(p):
@@ -103,10 +107,16 @@ d = {k: c1.get(k, 0) - c0.get(k, 0) for k in sorted(set(c0) | set(c1))}
 keys = ["XenonAltiVecEmulatedUser", "XenonAltiVecColdClaimed", "XenonAltiVecMismatch", "XenonAltiVecRefusedNoVec", "XenonAltiVecRefusedIntsOn"]
 print("COUNTERS " + " ".join("%s+%d" % (k.replace("XenonAltiVec", ""), d.get(k, 0)) for k in keys) +
       " ColdRefused*+%d" % sum(v for k, v in d.items() if k.startswith("XenonAltiVecColdRefused")))
-new = [f for f in r1 if f not in r0 or r1[f][0] != r0[f][0]]
+grown = [f for f in r1 if f not in r0 or r1[f][0] != r0[f][0]]
+judged = [f for f in grown if step == "avtest" and f.rsplit("/", 1)[-1] == "avtest.crash.log"]
+new = [f for f in grown if f not in judged]
 bad = sum(r1[f][1] - (r0[f][1] if f in r0 else 0) for f in new)
 mine = [f for f in new if f.rsplit("/", 1)[-1].split(".")[0] in ("b2b", "avtest", "avmig")]
-print("CRASHES new or grown %d, of these programs %d, new EXC_BAD_INSTRUCTION %d%s" % (len(new), len(mine), bad, (": " + ", ".join(f.rsplit("/", 1)[-1] for f in new)) if new else ""))
+print("CRASHES new or grown %d, of these programs %d, new EXC_BAD_INSTRUCTION %d%s%s" % (len(new), len(mine), bad, (": " + ", ".join(f.rsplit("/", 1)[-1] for f in new)) if new else "", "; avtest.crash.log grew (judged entry by entry below)" if judged else ""))
+nm0, nm1 = c0.get("XenonAltiVecRefusedNotMine"), c1.get("XenonAltiVecRefusedNotMine")
+nm_want = 3 if step == "avtest" else 0
+nm_ok = nm0 is not None and nm1 is not None and nm1 - nm0 == nm_want
+print("NOTMINE " + ("RefusedNotMine +%d (want +%d)" % (nm1 - nm0, nm_want) if nm0 is not None and nm1 is not None else "RefusedNotMine could not be read") + ("" if nm_ok else ": FAIL"))
 ill = (int(i1) - int(i0)) if (i0 or "").isdigit() and (i1 or "").isdigit() else None
 print("ILLEGAL " + ("+%d" % ill if ill is not None else "not readable (%s, %s)" % (i0, i1)))
 print("SAMEBOOT " + ("yes" if h0 == h1 and h0 else "NO (%s, %s)" % (h0, h1)))
@@ -114,7 +124,25 @@ guard = ["XenonAltiVecMismatch", "XenonAltiVecRefusedNoVec", "XenonAltiVecRefuse
 risen = [k.replace("XenonAltiVec", "") for k in guard if d.get(k, 0) != 0]
 cnt_ok = bool(c0) and bool(c1) and not risen
 print("GUARD " + ("the mismatch and refusal counters +0 (%d read)" % len(guard) if cnt_ok else "FAIL: " + (", ".join(risen) + " rose" if risen else "the counters could not be read")))
-sys.exit(1 if (new or mine or bad > 0 or (ill or 0) > 0 or h0 != h1 or not h0 or not cnt_ok) else 0)' "$1" "$2"; }
+sys.exit(1 if (new or mine or bad > 0 or (ill or 0) > 0 or h0 != h1 or not h0 or not cnt_ok or not nm_ok) else 0)' "$1" "$2" "$3"; }
+crash_new() {  # the bytes each crash report gained between two reads, into $3, each file's after '=== FILE name'
+  : > "$3"
+  python3 -I -c '
+import sys
+def rd(p):
+    r = {}
+    for l in open(p):
+        w = l.split()
+        if w[:1] == ["CRASH"] and len(w) >= 4: r[" ".join(w[3:])] = int(w[1])
+    return r
+a, b = rd(sys.argv[1]), rd(sys.argv[2])
+for f in sorted(b):
+    if f not in a or b[f] != a[f]: print("%d\t%s" % (min(a.get(f, 0), b[f]), f))' "$1" "$2" |
+  while IFS=$'\t' read -r old f; do
+    echo "=== FILE ${f##*/}" >> "$3"
+    case "$f" in *\'*) echo "(a path with a quote: not read)" >> "$3"; continue;; esac
+    X 30 "tail -c +$((old + 1)) '$f'" < /dev/null >> "$3" 2> /dev/null
+  done; }
 ssh_ok() {  # after a step: SSH back within 5 min, else nothing more on the Xbox
   local n=0
   until X 15 true > /dev/null 2>&1; do
@@ -154,7 +182,7 @@ for step in ${V2_STEPS:-cold yield avtest avmig}; do
     avmig)  cmd='./avmig -t 6 -n 20000 -D 300'; ref=g5-t6-n20000.txt; lim=360 ;;
   esac
   say "STEP $step: three copies of '$cmd' started together (limit ${lim} s)"
-  X $((lim + 30)) "cd $RD && t0=\$(date +%s) && for k in 1 2 3; do ( $cmd > $step-\$k.txt 2> $step-\$k.err; echo \$? > $step-\$k.rc ) & done; wait; echo \"secs \$((\$(date +%s) - t0))\"" \
+  X $((lim + 30)) "cd $RD && t0=\$(date +%s) && for k in 1 2 3; do $cmd > $step-\$k.txt 2> $step-\$k.err & echo \$! > $step-\$k.pid; done; for k in 1 2 3; do wait \$(cat $step-\$k.pid); echo \$? > $step-\$k.rc; done; echo \"secs \$((\$(date +%s) - t0))\"" \
     > "$out/$step-session.txt" 2>&1 &
   run=$!
   while kill -0 $run 2> /dev/null; do  # SC-1 while the step runs
@@ -168,20 +196,24 @@ for step in ${V2_STEPS:-cold yield avtest avmig}; do
   wait $run; sx=$?
   ssh_ok || { res "FAIL $step: SSH did not answer for 5 min after the step: nothing more on the Xbox"; exit 1; }
   mkdir -p "$out/$step"
-  X 120 "cd $RD && tar cf - $step-[123].txt $step-[123].err $step-[123].rc" 2> /dev/null | tar xf - -C "$out/$step" 2> /dev/null
+  X 120 "cd $RD && tar cf - $step-[123].txt $step-[123].err $step-[123].rc $step-[123].pid" 2> /dev/null | tar xf - -C "$out/$step" 2> /dev/null
   snap "after-$step"
   secs=$(sed -n 's/^secs //p' "$out/$step-session.txt" | head -1)
   say "$step: ${secs:-?} s on the Xbox (ssh exit $sx); temperatures $(temps "$out/after-$step.txt")"
   python3 -I "$F/v2-judge.py" "$step" "$F/ref/$ref" "$out/$step" | tee -a "$L" | sed 's/^/  /'
   j=${PIPESTATUS[0]}
-  cmp_snaps "$out/$prev.txt" "$out/after-$step.txt" | tee -a "$L" | sed 's/^/  /'
-  c=${PIPESTATUS[0]}; prev=after-$step
+  cmp_snaps "$out/$prev.txt" "$out/after-$step.txt" "$step" | tee -a "$L" | sed 's/^/  /'
+  c=${PIPESTATUS[0]}
+  crash_new "$out/$prev.txt" "$out/after-$step.txt" "$out/$step/crash-new.txt"
+  python3 -I "$F/v2-judge.py" crash "$step" "$out/$step" | tee -a "$L" | sed 's/^/  /'
+  ce=${PIPESTATUS[0]}; prev=after-$step
   for k in 1 2 3; do [ -s "$out/$step/$step-$k.err" ] && say "  copy $k stderr: $(head -c 300 "$out/$step/$step-$k.err" | tr '\n' ' ')"; done
   stopped && { res "FAIL $step stopped: $(tail -1 "$out/STOP")"; exit 1; }
   [ $j = 0 ] || { res "FAIL $step: $(grep "^$step FAIL" "$L" | tail -1 | cut -d' ' -f3-); later programs not run"; exit 1; }
-  [ $c = 0 ] || { res "FAIL $step: a crash report, an Illegal-instruction line, a mismatch or refusal counter, or another boot (above); later programs not run"; exit 1; }
+  [ $ce = 0 ] || { res "FAIL $step: the crash entries are not the named self-test entries alone (above); later programs not run"; exit 1; }
+  [ $c = 0 ] || { res "FAIL $step: a crash report, an Illegal-instruction line, a mismatch or refusal counter, RefusedNotMine, or another boot (above); later programs not run"; exit 1; }
   steps=$((steps + 1))
 done
 bash "$DESK" state altivec > "$out/state-after.txt" 2>&1
-res "PASS V2 $tag: ${V2_STEPS:-cold yield avtest avmig}, 3 of 3 copies each equal to the G5, exit 0, 0 SIGILL, 0 new crash reports, the same boot"
+res "PASS V2 $tag: ${V2_STEPS:-cold yield avtest avmig}, 3 of 3 copies each equal to the G5, exit 0, 0 SIGILL, no crash entry but avtest's named self-test entries, RefusedNotMine as named, the same boot"
 exit 0
