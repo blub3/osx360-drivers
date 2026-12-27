@@ -280,10 +280,12 @@ outside the emulator: V2 at `avtest`, and V3d.
 - **The script (built 2026-12-27, dry run 31 of 31):** `tools/v2-xbox.sh` records each copy's PID and judges the
   bytes the crash reports gained over each step entry by entry (`v2-judge.py crash`). It checks `RefusedNotMine`
   per step.
-- **Open before a second S1:** the entry format the judge reads is Tiger's crash report as remembered [i]: a line
-  of asterisks, `PID:`, `Exception:`, `Codes: ... at 0x...`, and `Thread N Crashed:` with its frame `0`. An entry
-  it cannot read fails, so a wrong memory can cost a false FAIL, never a false PASS. The check is one look:
-  V2's six entries in `~/Library/Logs/CrashReporter/avtest.crash.log` on the Xbox, through the judge.
+- **The entry format, checked 2026-12-27 15:21:** the judge reads a line of asterisks, `PID:`, `Exception:`,
+  `Codes: ... at 0x...`, and `Thread N Crashed:` with its frame `0`. An entry it cannot read fails.
+  - V2's six real entries in `~/Library/Logs/CrashReporter/avtest.crash.log` on the Xbox passed `v2-judge.py crash
+    avtest`: PIDs 2517 to 2519, each one EXC_BAD_INSTRUCTION at `av_self_illegal + 0` and one EXC_BAD_ACCESS at
+    0x100 in `av_stubs + 256`.
+  - The copy, with the host field and account name cut, stays in a scratch folder.
 
 **V3d for a second S1.** Over the whole boot:
 
