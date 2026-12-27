@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**18:24 (2026-12-27), the burst's piece 7 (the lead's message of 18:2x):** row 202's run sheet (I2, five processors for a night) checked against today's state: every file the runner reads (by MD5 against the dry run of 12-26), the desk's and the health check's present forms, the default `l3t`, the logger, the 1-in-50 start hang; then the staging order, the owner's time and the stop rules to the lead. Host only. Then the log's next host item.
+**18:32 (2026-12-27): row 202's run sheet is checked for tonight** (the burst's piece 7; the entry below, the row's new paragraph "Checked for tonight"). Open for the lead: a new `stick-i2.sh` (the old one wants the menu of 12-07), the stall beacon left off on the `i2` boot. Open for platform under a claim before the shutdown: one look at the two Xbox-side files by MD5. Then the start with the frozen copies (`session-baseline/2026-12-27-i2/`) on the owner's own words.
 
 **14:33 (2026-12-27): B measured where it can be, XenonPlatform 0.0.5d32 built, `XL3Q.MKE` composed, queue row 232 written** (entry "B, 0.0.5d32 and the l3q row"). Next:
 - Tiger's checks of `XL3Q.MKE` **PASSED, 4 of 4**. They ran under platform's claim on the lead's word, 15:22:08 to 15:22:30, on the `ram1` boot of 14:15:30, released 15:22:38 (`session-baseline/2026-12-27-l3q/tiger-check-2026-12-27.txt`):
@@ -701,6 +701,21 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-27: row 202 (I2) checked for tonight (host and G5 only; 18:22 to 18:32 by `date`; the burst's piece 7)
+
+The row's new paragraph "Checked for tonight" holds the details. In short:
+- **The parts are unchanged:** `I2.ELF` `80a84ab3`, `XI2.MKE` `dbd86b10`, `next13.sh` `90a9eb16`, the hang watch's files, and the health check (`16dd8795`, unchanged since 12-11).
+- **Two files changed since the dry run, both read:**
+  - `smp6r-run.sh` (`80487b5`) only takes `HANG_S` now, default 30 as before;
+  - `desk.sh` still prints `  thread=platform`.
+  - The dry run of 12-26 had stubbed `r3-start.sh`, the health check and the desk.
+- **Frozen copies:** the runner called `r3-start.sh`, `smp6r-run.sh`, the judges and the health check live from three working folders, one of them the lead's `main`. For the night they are frozen in `session-baseline/2026-12-27-i2/` with MD5 lists, and the command line names them (`DESK` too: `r3-start.sh` finds the desk by a relative path otherwise). From the copy, `r3-start.sh` refused without the claim and made no SSH call.
+- **The dry run again** (`session-baseline/2026-12-27-i2dry/`): the four cases come out as on 12-26 in every judged part. The `hang` case on the frozen paths gives the same.
+- **For the lead:** `stick-i2.sh` of 12-15 wants the 21-entry menu `7cc608c9` (default `rfsen`) and would stop at its backup check: it needs remaking.
+- **The stall beacon** stays off on the `i2` boot. The `hw26` runs that criterion C compares with had none.
+- **Not checked, for a look under the claim:** `fork-storm.sh` and `smp6r-rec.pl` on the Xbox by MD5 (`9af90e4f`, `a0792637`). The runner does not check them.
+- **Added stop rules:** a start stopped at "XNU ready to boot" gets one more eject start, then the way back. The boot line "Hang watch d24 (" is expected in `system.log` [i].
 
 ## 2026-12-27: does the dcbz patcher write into the files on the SSD? (source only; 15:28 by `date`; the lead's question after altivec's X4)
 
