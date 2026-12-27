@@ -1,0 +1,50 @@
+/* agl-accel-check (gpu, 2026-12-27, the lead's question of 00:26): the pixel format a game asks for through AGL with
+   AGL_ACCELERATED and AGL_NO_RECOVERY, found or not, on the main display's device: RGBA, double buffer, no recovery,
+   accelerated, depth DEPTH (default 16), stencil 8. Then the same list without AGL_ACCELERATED, and without both, to show which
+   attribute decides. For each: the renderer ID, its accelerated and no-recovery answers, and whether a context is made.
+   No game is started or read. With GL_RESOURCES set, the renderers of that folder are the ones asked (as q3.sh does).
+
+   Build (G5): gcc -O2 -o agl-accel-check tools/gpu/agl-accel-check.c -framework AGL -framework Carbon -framework OpenGL
+   Run:        agl-accel-check [DEPTH [RENDERER_ID]] (a renderer ID in hex, e.g. 20400, asks that renderer only)                                                                                  */
+#include <AGL/agl.h>
+#include <Carbon/Carbon.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static int askFormat(const char *what, const GLint *attributes) {
+  GDHandle device = GetMainDevice();
+  AGLPixelFormat format = aglChoosePixelFormat(&device, 1, attributes);
+  GLint id = 0, accelerated = -1, noRecovery = -1, stencil = -1, depth = -1;
+  AGLContext context;
+  if (format == NULL) {
+    printf("%s: pixel format NOT FOUND (agl error %d)\n", what, (int)aglGetError());
+    return 0;
+  }
+  aglDescribePixelFormat(format, AGL_RENDERER_ID, &id);
+  aglDescribePixelFormat(format, AGL_ACCELERATED, &accelerated);
+  aglDescribePixelFormat(format, AGL_NO_RECOVERY, &noRecovery);
+  aglDescribePixelFormat(format, AGL_STENCIL_SIZE, &stencil);
+  aglDescribePixelFormat(format, AGL_DEPTH_SIZE, &depth);
+  context = aglCreateContext(format, NULL);
+  printf("%s: pixel format found, renderer id %08x, accelerated %d, no recovery %d, depth %d, stencil %d, context %s\n", what,
+         (unsigned)id, (int)accelerated, (int)noRecovery, (int)depth, (int)stencil, context ? "made" : "NOT MADE");
+  if (context) aglDestroyContext(context);
+  aglDestroyPixelFormat(format);
+  return 1;
+}
+
+int main(int argc, char **argv) {
+  const GLint depth = argc > 1 ? (GLint)atoi(argv[1]) : 16;
+  const GLint id = argc > 2 ? (GLint)strtoul(argv[2], NULL, 16) : 0;
+  /* with an ID, AGL_RENDERER_ID id is the list's first pair; without one that pair is AGL_RGBA twice (harmless) */
+  const GLint a0 = id ? AGL_RENDERER_ID : AGL_RGBA, a1 = id ? id : AGL_RGBA;
+  const GLint full[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_NO_RECOVERY, AGL_ACCELERATED, AGL_DEPTH_SIZE, depth,
+                        AGL_STENCIL_SIZE, 8, AGL_NONE};
+  const GLint noAccel[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_NO_RECOVERY, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8,
+                           AGL_NONE};
+  const GLint plain[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8, AGL_NONE};
+  int found = askFormat("accelerated, no recovery", full);
+  askFormat("no recovery only", noAccel);
+  askFormat("neither", plain);
+  return found ? 0 : 1;
+}
