@@ -700,6 +700,23 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-27: does the dcbz patcher write into the files on the SSD? (source only; 15:28 by `date`; the lead's question after altivec's X4)
+
+[r] read, [i] inferred.
+1. **Where** [r]:
+   - `XenonPE::wrapPmapEnter` (`XenonPE_Patcher.cpp`:864, routed from `_pmap_enter` at :1120, `da250eb` as in the default's `bdee019`) runs for every user mapping entered with `VM_PROT_EXECUTE` (:872);
+   - before the original `pmap_enter`, it rewrites each dcbz word `0x7C0007EC` (mask `0xFF0007FF`) in the physical page to primary 0 by `ml_phys_write` (:917);
+   - `ml_phys_write` is `ml_phys_write_word` (xnu-792.24.17 `osfmk/ppc/machine_routines_asm.s`:573-580): `rdwrpre` turns translation off (:578), then `stw r4,0(r3)` stores at the physical address (:580).
+   - So the write goes through **no mapping**. No PTE gets its changed bit, and `vm_page`'s `dirty` is not set.
+   - The page is the file's own page in the unified buffer cache, shared by every process and by `read()`.
+2. **Write-back** [i]: xnu cleans a page to its vnode only if it is dirty, by `m->dirty` or `pmap_is_modified`, the R/C bits gathered from the PTEs. That is not read here: `osfmk/vm` is not in my copy. So the pager should never write the rewrite back. A patched clean page is dropped and read again from the disk, and patched again at the next `pmap_enter`.
+   - altivec's changed MD5 with an unchanged file time fits a **read through the page cache**: `md5` on the Xbox reads the resident, patched pages. That is not proof that the disk changed.
+   - It is a side effect of patching the shared page. As far as the source shows, it is not a write to the file.
+   - (a) If the disk does stay unchanged: a start without the patch and the G5 see the original files. If it did not, every rewritten word is an illegal instruction (primary 0) on the G5 and on any boot without the emulator. So it is worth proving: read the SSD on the G5, or the file's blocks from the raw device on the Xbox.
+   - (b) A checksum of a system file taken on a running Xbox depends on which of its pages were mapped executable since the boot. Such checksums are evidence only from the G5, or with primary-0 words put back to dcbz before comparing.
+   - (c) Tiger has no code signing (it came with 10.5). dyld checks prebinding by the libraries' time stamps, not their contents. Both are [i] from memory, not read.
+3. **To stop it** (a proposal only): patch a private copy of the page. That cannot be done in `pmap_enter`, below the VM object; it needs a hook in the fault path that copies the page (copy-on-write) before the patch. Each patched page of a shared library then becomes private memory in every process (CoreGraphics' pages, times the processes). That costs RAM on a 272 to 366 MiB system, and a new kernel hook. The cheaper step is to settle (a) first and keep checksums for the record off the running Xbox.
+
 ## 2026-12-27: B, 0.0.5d32 and the l3q row (host, the G5 and one look; 13:37 to 14:33 by `date`; the lead's job of 13:26)
 
 **B: where the 5.2 µs of a trapped word go.** Each number is labelled: measured, inferred, or estimated.
