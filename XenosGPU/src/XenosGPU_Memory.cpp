@@ -306,6 +306,9 @@ IOReturn XenosGPU::gpuWriteAction(OSObject *owner, void *address, void *value, v
   if (!self->_presenting) {
     return kIOReturnNotReady;
   }
+  if (!self->waitForRingRoom(3)) {
+    return kIOReturnBusy;            // A1: the ring is full behind a large submission
+  }
   self->ringPacket3(CP_MEM_WRITE, 2);
   self->ring((UInt32)(uintptr_t)address | 2);   // 8-in-32 swap, as for the markers
   self->ring((UInt32)(uintptr_t)value);
