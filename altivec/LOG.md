@@ -2655,3 +2655,15 @@ option, the scanner behaves as before.
 - **Next step** (18:28): QD0's look as a script with a dry run, host only, no look now. It counts EXC_BAD_INSTRUCTION
   entries in the Xbox's crash reports by process, date and frame 0, and cuts the account name and host on the Xbox
   before anything is copied. Commit it on `altivec/to-default`. Report to the lead at 18:58 in five lines.
+- **2026-12-27 18:31, QD0's look built** (`altivec/to-default` `dac18ba`, pushed; not run on the Xbox).
+  - `tools/qd0-look.sh OUT` runs `tools/qd0-remote.sh` on the Xbox, reading only. The cuts happen there: no
+    `Host Name:` line; `/Users/<name>`, `/var/root` and each account name in `/Users` become `U`.
+  - `tools/qd0-parse.py` then prints only parsed fields for each EXC_BAD_INSTRUCTION entry, plus counts and totals.
+  - Dry run 16 of 16 as designed.
+  - On V2's six real entries: 6 entries, 3 EXC_BAD_INSTRUCTION, 0 unread. One fault was found that way: Tiger writes
+    `Code[0]:` and `Code[1]:`, not `Codes:`, for this exception. Fixed before the commit.
+- **Next step** (18:32): QD0's G5 half.
+  - The parser also prints frame 0's image path from the report's binary images.
+  - A G5 tool reads the word at symbol + offset in the G5's copy of that file and says whether it is a vector
+    word.
+  - Commit; report to the lead at 18:58 in five lines.
