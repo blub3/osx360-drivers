@@ -1377,11 +1377,47 @@ Released 21:22:02.
     growth) is the kernel's and not 0.0.6d10's.
   - The flood steps (+93, +72) remain open.
 
+## 2026-12-27 18:48 to 18:58: P5, the receive paths read on the host (the burst)
+
+Branch `network/nw1-rx-hardening` with `main` `38a5f09` merged (`2068d2f`;
+nothing in `XenonEthernet/src` changed). Read: 0.0.6d10's
+`XenonEthernet_TransmitReceive.cpp` and `XenonEthernet_HW.cpp`.
+
+- **The ring owns a fixed 256 clusters.** `initTransmitReceiveBuffers`
+  allocates one packet of `kXenonEthernetMaxPacketLength` (1524 bytes, one
+  2 KiB cluster) for each of `kXenonEthernetRxDescCount` = 256 descriptors,
+  once. They are part of the boot's 350.
+- **Every path of `handleRxInterrupt` leaves one buffer per descriptor:**
+  - Replaced: the old buffer goes up, the new one into the ring.
+  - Copied (small frames): the copy goes up, and the ring keeps its buffer.
+  - No mbuf (real or injected): the frame is dropped, and the ring keeps
+    its buffer.
+  - Failed set after a replace: the new buffer is freed (`freePacket`), and
+    the old one stays in the ring. After a copy, the copy goes up and the
+    ring is unchanged.
+  - The hold knob only waits (`IODelay`).
+  - Every handling ends in `flushInputQueue`, so the interface queue keeps
+    nothing between handlings.
+- **`kickReceiver`** (full ring, RxHalt, the watchdog) allocates and frees
+  nothing.
+- **The transmit ring** (256) frees each sent packet on completion in
+  `handleTxInterrupt`. It holds only the packets in flight.
+- **So, as far as this reading goes:** 0.0.6d10 keeps no clusters beyond its
+  rings. No path explains a fixed +188 that stays after 60 s idle. With row
+  146 (the default at 373/906 after ordinary traffic), the hold is most
+  likely outside the driver: the kernel's cluster accounting or
+  IONetworkingFamily. This is an inference; not shown.
+
 ## Next step
 
-**Now (2026-12-27 18:48, the burst; the lead's message of 18:46, host only):** the hand-over's first part: read
-`handleRxInterrupt` and the ring set-up in `XenonEthernet_TransmitReceive.cpp` for a fixed number of
-clusters 0.0.6d10 keeps after a flood (item 1's HAND-OVER below). `main` `38a5f09` merged (`2068d2f`).
+**Next (host only, for a fresh `network` session: this one is at its context limit):** the driver part of
+the hand-over is done (section 2026-12-27 18:48: no path in 0.0.6d10 keeps clusters beyond its rings). Then
+read, public source only:
+1. xnu-792's `uipc_mbuf.c`: what "mbuf clusters in use" counts, and whether clusters stay counted in use
+   after the pool grows.
+2. Tiger's IONetworkingFamily: `replaceOrCopyPacket` and the interface input queue, for any cache.
+
+The new P5 for the next run stays as proposed below.
 
 0. Leopard: `XenonEthernet/tools/leo-kext-try.sh` (`329f54a`) is the
    hand-load try, given to the lead at 22:27 with both bundles from `XLAP.MKE`.
