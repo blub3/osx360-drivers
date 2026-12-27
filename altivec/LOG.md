@@ -2141,6 +2141,18 @@ not trap). What M2 to M6 show is that the check is sound and what the reference 
 Reference `avmig/reference/g5-t6-n20000.txt` (34 lines, SHA-1 `76ba03c56f98bdcfb201546c155476da01b973aa`), commit
 `7aa788b`. Platform's (b) and (c) read and written into the document (`e3d619d`) and `coordination/notes/platform.md`.
 
+### Three copies at once on the G5 (K5): criteria written at 09:02, before the run
+
+`b2b` from `altivec/census-g14`'s committed `altivec/b2b/` (built as `tools/g5-b2b.sh` builds it), `avtest` from
+`main`'s `altivec/` (`make clean all`), in `~/osx360-build/altivec/to-default/` on the G5.
+
+| | Criterion |
+|---|---|
+| R1 | Both build without a warning; `b2b`'s MD5 equals the one in `b2b/reference/g5-build.txt`, or the difference is named |
+| R2 | Three copies of `b2b -cold`, started together: each exit 0, and each output's non-comment lines equal `b2b/reference/g5-cold.txt`'s |
+| R3 | The same for `b2b -yield` against `g5-yield.txt` |
+| R4 | Three copies of `avtest`, started together: each output's SHA-1 equals `reference/g5.txt.sha1` |
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
