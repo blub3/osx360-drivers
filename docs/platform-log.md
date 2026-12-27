@@ -4,6 +4,13 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**20:18 (2026-12-27): I2 RUNS** (row 202, the owner's words 19:49:00 and 19:51:35, the lead's GO of 20:12):
+- **The boot and the start:** the `i2` boot of 20:10:45; `next13.sh` started 20:13:02 under platform's quiet claim with the frozen copies of `session-baseline/2026-12-27-i2/`.
+- **The checks:** O6, O4, O1, O2, D0, O3, D1a, D1b, D2 PASS; D1c NOT JUDGED, as designed.
+- **Five running** since 20:16:25. GO at 20:17:17; fork-storm for 420 min to 03:17:17, then the runner's own way back.
+- **The record:** `session-baseline/2026-12-14-i2/I2/` (`obs.txt`, `OUT/run.log`).
+- **Nothing on this computer from 00:30 to 04:00 but the runner** (the owner's words of 19:14). My first look is after 04:00. After a hang: nothing on the Xbox until the owner's photos.
+
 **18:51 (2026-12-27): the host pieces of the burst are done** (row 202 and row 232 checked for tonight; the plan for the hang after I2, entry below). Usage was 56 % at 18:50; stopped to keep the window for tonight's Q1, Q3, Q4, I2's pre-check and start. Next on the host, when the window allows: the register census (a small kext call; the plan's census) as a design.
 
 **18:32 (2026-12-27): row 202's run sheet is checked for tonight** (the burst's piece 7; the entry below, the row's new paragraph "Checked for tonight"). Open for the lead: the stall beacon left off on the `i2` boot (`stick-i2.sh` needs no remake: the lead's check of 18:37). Open for platform under a claim before the shutdown: `session-baseline/2026-12-27-i2/precheck.sh` (the two Xbox-side files by MD5; one SSH call; dry run 4 of 4), then `ondisk-run.sh`. Then the start with the frozen copies (`session-baseline/2026-12-27-i2/`) on the owner's own words. Also in that claim, by the lead's word of 18:37: `tools/host/dcbz/ondisk-run.sh OUTDIR` (CoreGraphics against the G5's `09c8641c…`; criteria R1 to R3 written first; dry run 5 of 5), reads only, under 2 minutes.
