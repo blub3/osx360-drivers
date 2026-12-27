@@ -2631,3 +2631,17 @@ option, the scanner behaves as before.
   - Host and G5 only. No Xbox look in this block.
 - **Next step** (18:20): write section 10 (the criteria, each with its number, its source and who measures it),
   commit and push it on `altivec/to-default`, log the commit here, report to the lead at 18:58 in five lines.
+- **2026-12-27 18:24, section 10 written** (`altivec/to-default` `55f67ab`, pushed): QD0 to QD9, the criteria before
+  `l3q` can be proposed as the default, with numbers, before any run.
+  - **QD0 first: the gain must be named.** On `l3q` only a program that executes vector instructions without asking
+    gains, and none is known: the games, CoreGraphics and ATS ask; Toast Titanium stays refused by `wrapGradeBinary`.
+    Without one, I would not propose `l3q`; it stays a test entry and the base of the G4 key (the lead's (c)).
+  - **Read 18:24** in xnu-792.24.17 `osfmk/ppc/lowmem_vectors.s` (GitHub's Apple mirror, through `gh api`, saved
+    in a scratch folder of its own, read with `python3 -I`, never run). With the AltiVec feature set, every exception
+    through `xcpCommon` does vector work that `l3t` skips: :2048-2064 on the way in, :3455-3465 on the 64-bit way
+    out. So QD4 adds a system-call timer, `l3q` at most 1.05 × `l3t`.
+  - QD1 to QD9 cover Q2 on 2 boots, the counters, what a program can ask, speed by medians of 3, a night of 420
+    minutes under row 226's load, the owner's eye, the way back, both boot kinds, and the tested bytes.
+- **Next step** (18:25): build `sccost` (QD4's system-call timer: `getppid` by `syscall()`, 3 × 1,000,000,
+  `mach_absolute_time`, no vector words) on the G5 in `~/osx360-build/altivec/sccost/`, try it on the G5, commit it on
+  `altivec/to-default`; report to the lead at 18:58 in five lines.
