@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-27 05:51–05:55: the second game's first start, written as queue row 220; the night's end
+### 2026-12-27 05:51–05:52: the second game's first start, written as queue row 220; the night's end
 
 - **A fact about Apple's loader (row 219):** AGL/CGL takes AGL_ACCELERATED (73) out of the list before it calls a
   renderer's gldChoosePixelFormat and then tests the returned format records' flags itself; on Tiger bit 0x100 of a format
