@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 14:14 to 14:16: frames in play against the demo (the lead's three questions; records only)
+
+- Measured (row 223's play, the GLD's frame lines): 38 to 55 ms a frame after the first minute (18 to 26 fps); today's
+  demos 28.5 to 28.9 fps with the start (ft3 median 32 ms). The GLD's conf is the same in both; the extra time is most
+  likely the game's own (the server frame, bots, prediction), inferred, with three processors already full in the demo.
+- Row 230 now carries the one measurement that splits it: the live map and 60 s of the demo, both with `times on` and
+  `com_speeds 1`, in one claim.
+- Proposed (not started): (a) the vertex work into a vertex shader (5 to 10 ms, 3 to 5 days, replay-proven); (b) the
+  texture read and check kept per container revision (about 4 ms of the raster threads, 1 day, low risk); not r_smp.
+- Main: 278 commits behind this branch (the App GLD r19 to r50m, the scripts, the host tests); a merge needs the host
+  tests, the demo on `mf2` (main's XenosGPU) against row 205's pictures and 28 fps, and the level-2 scene run against
+  row 52's numbers (the branch touches files the desktop GLD shares).
+- Next step: row 230 (with the measurement) and row 229 on the lead's next `r64` boot; then (a) or (b) by row 230's
+  answer; the merge proposal's mf2 run when the lead asks for it.
+
 ### 2026-12-27 14:08 to 14:13: decision 81: (i) the crash check ready (row 229); (iii) Quake's faults read on the host
 
 - (i): agl-accel-check-tiger6 (1a94a222) draws the game's kind of quad (smooth, textured, the whole screen, depth test
