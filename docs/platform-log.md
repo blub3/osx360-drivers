@@ -702,6 +702,16 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-27: a proof tool for the dcbz question (a): the file as it lies on the disk (host only; 18:33 to 18:35 by `date`)
+
+`tools/host/dcbz/ondisk.pl FILE RAWDEV OUT`:
+- **How it works:** for each 4 KiB page of FILE it asks Tiger for the page's place on the volume's device with `fcntl` `F_LOG2PHYS` (49). The struct `log2phys` is `#pragma pack(4)`: flags 4, contigbytes 8, devoffset 8 bytes (Tiger's SDK `sys/fcntl.h`:196, 356; xnu-792 `kern_descrip.c`:841, by `VNOP_BLOCKMAP`). It then reads the page from the raw device (no buffer cache) and writes the pages to OUT, cut to FILE's size.
+- **What it prints:** the MD5 of the cached read and of the disk's pages, the number of pages that differ, and the number of words of the patcher's form (primary 0, low bits `0x7EC`) in each.
+- **The proof:** OUT's MD5 against the G5's copy of the file. Equal means the patcher's rewrites stay in memory. altivec's 35 words in CoreGraphics should show as "primary0cache 35, primary0disk 0".
+- **Dry run** (`tools/host/dcbz/dry/run-dry.sh`, a fake volume with the pages scattered at 512-aligned places): 8 of 8, among them a changed volume (disk MD5 differs, 2 words) and three refusals. A mutant that writes the cached page instead of the disk's fails it. `perl -c` passes under the G5's Perl 5.8.8 (Tiger has 5.8.6).
+- **Not run on the Xbox.** It needs root for `/dev/rdisk2s10` (the volume `df` showed at 15:21) and a short claim: a read, nothing written but OUT in the home folder.
+- **Open [i]:** Tiger's Perl taking a device offset above 4 GiB in `sysseek` (Apple builds it with large files).
+
 ## 2026-12-27: row 202 (I2) checked for tonight (host and G5 only; 18:22 to 18:32 by `date`; the burst's piece 7)
 
 The row's new paragraph "Checked for tonight" holds the details. In short:
