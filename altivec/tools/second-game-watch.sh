@@ -1,14 +1,15 @@
 #!/bin/bash
-# kotor-watch.sh (2026-12-26, the lead's order of 23:35): looks only, once a second, while the owner starts Knights of
-# the Old Republic on the Xbox by a double click. It loads nothing, kills nothing, starts nothing and writes nothing on
+# second-game-watch.sh (2026-12-26, the lead's order of 23:35): looks only, once a second, while the owner starts the
+# second game on the Xbox by a double click. It loads nothing, kills nothing, starts nothing and writes nothing on
 # the Xbox; it reads ps, vm_stat, sysctl, ioreg, the logs and the crash-log folders.
-#   kotor-watch.sh [--dry] [SECONDS]     default 2700; ends earlier 120 s after the game's last process has gone
-#   KW_GAME   the game's folder on the Xbox (default /Applications/Knights of the Old Republic)
-#   KW_OUT    the output folder (default gpu-work/kotor-first-start/<date>-<time> in the osx360 folder; never committed)
+#   second-game-watch.sh [--dry] [SECONDS]     default 2700; ends earlier 120 s after the game's last process has gone
+#   KW_GAME   the game's folder on the Xbox; KW_PROC the first word of its process name as ps shows it. Both must be
+#             set for a run (the run sheet or a local file outside git); --dry uses fake ones
+#   KW_OUT    the output folder (default gpu-work/second-game-first-start/<date>-<time> in the osx360 folder; never committed)
 #   touch $out/STOP to end it early. It ends by itself if a desk claim says quiet=yes, or when the ssh session ends.
 # Lines it writes (raw.txt; samples.tsv has the S lines, events.txt the others), times are the Xbox's epoch seconds:
 #   S t free inactive wired pageins pageouts load1 ws_cpu game_n game_cpu game_rss_kb game_vsz_kb
-#   P t start|end pid name           a game process appeared or ended (its name begins with "Knights")
+#   P t start|end pid name           a game process appeared or ended (its first word is KW_PROC)
 #   C t line                         a new console.log line of the game: its name or pid, or a line without an
 #                                    application prefix while the game runs (raw output)
 #   L t line                         a new system.log line of the kernel, the game, WindowServer or the crash reporter
@@ -22,31 +23,35 @@ set -u
 export LC_ALL=C
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 SECS=${1:-2700}
-GAME=${KW_GAME:-/Applications/Knights of the Old Republic}
-case "$GAME" in *"'"*) echo "kotor-watch: a quote in KW_GAME"; exit 1;; esac
+if [ $DRY = 1 ]; then GAME=${KW_GAME:-/Applications/Second Game}; PROC=${KW_PROC:-Second}
+else
+  GAME=${KW_GAME:-}; PROC=${KW_PROC:-}
+  [ -n "$GAME" ] && [ -n "$PROC" ] || { echo "second-game-watch: set KW_GAME (the game's folder on the Xbox) and KW_PROC (the first word of its process name): the run sheet or a local file outside git"; exit 1; }
+fi
+case "$GAME$PROC" in *"'"*) echo "second-game-watch: a quote in KW_GAME or KW_PROC"; exit 1;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 top=${KW_TOP:-}
 if [ -z "$top" ]; then d=$here; while [ "$d" != / ]; do [ -x "$d/coordination/xbox/desk.sh" ] && { top=$d; break; }; d=$(dirname "$d"); done; fi
-[ $DRY = 1 ] || [ -n "$top" ] || { echo "kotor-watch: the osx360 folder (coordination/xbox/desk.sh) not found; set KW_TOP"; exit 1; }
+[ $DRY = 1 ] || [ -n "$top" ] || { echo "second-game-watch: the osx360 folder (coordination/xbox/desk.sh) not found; set KW_TOP"; exit 1; }
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3"
 
 desk_quiet() { [ $DRY = 1 ] && return 1; "$top/coordination/xbox/desk.sh" status 2>/dev/null | grep -q 'quiet=yes'; }
 
 # A frozen copy: bash reads a script as it runs, so the run is made from a copy in the output folder.
 if [ -z "${KW_FROZEN:-}" ]; then
-  if [ $DRY = 1 ]; then out=${KW_OUT:-$(mktemp -d)}; else out=${KW_OUT:-$top/gpu-work/kotor-first-start/$(date +%Y%m%d-%H%M%S)}; fi
+  if [ $DRY = 1 ]; then out=${KW_OUT:-$(mktemp -d)}; else out=${KW_OUT:-$top/gpu-work/second-game-first-start/$(date +%Y%m%d-%H%M%S)}; fi
   mkdir -p "$out" || exit 1
-  [ -e "$out/raw.txt" ] && { echo "kotor-watch: $out has a run already"; exit 1; }
-  cp "$0" "$out/kotor-watch.sh" || exit 1
-  if [ $DRY = 1 ]; then exec env KW_FROZEN=1 KW_OUT="$out" KW_TOP="${top:-}" bash "$out/kotor-watch.sh" --dry "$SECS"
-  else exec env KW_FROZEN=1 KW_OUT="$out" KW_TOP="$top" bash "$out/kotor-watch.sh" "$SECS"; fi
+  [ -e "$out/raw.txt" ] && { echo "second-game-watch: $out has a run already"; exit 1; }
+  cp "$0" "$out/second-game-watch.sh" || exit 1
+  if [ $DRY = 1 ]; then exec env KW_FROZEN=1 KW_OUT="$out" KW_TOP="${top:-}" bash "$out/second-game-watch.sh" --dry "$SECS"
+  else exec env KW_FROZEN=1 KW_OUT="$out" KW_TOP="$top" bash "$out/second-game-watch.sh" "$SECS"; fi
 fi
 out=$KW_OUT
-desk_quiet && { echo "kotor-watch: a claim says quiet=yes; nothing done"; exit 1; }
+desk_quiet && { echo "second-game-watch: a claim says quiet=yes; nothing done"; exit 1; }
 
 # The Xbox side, sent to sh -s: it prints tagged lines until its end time.
 {
-  printf "SECS=%s\nGAME='%s'\nGRACE=%s\n" "$SECS" "$GAME" "${KW_GRACE:-120}"
+  printf "SECS=%s\nGAME='%s'\nPROC='%s'\nGRACE=%s\n" "$SECS" "$GAME" "$PROC" "${KW_GRACE:-120}"
   cat <<'REMOTE'
 R=${R:-}
 now() { date +%s; }
@@ -78,7 +83,7 @@ seen=0; gone=0; i=0
 while [ "$(now)" -lt "$END" ]; do
   t=$(now)
   pl=$(ps -axo pid,pcpu,rss,vsz,ucomm)
-  g=$(printf "%s\n" "$pl" | awk '$5 ~ /^Knights/ {n++; c+=$2; r+=$3; v+=$4; p=p (p==""?"":",") $1} END {printf "%d %.1f %d %d %s", n, c, r, v, (p==""?"-":p)}')
+  g=$(printf "%s\n" "$pl" | awk -v pr="$PROC" 'index($5, pr) == 1 {n++; c+=$2; r+=$3; v+=$4; p=p (p==""?"":",") $1} END {printf "%d %.1f %d %d %s", n, c, r, v, (p==""?"-":p)}')
   ws=$(printf "%s\n" "$pl" | awk '$5=="WindowServer" {c+=$2} END {printf "%.1f", c}')
   vm=$(vm_stat | awk '/^Pages free/ {f=$3} /^Pages inactive/ {i=$3} /^Pages wired/ {w=$4} /^Pageins/ {pi=$2} /^Pageouts/ {po=$2} END {print f, i, w, pi, po}' | tr -d .)
   ld=$(sysctl -n vm.loadavg | awk '{print $2}')
@@ -93,15 +98,15 @@ while [ "$(now)" -lt "$END" ]; do
   # the game's console lines
   if [ $cl_ok = yes ]; then
     c=$(chunk "$CL" "$clo"); clo=$(printf "%s\n" "$c" | awk '/^#OFF / {o=$2} END {print o}')
-    printf "%s\n" "$c" | grep -v '^#OFF ' | awk -v g="$gn" -v pids="$gp" -v t=$t '
+    printf "%s\n" "$c" | grep -v '^#OFF ' | awk -v g="$gn" -v pids="$gp" -v t=$t -v pr="$PROC" '
       BEGIN {np=split(pids, P, ",")}
-      { own=0; if ($0 ~ /Knights/) own=1; for (k=1; k<=np; k++) if (index($0, "[" P[k] "]")) own=1
+      { own=0; if (index($0, pr)) own=1; for (k=1; k<=np; k++) if (index($0, "[" P[k] "]")) own=1
         prefixed=($0 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ [^[]+\[[0-9]+\]/)
         if (own || (g > 0 && !prefixed && $0 != "")) print "C " t " " $0 }' | filt
   fi
   if [ $sl_ok = yes ]; then
     c=$(chunk "$SL" "$slo"); slo=$(printf "%s\n" "$c" | awk '/^#OFF / {o=$2} END {print o}')
-    printf "%s\n" "$c" | grep -v '^#OFF ' | grep -E ' kernel\[0\]: |Knights|WindowServer|crashdump|CrashReporter' | sed "s/^/L $t /" | filt
+    printf "%s\n" "$c" | grep -v '^#OFF ' | grep -E " kernel\\[0\\]: |$PROC|WindowServer|crashdump|CrashReporter" | sed "s/^/L $t /" | filt
   fi
   # crash logs and the display mode, every 5 s
   if [ $((i % 5)) -eq 0 ]; then
@@ -129,7 +134,7 @@ REMOTE
 
 if [ $DRY = 1 ]; then
   fk=$out/fake; mkdir -p "$fk/bin" "$fk/root/Library/Logs/Console/501" "$fk/root/var/log" "$fk/root/Library/Logs/CrashReporter" \
-    "$fk/root/Users/tester/Library/Logs/CrashReporter" "$fk/root/Applications/Knights of the Old Republic/data"
+    "$fk/root/Users/tester/Library/Logs/CrashReporter" "$fk/root$GAME/data"
   echo "early line" > "$fk/root/Library/Logs/Console/501/console.log"; echo "Dec 26 23:00:00 xbox kernel[0]: old" > "$fk/root/var/log/system.log"
   echo 0 > "$fk/n"
   # the fake ssh: refuses -n (the script must come on stdin), runs the Xbox side here against the fake tree
@@ -145,7 +150,7 @@ n=\$(cat "$fk/n")
 echo "  PID  %CPU    RSS      VSZ UCOMM"
 echo "   75   7.5  20000   180000 WindowServer"
 echo "  189   0.4  15584   160000 Finder"
-[ \$n -ge 3 ] && [ \$n -le 8 ] && echo " 2345  95.0 \$((100000 + n * 20000)) \$((600000 + n * 1000)) Knights of the O"
+[ \$n -ge 3 ] && [ \$n -le 8 ] && echo " 2345  95.0 \$((100000 + n * 20000)) \$((600000 + n * 1000)) $PROC Game"
 exit 0
 EOF
   # vm_stat: Tiger's layout; each call is one look and moves the fake on (log lines, a crash log, a mode change)
@@ -154,9 +159,9 @@ EOF
 n=\$(( \$(cat "$fk/n") + 1 )); echo \$n > "$fk/n"
 [ \$n = 6 ] && [ -n "\${KW_FAKE_HANG:-}" ] && sleep 14   # a stall of the Xbox side (dry test of the gap line)
 R="$fk/root"
-[ \$n = 4 ] && { echo "2026-12-26 23:50:01.123 Knights of the Old Republic[2345] AGL: no full-screen format for $fk/root/Users/tester" >> "\$R/Library/Logs/Console/501/console.log"; echo "raw line from the game, user tester" >> "\$R/Library/Logs/Console/501/console.log"; echo "2026-12-26 23:50:01.200 Finder[189] other app" >> "\$R/Library/Logs/Console/501/console.log"; }
+[ \$n = 4 ] && { echo "2026-12-26 23:50:01.123 $PROC Game[2345] AGL: no full-screen format for $fk/root/Users/tester" >> "\$R/Library/Logs/Console/501/console.log"; echo "raw line from the game, user tester" >> "\$R/Library/Logs/Console/501/console.log"; echo "2026-12-26 23:50:01.200 Finder[189] other app" >> "\$R/Library/Logs/Console/501/console.log"; }
 [ \$n = 5 ] && { echo "Dec 26 23:50:02 xbox kernel[0]: XenonFramebufferTest: native mode 102 failed" >> "\$R/var/log/system.log"; echo "Dec 26 23:50:02 xbox mDNSResponder: other" >> "\$R/var/log/system.log"; }
-[ \$n = 7 ] && echo "crash" > "\$R/Users/tester/Library/Logs/CrashReporter/Knights of the Old Republic.crash.log"
+[ \$n = 7 ] && echo "crash" > "\$R/Users/tester/Library/Logs/CrashReporter/$PROC Game.crash.log"
 echo "Mach Virtual Memory Statistics: (page size of 4096 bytes)"
 echo "Pages free:                   \$((30000 - n * 1000))."
 echo "Pages active:                   40000."
@@ -195,7 +200,7 @@ else
   SSH=ssh
 fi
 
-echo "kotor-watch: $SECS s, the game folder '$GAME', into $out"
+echo "second-game-watch: $SECS s, the game folder '$GAME', into $out"
 touch "$out/raw.txt"
 # from this computer: a gap of 10 s without a line, the desk's quiet, a STOP file
 (
@@ -206,12 +211,12 @@ touch "$out/raw.txt"
     age=$(( $(date +%s) - $(stat -c %Y "$out/raw.txt") ))
     if [ $age -ge 10 ]; then [ $gap = 0 ] && echo "W $(date +%s) no line from the Xbox for $age s ($(date +%T) here)" >> "$out/raw.txt"; gap=1; sleep 1; else gap=0; fi
     if [ $((k % 30)) = 0 ] && desk_quiet; then echo "W $(date +%s) a claim says quiet=yes: ended" >> "$out/raw.txt"; touch "$out/STOP"; fi
-    [ -e "$out/STOP" ] && { pkill -f "kotor-watch-ssh-$$" 2>/dev/null; exit 0; }
+    [ -e "$out/STOP" ] && { pkill -f "second-game-watch-ssh-$$" 2>/dev/null; exit 0; }
   done
 ) &
 wd=$!
 # the ssh session (its command line carries a tag so the STOP above finds only this one)
-$SSH $S xbox "sh -s # kotor-watch-ssh-$$" < "$out/remote.sh" 2>> "$out/ssh-err.txt" | while IFS= read -r line; do printf '%s\n' "$line" >> "$out/raw.txt"; done
+$SSH $S xbox "sh -s # second-game-watch-ssh-$$" < "$out/remote.sh" 2>> "$out/ssh-err.txt" | while IFS= read -r line; do printf '%s\n' "$line" >> "$out/raw.txt"; done
 rc=${PIPESTATUS[0]}
 echo "W $(date +%s) ssh ended, rc $rc ($(date +%T) here)" >> "$out/raw.txt"
 touch "$out/ENDED"; kill $wd 2>/dev/null; wait $wd 2>/dev/null

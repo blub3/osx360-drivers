@@ -1,17 +1,17 @@
-# Knights of the Old Republic: the owner's first start on the Xbox
+# The second game: the owner's first start on the Xbox
 
 Thread `altivec`, 2026-12-26, on the lead's order of 23:35.
 
 - The owner copied the game onto the Xbox (desk note of 23:28:48) and starts it by a double click.
 - This thread starts nothing and answers no prompt: a serial, disc or licence question is the owner's.
-- Sources are marked as in `KOTOR-SURVEY.md`: **read**, **records**, **inferred**, **guess**.
+- Sources are marked as in `SECOND-GAME-SURVEY.md`: **read**, **records**, **inferred**, **guess**.
 
 ## The copy on the Xbox
 
 Read in looks from 23:36 to 00:05, every 2 to 3 minutes. Nothing was copied off the Xbox, and no data file or game
 text was opened.
 
-- **Where:** `/Applications/Knights of the Old Republic`, copied by Finder from a disc image (Toast). It was first seen
+- **Where:** the game's folder in `/Applications`, copied by Finder from a disc image (Toast). It was first seen
   at 23:39:46. Its size was 1.30 GB at 23:44:35 and 4,477,648 KiB at 23:58:10. A second application appeared by
   00:00:18. The folder was 4,484,812 KiB at both 00:00:18 and 00:02:33, with Finder idle, so the copy had ended.
 - **Two applications:** the folder has the G5's 14 top-level entries, plus one more application. The other entries'
@@ -19,8 +19,8 @@ text was opened.
 
 | Application on the Xbox | Version (`Info.plist`) | Executable | Against the G5's copy (`md5` per file; 64 KiB blocks of the executable) |
 |---|---|---|---|
-| `Knights of the Old Republic.app` | 1.03b | 5,507,392 bytes, Mach-O `ppc` | 150 files, not 160. The executable differs in blocks 0 to 73 of 85, its code section starts 292 bytes earlier and is 156 bytes longer: a different link of the program, not the same file. `Info.plist` differs in the two version keys and two text keys. |
-| `Knights of the Old Republic_orig.app` | 1.03 | 5,507,392 bytes, Mach-O `ppc` | 160 files. The executable differs in block 0 only (the first 64 KiB: the header and the start of the code, where the launcher's checks are); blocks 1 to 84 are the same. `Info.plist` differs in one text key, and the `InfoPlist.strings` differ. |
+| `<the game>.app` | 1.03b | 5,507,392 bytes, Mach-O `ppc` | 150 files, not 160. The executable differs in blocks 0 to 73 of 85, its code section starts 292 bytes earlier and is 156 bytes longer: a different link of the program, not the same file. `Info.plist` differs in the two version keys and two text keys. |
+| `<the game>_orig.app` | 1.03 | 5,507,392 bytes, Mach-O `ppc` | 160 files. The executable differs in block 0 only (the first 64 KiB: the header and the start of the code, where the launcher's checks are); blocks 1 to 84 are the same. `Info.plist` differs in one text key, and the `InfoPlist.strings` differ. |
 
 - So **neither is the same file as on the G5**.
 - `_orig` is the G5's program except for its first 64 KiB, so its counts in the survey hold, apart from that block
@@ -49,12 +49,12 @@ text was opened.
   and whether its launcher checks differ. I infer the guard is the same: it belongs to CodeWarrior's runtime, and both
   links have the same two VSCR moves.
 - If the owner starts the game on another profile than `l3t` (the play sitting's `ft6`, with gpu's App GLD), steps 4
-  and 5 below are `gpu`'s question (`kotor-gl-needs.md`). Steps 1 to 3 and 6 stand.
+  and 5 below are `gpu`'s question (gpu's note on the game's GL needs). Steps 1 to 3 and 6 stand.
 
 ## The observation
 
-`altivec/tools/kotor-watch.sh` (`9e1921f`) makes looks only, once a second, over one ssh session. Its output goes to
-`gpu-work/kotor-first-start/<date>-<time>/`, which is never committed. It records:
+`altivec/tools/second-game-watch.sh` (`9e1921f`) makes looks only, once a second, over one ssh session. Its output goes to
+`gpu-work/second-game-first-start/<date>-<time>/` (the first start's record keeps its old folder name in gpu-work), which is never committed. It records:
 
 - the game's processes: CPU share, resident and virtual size;
 - `vm_stat`: free, inactive, wired, pageins, pageouts;
@@ -94,7 +94,7 @@ The start goes through these steps in order. For each: what I expect, and which 
    - The sizes it names are 800x600, 1024x768, 1280x960, 1280x1024 and 1600x1200 (read, one string each).
    - The framebuffer offers 1920x1080 (mode 100) and 1280x720 (mode 101) only (read, `IOFBConfig`).
    - Quake 3 stopped exactly here on 2026-12-15 ("No suitable display mode available", gpu's records).
-   - Apple's software renderer may also refuse a full-screen pixel format (gpu's inference, `kotor-gl-needs.md`).
+   - Apple's software renderer may also refuse a full-screen pixel format (gpu's inference, gpu's note on the game's GL needs).
    - *Shown by:*
      - the game's console line or dialog, and P end;
      - for a switch to mode 101, either nothing (a success logs nothing) or the kernel line
@@ -181,12 +181,12 @@ What follows was read in the G5's 1.03, whose functions sit 216 bytes later than
 
 **The settings** (names from the program's strings; the file read on the Xbox in a look at 00:32:51, only its section
 names and its `Graphics Options` section):
-- The file is `swkotor.ini` in the user's Preferences folder (`{kPreferencesFolderType}\swkotor.ini`). On the Xbox,
-  the first start left it in `~/Library/Preferences/Knights of the Old Republic/`: 78 lines, sections
+- The file is `<short name>.ini` in the user's Preferences folder (`{kPreferencesFolderType}\<short name>.ini`). On the Xbox,
+  the first start left it in `~/Library/Preferences/<the game>/`: 78 lines, sections
   `Sound Options`, `Game Options`, `Graphics Options` and `Keymapping`.
 - Its `Graphics Options` hold one key, `EnableHardwareMouse=1`. None of the display keys is in the file, so the
   defaults in the code apply.
-- `com.aspyr.kotor.plist` holds one key, `ApplicationCrashedAfterRelaunch`.
+- `com.aspyr.<short name>.plist` holds one key, `ApplicationCrashedAfterRelaunch`.
 - Its section is `Graphics Options`, with the keys `FullScreen`, `AllowWindowedMode`, `Width`, `Height`,
   `BitsPerPixel`, `RefreshRate`, `Frame Buffer` and `Disable Vertex Buffer Objects`.
 - There is also a display-preferences dialog (`RunGameDisplayPreferencesDialog`).
@@ -215,7 +215,7 @@ place); the rest is inferred.
 
 On the default, step 1 fails (inferred: Apple's software renderer is not accelerated). Whether gpu's App GLD passes
 steps 1 to 4 is gpu's question. A small program can answer it without the game, in the way of gpu's
-`q3-pfcheck.m`. What the game needs after step 4 is in `kotor-gl-needs.md`.
+`q3-pfcheck.m`. What the game needs after step 4 is in gpu's note on the game's GL needs.
 
 **Not a way:** no setting removes the attribute, and this project does not change the game's program.
 

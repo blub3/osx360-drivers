@@ -1,11 +1,11 @@
-# Knights of the Old Republic on the Xbox: the static survey
+# The second game on the Xbox: the static survey
 
 Thread `altivec`, 2026-12-26 from 22:29 to 22:54 by `date` (a restart of this computer at 22:42 between), on the
 lead's order of 22:27. Host lane, G5 only:
 
 - The game was not started, nothing in its folder was changed, and nothing of it left the G5.
 - Its data files were not opened. Only the application bundle was read.
-- The disassembly, the string dump and the scan's raw output stay in the G5 folder `~/osx360-build/altivec/kotor/`
+- The disassembly, the string dump and the scan's raw output stay in a folder of their own under `~/osx360-build/altivec/` on the G5
   and are not committed.
 - This page has counts, names of public interfaces (Gestalt selectors, sysctl names, OpenGL, AGL and extension
   names) and conclusions, not the game's text or code.
@@ -40,14 +40,14 @@ Each statement carries its source:
 ## 1. What the program is
 
 **The bundle (read):**
-- "Knights of the Old Republic.app", 7.1 MB, inside a folder of 4.3 GB.
-- `Info.plist`: version 1.03, identifier `com.aspyr.kotor`, `LSRequiresCarbon` true.
+- the game's application bundle, 7.1 MB, inside a folder of 4.3 GB.
+- `Info.plist`: version 1.03, identifier `com.aspyr.<short name>`, `LSRequiresCarbon` true.
 - No `LSMinimumSystemVersion` and no memory keys.
 - Whether this executable is byte-identical to the publisher's 1.03 was not checked.
 
 | File | Kind (read) | Size |
 |---|---|---:|
-| `Contents/MacOS/Knights of the Old Republic` | Mach-O executable, `ppc` only (cputype 18, subtype 0: any PowerPC) | 5,507,392 |
+| `Contents/MacOS/<the game>` | Mach-O executable, `ppc` only (cputype 18, subtype 0: any PowerPC) | 5,507,392 |
 | `Contents/MacOS/libBinkMachO.dylib` | Mach-O library, `ppc` (Bink video) | 257,636 |
 | `Resources/Miles Carbon Library` | PEF (CFM) code fragment, Miles Sound System | 493,468 |
 | `Resources/Miles 3D Software.m3d` | PEF code fragment | 23,521 |
@@ -278,7 +278,7 @@ joystick, keyboard and mouse device (by name), which is worth a look for `input`
   - That figure is the first thing to measure when the game runs, best on the G5 first with the smallest texture
     pack (`gpu`'s running part).
 
-## How it was done (on the G5, in `~/osx360-build/altivec/kotor/`)
+## How it was done (on the G5, in a folder of their own under `~/osx360-build/altivec/`)
 
 ```bash
 q3scan instructions.tsv --tree "<the bundle>" --root "/Volumes/<the Tiger volume>" > scan.tsv
