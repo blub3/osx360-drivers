@@ -87,6 +87,9 @@ typedef struct {
   int beginDraw;                     /* r49: "begin draw|clear" (default clear): with background, a frame begins at its first drawing too */
   uint32_t acceleratedBit;           /* r50e: "accelerated 0x2|0x100|0x2000|off" (default off): AGL_ACCELERATED (73) dropped from the
                                         chooser's list and this bit ORed into the renderer's and the formats' flags (the bit search) */
+  uint32_t fsFormatBit;              /* r50i: "fsformat 0xBIT|off" (default off; one bit, 0x1 to 0x80000000): AGL_FULLSCREEN (54) dropped
+                                        from the chooser's list (Apple's renderer finds no format with it, row 220) and this bit ORed
+                                        into the renderer's and the formats' flags (the full-screen bit search, row 227) */
   uint32_t splitWords;               /* r50f: "split N|off" (default off; N at least 500): a band whose words pass N (or one submission)
                                         is cut between two batches; the next submission sets the band again and draws on in the EDRAM
                                         the first left (rows 216/221: kept on 0.0.6d8 under the full screen), then resolves */
@@ -131,7 +134,8 @@ int xenos_app_picture_matches(const XenosBands *plan, const volatile uint32_t *p
 
 /* The bundle's side (XENOS_GLD_APP only). setup: reads the configuration for this program; 1 if the app glue is set up. */
 int xenos_gld_app_gpu_setup(const char *program, void (*line)(char kind, const char *name, const uint32_t *words, unsigned count));
-uint32_t xenos_gld_app_gpu_accelerated(void);   /* r50e: the conf's `accelerated` bit (0: off) */
+uint32_t xenos_gld_app_gpu_accelerated(void);   /* r50e: the bits to OR in: the conf's `accelerated` and `fsformat` bits (0: off) */
+uint32_t xenos_gld_app_gpu_fsformat(void);      /* r50i: the conf's `fsformat` bit (0: off; AGL_FULLSCREEN dropped when set) */
 void xenos_gld_app_gpu_attach(uint32_t context, uint32_t type, uint32_t words);
 void xenos_gld_app_gpu_forget(uint32_t context);
 void xenos_gld_app_gpu_created(uint32_t where);   /* r34: gldCreateContext's first argument, after it returned 0 */

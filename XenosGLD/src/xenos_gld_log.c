@@ -370,14 +370,16 @@ static uint32_t wrapChoose(ARGS) {
 #ifdef XENOS_GLD_APP
   if (appOn && xenos_gld_app_gpu_accelerated() && a && b) {
     /* r50e: the bit search: the list without AGL_ACCELERATED (73, kCGLPFAAccelerated the same number) to the stock chooser,
-       the bit ORed into each format it returns */
+       the bit ORed into each format it returns; r50i: with `fsformat`, AGL_FULLSCREEN (54) dropped too (words[2] counts it) */
     const uint32_t *attributes = (const uint32_t *)b;
-    uint32_t list[kGLDAttributeWords + 1], words[2] = {0, 0};
+    const uint32_t dropFs = xenos_gld_app_gpu_fsformat() ? 54 : 0xFFFFFFFFu;
+    uint32_t list[kGLDAttributeWords + 1], words[3] = {0, 0, 0};
     unsigned i = 0, n = 0;
     while (i < kGLDAttributeWords && attributes[i]) {
       const uint32_t at = attributes[i++];
       const int value = hasValue(at) && i < kGLDAttributeWords;
       if (at == 73) { words[0]++; if (value) i++; continue; }
+      if (at == dropFs) { words[2]++; if (value) i++; continue; }
       list[n++] = at;
       if (value) list[n++] = attributes[i++];
     }
@@ -389,7 +391,7 @@ static uint32_t wrapChoose(ARGS) {
       for (; format && words[1] < 64; words[1]++, format = (XenosGLDPixelFormat *)(uintptr_t)format->next)
         format->flags |= xenos_gld_app_gpu_accelerated();
     }
-    line('H', "accelerated-choose", words, 2);   /* attributes 73 dropped, formats marked */
+    line('H', "accelerated-choose", words, 3);   /* attributes 73 dropped, formats marked, attributes 54 dropped (r50i) */
     errno = saved;
   } else
 #endif

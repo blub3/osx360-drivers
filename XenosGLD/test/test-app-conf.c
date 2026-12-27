@@ -137,6 +137,23 @@ int main(void) {
          "r50e: accelerated 0x100", (long)c.acceleratedBit, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\naccelerated 0x2000\naccelerated off\n", P, &c) == XAC_OK &&
          c.acceleratedBit == 0, "r50e: accelerated off again", (long)c.acceleratedBit, 0);
+  /* r50i: fsformat, one bit or off */
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.fsFormatBit == 0,
+         "r50i: fsformat off by default", (long)c.fsFormatBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsformat 0x2\n", P, &c) == XAC_OK && c.fsFormatBit == 0x2,
+         "r50i: fsformat 0x2", (long)c.fsFormatBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsformat 0x80000000\n", P, &c) == XAC_OK && c.fsFormatBit == 0x80000000u,
+         "r50i: fsformat 0x80000000", (long)c.fsFormatBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsformat 0x6\n", P, &c) == XAC_BAD_LINE && c.fsFormatBit == 0,
+         "r50i: fsformat two bits refused", (long)c.fsFormatBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsformat 2\n", P, &c) == XAC_BAD_LINE,
+         "r50i: fsformat without 0x refused", (long)c.fsFormatBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsformat 0x\n", P, &c) == XAC_BAD_LINE,
+         "r50i: fsformat 0x alone refused", (long)c.fsFormatBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsformat 0x100000000\n", P, &c) == XAC_BAD_LINE,
+         "r50i: fsformat over 32 bits refused", (long)c.fsFormatBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsformat 0x20\nfsformat off\n", P, &c) == XAC_OK && c.fsFormatBit == 0,
+         "r50i: fsformat off again", (long)c.fsFormatBit, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\naccelerated 0x4\n", P, &c) == XAC_BAD_LINE,
          "r50e: accelerated 0x4 refused (not a candidate)", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbegin draw\nbegin clear\ndepth part\ndepth whole\n", P, &c) == XAC_OK &&
