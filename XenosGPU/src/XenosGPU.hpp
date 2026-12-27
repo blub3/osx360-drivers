@@ -24,6 +24,7 @@
 #include "XenosGPUDebugProtocol.h"
 #include "XenosGPUProtocol.h"
 #include "XenosLiveScanoutGrant.h"
+#include "XenosFullScreen.h"
 #include "XenosDrawnPointer.h"
 
 class IODeviceMemory;
@@ -72,7 +73,9 @@ public:
   IOReturn debugWrite(UInt32 offset, UInt32 value);
   void cursorTestOff(void);                         // E-01 (c): at stop
   IOReturn submitFence(UInt32 *sequence);
-  IOReturn waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed);
+  // 0.0.6d8: client, the GPU client that waits (XenosGPUClient::wait), for the full screen's refusal log; NULL for the debug
+  // client.
+  IOReturn waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed, void *client = NULL);
   void debugStatistics(UInt32 *frames, UInt32 *busyTicks, UInt32 *fencesSubmitted, UInt32 *fenceCompleted,
                        UInt32 *interrupts, UInt32 *lastStatus);
   IOReturn setInterrupt(bool enable);
@@ -89,6 +92,8 @@ public:
   IOReturn scanoutTest(void *client, UInt32 operation, UInt32 argument, UInt32 windowServerPID);
   IOReturn screen(void *client, UInt32 operation, UInt32 argument, UInt32 *value, bool allowed);
   IOReturn screenWait(void *client, UInt32 span, UInt32 *value);
+  // The full-screen test (XenosGPU_FullScreen.cpp; only with XenosGPUFullScreenTest, never in a default archive).
+  IOReturn fullScreenAttach(void *client, UInt32 argument, UInt32 *value);
   IOReturn pointerHold(void *client, UInt32 operation, UInt32 xy, UInt32 wh, UInt32 *value);   // b07
   void closeScanoutTest(void *client);
 
@@ -183,9 +188,19 @@ private:
   UInt8                     *_submitUsed;
   UInt32                    _submitted;
   UInt32                    _refused;
+  UInt32                    _displayStateWords;   // A1: initDisplayState's ring words, counted at the start
+  UInt32                    _submitLimit;         // A1: the most words a submission may have (XenosSubmitLimit.h)
   IOReturn initSubmit(void);
   void freeSubmit(void);
   static IOReturn submitAction(OSObject *target, void *request, void *, void *, void *);
+  static IOReturn submitActionBody(OSObject *target, void *request, void *, void *, void *);
+  // 0.0.6d8: the submit's wait for a drained ring, counted (XenosFullScreen.h, XenosDrainCount) and published at most once
+  // a second, at a busy answer and at the full screen's off as the registry numbers XenosGPUDrain*.
+  XenosDrainCount           _drainBoot;
+  XenosDrainCount           _drainAttach;          // the attached client's submits of the current or last attach
+  UInt32                    _drainPublished;       // the time base at the last publication
+  void drainNote(void *owner, bool waited, bool busy, UInt32 waitedUS);
+  void drainPublish(void);
 
   // Presentation.
   IOWorkLoop                *_workLoop;
@@ -228,6 +243,41 @@ private:
   UInt32                    _scanoutSeedFence;
   bool                      _cursorTestOn;           // E-01 (c): a cursor test enabled the cursor
   bool                      _screenAttached;         // B-01: the lease above is the screen surface
+  // The full-screen test (XenosFullScreen.h, XenosGPU_FullScreen.cpp): the lease above with both buffers the program's.
+  bool                      _fullScreen;
+  XenosFullScreen           _fs;
+  const char                *_fsWhy;
+  UInt32                    _fsTicks;
+  UInt32                    _fsWaiters;      // Presents asleep in the gate (fs2)
+  // 0.0.6d7: the fence wait's interruptible 1 ms sleep while the full screen is on (XenosGPU_Debug.cpp, waitFence).
+  IOTimerEventSource        *_fenceTimer;    // wakes every fence sleeper 1 ms after it was armed
+  bool                      _fenceTimerArmed;
+  bool                      _fenceTimerOff;  // at stop: no new sleep, the sleepers woken
+  UInt32                    _fenceSleepers;  // fence waits asleep in the gate
+  IOReturn fenceSleep(void);
+  static IOReturn fenceSleepAction(OSObject *owner, void *, void *, void *, void *);
+  static IOReturn fenceTimerOffAction(OSObject *owner, void *, void *, void *, void *);
+  void fenceTimeout(IOTimerEventSource *sender);
+  IOMemoryMap               *_fsMap[2];              // the compare's uncached maps: the desktop's buffer, the second buffer
+  static IOReturn fullScreenAttachAction(OSObject *owner, void *client, void *argument, void *value, void *);
+  static IOReturn fullScreenPresentAction(OSObject *owner, void *client, void *fence, void *next, void *);
+  static IOReturn fullScreenPresentBody(OSObject *owner, void *client, void *fence, void *next, void *);
+  // 0.0.6d8: the refusal log of the client that attached last (XenosFullScreen.h, kXenosFullScreenRefusalLogLimit).
+  void                      *_fsRefusalClient;     // compared only, never used; cleared at its close
+  UInt32                    _fsAttaches;           // full-screen attaches of this boot
+  UInt32                    _fsRefusals;           // refused calls of the current or last attach
+  UInt32                    _fsRefusalTotal;       // of this boot
+  void fullScreenRefusal(void *client, int call, IOReturn answer, UInt32 reason, UInt32 word, UInt32 detail);
+  static IOReturn fullScreenRefusalAction(OSObject *owner, void *client, void *call, void *answer, void *);
+  IOReturn fullScreenPresent(void *client, UInt32 fence, UInt32 *value);
+  void fullScreenWake(void);
+  void fullScreenEnd(const char *why);
+  void fullScreenTick(IOTimerEventSource *sender);
+  void fullScreenRecordDesktop(void);
+  void fullScreenCompare(void);
+  bool fullScreenMap(void);
+  void fullScreenUnmap(void);
+  void fullScreenOff(const char *why);
   UInt32                    _screenPresents;
   // B-02, first form (b03): the pointer watch while the screen surface is attached (XenosGPU_Pointer.cpp)
   enum { kPointerWords = 9 };
@@ -344,6 +394,7 @@ private:
   bool resetGraphicsBlocks(const char *when);
   bool ringDrained(void);
   bool waitForRingDrain(void);
+  bool waitForRingRoom(UInt32 words);       // A1: for the writers that do not wait for a drained ring
   void submit(void);
   bool runMarker(const char *phase);
   void initMicroEngine(void);
