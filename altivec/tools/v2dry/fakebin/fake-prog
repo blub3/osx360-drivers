@@ -26,6 +26,7 @@ if mine; then
     hot)     echo "8100 5000 4800 3600" > "$DRY_HOME/temps"; sleep 3 ;;
     down)    touch "$DRY_HOME/DOWN" ;;
     mismatch) echo 1 > "$DRY_HOME/cnt-Mismatch" ;;
+    othercrash) mkdir -p "$HOME/Library/Logs/CrashReporter"; printf 'Exception:  EXC_BAD_ACCESS (0x0001)\n' >> "$HOME/Library/Logs/CrashReporter/Finder.crash.log" ;;
     coldref)  echo 2 > "$DRY_HOME/cnt-ColdRefusedLevel" ;;
   esac
 fi

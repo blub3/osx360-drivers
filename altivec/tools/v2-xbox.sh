@@ -114,7 +114,7 @@ guard = ["XenonAltiVecMismatch", "XenonAltiVecRefusedNoVec", "XenonAltiVecRefuse
 risen = [k.replace("XenonAltiVec", "") for k in guard if d.get(k, 0) != 0]
 cnt_ok = bool(c0) and bool(c1) and not risen
 print("GUARD " + ("the mismatch and refusal counters +0 (%d read)" % len(guard) if cnt_ok else "FAIL: " + (", ".join(risen) + " rose" if risen else "the counters could not be read")))
-sys.exit(1 if (mine or bad > 0 or (ill or 0) > 0 or h0 != h1 or not h0 or not cnt_ok) else 0)' "$1" "$2"; }
+sys.exit(1 if (new or mine or bad > 0 or (ill or 0) > 0 or h0 != h1 or not h0 or not cnt_ok) else 0)' "$1" "$2"; }
 ssh_ok() {  # after a step: SSH back within 5 min, else nothing more on the Xbox
   local n=0
   until X 15 true > /dev/null 2>&1; do

@@ -39,6 +39,7 @@ avmigonlycrc|avmig:2:crc|only-avmig|1|32 of 33 lines equal
 avmigmism|avmig:1:mismatch|only-avmig|1|a mismatch or refusal counter
 avmigcoldref|avmig:2:coldref|only-avmig|1|a mismatch or refusal counter
 coldmism|cold:1:mismatch||1|FAIL cold: a crash report
+avmigother|avmig:1:othercrash|only-avmig|1|FAIL avmig: a crash report
 CASES
 echo "DRY $ok of $n as designed (outputs in $S)"
 [ $ok = $n ]
