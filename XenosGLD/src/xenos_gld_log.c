@@ -317,6 +317,11 @@ static int hasValue(uint32_t attribute) {
   }
 }
 
+#ifdef XENOS_GLD_APP
+enum { kFsDoubleMode = 8 };          /* r50m: the double-buffer mode in a format's buffer-mode word (every format before r50l) */
+static int fsDoubleMarked;           /* r50m: set when the chooser marked formats with it */
+#endif
+
 static uint32_t wrapChoose(ARGS) {
   uint32_t result;
   int saved = errno;
@@ -398,8 +403,14 @@ static uint32_t wrapChoose(ARGS) {
     saved = errno;
     if (result == 0) {
       XenosGLDPixelFormat *format = *(XenosGLDPixelFormat **)a;
-      for (; format && words[1] < 64; words[1]++, format = (XenosGLDPixelFormat *)(uintptr_t)format->next)
+      for (; format && words[1] < 64; words[1]++, format = (XenosGLDPixelFormat *)(uintptr_t)format->next) {
         format->flags |= xenos_gld_app_gpu_accelerated();
+        /* r50m (row 227, after X1c (b) with r50l): the list asked for double buffer, which r50l took out (Apple's renderer
+           attaches no off-screen drawable to a double-buffered format), and CGL then drops every format for the list's
+           double buffer: the buffer-mode word gets the double-buffer mode (8, as every format had before r50l) for CGL's
+           test, and wrapContext takes it off again during gldCreateContext */
+        if (words[2] & 0x10000) { format->bufferModes |= kFsDoubleMode; fsDoubleMarked = 1; }
+      }
     }
     line('H', "accelerated-choose", words, 3);   /* attributes 73 dropped, formats marked, attributes 54 dropped (r50i) */
     errno = saved;
@@ -471,15 +482,18 @@ static uint32_t wrapContext(ARGS) {
        after it, so CGL's record still says full screen. */
     XenosGLDPixelFormat *format = (XenosGLDPixelFormat *)(uintptr_t)b;
     const uint32_t fsBit = appOn && format ? (xenos_gld_app_gpu_fsformat() & format->flags) : 0;
+    const uint32_t dbMode = fsBit && fsDoubleMarked ? (format->bufferModes & kFsDoubleMode) : 0;   /* r50m */
     uint32_t result;
     int saved;
     if (fsBit) format->flags &= ~fsBit;
+    if (dbMode) format->bufferModes &= ~dbMode;
     result = stock[kGLD_gldCreateContext](PASS);
     saved = errno;
     if (fsBit) {
-      const uint32_t words[2] = {fsBit, result};
+      const uint32_t words[3] = {fsBit, result, dbMode};
       format->flags |= fsBit;
-      line('H', "fs-context", words, 2);
+      format->bufferModes |= dbMode;
+      line('H', "fs-context", words, 3);
     }
     if (result == 0) xenos_gld_app_gpu_created(a);   /* r34: where GLEngine keeps the renderer context (xenos_app_engine.h) */
     errno = saved;
