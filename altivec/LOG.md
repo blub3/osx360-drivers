@@ -2625,3 +2625,9 @@ option, the scanner behaves as before.
   ALTIVEC-TO-DEFAULT.md (the lead's candidates: (a) the criteria before `l3q` can be proposed as a default; (b) the
   22 by real execution, if a host method exists; (c) what opening the grader to ppc7400 would need). Say which at
   18:20, commit each step, report at 18:58 in five lines.
+- **2026-12-27 18:20, the pick: (a)** (one line to the lead at 18:20; the 5-hour window at 0 %).
+  - The criteria that must hold before `l3q` can be proposed as a default, with numbers, before any run. They
+    go into a new section 10 of `altivec/docs/ALTIVEC-TO-DEFAULT.md` on `altivec/to-default`.
+  - Host and G5 only. No Xbox look in this block.
+- **Next step** (18:20): write section 10 (the criteria, each with its number, its source and who measures it),
+  commit and push it on `altivec/to-default`, log the commit here, report to the lead at 18:58 in five lines.
