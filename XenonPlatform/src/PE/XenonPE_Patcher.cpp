@@ -648,7 +648,7 @@ static void publishAltiVecEmulation(XenonPE *pe) {
     }
     pe->setProperty("XenonAltiVecFormOther", other, 32);
   }
-  pe->setProperty("XenonAltiVecHideVectorUnit", sVectorUnitHideEnabled ? 1 : 0, 32);
+  pe->setProperty("XenonAltiVecHideVectorUnitEnabled", sVectorUnitHideEnabled ? 1 : 0, 32);
   pe->setProperty("XenonAltiVecVectorUnitHidden", sVectorUnitHidden ? 1 : 0, 32);
   pe->setProperty("XenonAltiVecVectorUnitOID", sVectorUnitOid, 32);
   pe->setProperty("XenonAltiVecVectorUnitHandlerBefore", sVectorUnitHandlerBefore, 32);
