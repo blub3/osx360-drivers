@@ -10,6 +10,22 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-27, 19:01: row 233's part 0 on `l3t`: PASS 11 of 11 (the lead's word of 19:00)
+
+- The lead's word: the desk free, the owner at the console and told of two short checks. `mf3-part0.sh --run` from
+  a frozen copy (`gpu-work/gpusys-mf3-frozen`, the script `75759141`, the key tool `a9d987f8`, both as committed).
+- On the default `l3t` (booted 16:00:21, XenosGPU 0.0.5 loaded) under gpusys's claim 19:01:13 to 19:01:34:
+  - the copies by MD5: XMF3 `59b61bd3`, XL3S `e50f827d`, XFO11 `4833e58b`;
+  - Tiger's mkextunpack of the three: exit 0, 20 files each, the names the same, 10 executables;
+  - against XL3S only XenosGPU's executable `c6f7879e` and plist `4011de8d` differ; against XFO11 only the plist;
+  - the link check: "appears to be valid"; the no-load link: exit 0, XenosGPU's symbol file 284,656 bytes;
+  - the plist keys: against XL3S only CFBundleVersion (0.0.5 to 0.0.6d11); against XFO11 the four test keys
+    missing (XenosGPUFullScreenTest, XenosGPUFullScreenUser, XenosGPURing64K, XenosGPUSubmitWordsFullScreenOnly);
+    no full-screen, ring or submission key in the new plist;
+  - the project's 9 loaded kexts the same before and after.
+- **11 of 11 PASS.** Released "nothing loaded or unloaded; no GPU client opened; /tmp/osx360-gpusys-mf3check
+  removed". Results: `gpu-work/gpusys-mf3-part0/` (never committed).
+
 ## 2026-12-27, 18:46 to 18:53: the kernel's side of a misbehaving or dying full-screen client (code read, the lead's word)
 
 - **The order** (the lead, 18:46, after the owner's words of 18:45:31 in the desk log): read XenosGPU's client paths
@@ -1708,8 +1724,8 @@ Row 228 PASSED on `fo11`. The merge branch `gpusys/main-d11` and its main candid
 queue row 233 proposes one boot of it.
 
 1. **Waiting:** the lead checks `gpusys/main-d11` and asks the owner for row 233's boot and, after it passes, the merge.
-2. **Row 233, on the lead's word:** `mf3-part0.sh --run` on `l3t` under my claim first; after the start
-   `mf3-boot.sh --run`. Each from a frozen copy.
+2. **Row 233:** part 0 PASSED on `l3t` (19:01, 11 of 11). Next, on the lead's word after the owner's go for the `mf3`
+   start: `mf3-boot.sh --run` from a frozen copy.
 3. **The lead's two pieces of 18:46** (host and G5 only, stop above 65 % of the 5-hour window): (1) the kernel's side
    of a misbehaving or dying full-screen client: done (above, K1 to K8). (2) open: a queue row for a night on
    `fo11`'s archive (0.0.6d11 with both keys), with what must hold before the keys can be on in the default's archive.
