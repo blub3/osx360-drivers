@@ -2173,3 +2173,18 @@ The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:
   App GLD: gpu's check with the test in `KOTOR-FIRST-START.md`); nobody here changes the game's program (the lead,
   00:28). After the sitting and the restart, on the lead's word only: the looks, then `kotor-watch.sh` for the next start, on
   the lead's word. Nothing more unless the lead asks.
+- **2026-12-27 03:48, the memory copy and fill (the lead's order of about 03:30; AV-8, CP-7):** `copybench` is on
+  `altivec/copybench` `b58d78f` (worktree `drivers-altivec-copy`; built on the G5 in `~/osx360-build/altivec/copybench`).
+  What exists:
+  - Tiger's own routines on this processor (capability bits k64Bit and kCache128 without kHasAltivec, from
+    `docs/threads/firmware.md`): `memcpy`/`bcopy` are the commpage's `bcopy_64` (64-bit `ld`/`std`, 64 bytes a loop,
+    `dcbt`/`dcbtst`, no block clear); `bzero` is `bzero_128` (`dcbz128`, 128-byte lines). Read in xnu-792.24.17,
+    `osfmk/ppc/commpage/`.
+  - A `dcbz` or `dcbzl` in a user program is rewritten by XenonPE's pmap patcher (every executable user page) and
+    emulated by the kernel. So the real 128-byte clear reaches a user program only through the system's `bzero`.
+  - The default and `ft6` give a user program no vector unit (`hw.vectorunit` 0; the AltiVec profiles were test
+    entries). So the vector candidates are timed on the G5 only.
+  - Rows 142 and 143 measured scalar speed, not copies.
+
+  Checks pass on the G5. Next: time it on the G5 once the G5 is idle (load 2.4 at 03:48 from other threads' work), write
+  the queue row, and run on the Xbox only when the desk is free.
