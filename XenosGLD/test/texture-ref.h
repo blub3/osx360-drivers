@@ -238,4 +238,74 @@ static inline void environment(uint32_t mode, int base, const double f[4], const
     out[3] = mode == 0x1e01 ? t[3] : f[3] * t[3];
   }
 }
+
+/* ---- S3TC (2026-12-27): the four formats of EXT_texture_compression_s3tc, written from the extension's own text (its
+   section "S3TC Compressed Texture Image Formats", read at registry.khronos.org on 2026-12-27), not from xenos_texture.c.
+   What the text gives: a block is c0_lo c0_hi c1_lo c1_hi bits_0 .. bits_3; color0 = c0_lo + c0_hi * 256 (color1 alike),
+   unpacked as UNSIGNED_SHORT_5_6_5; code(x,y) = bits[2*(4*y+x)+1 .. 2*(4*y+x)]; with color0 > color1 the codes are RGB0, RGB1,
+   (2*RGB0+RGB1)/3, (RGB0+2*RGB1)/3, else RGB0, RGB1, (RGB0+RGB1)/2, BLACK; RGB DXT1 is opaque, RGBA DXT1 has alpha 0.0 where
+   color0 <= color1 and the code is 3; DXT3 is 8 bytes of alpha (4 bits a texel, alpha(x,y) / 15) and then an RGB block whose
+   "two code bits always use the non-transparent encodings"; DXT5 is alpha0 alpha1 bits_0 .. bits_5 (3 bits a texel; six
+   steps between the two with alpha0 > alpha1, else four steps, then 0.0 and 1.0) and the same RGB block; an image is
+   ceil(w/4) * ceil(h/4) blocks, and texels of a block outside the image are "irrelevant and undefined". The text gives no
+   rounding rule: here every component is the exact fraction, rounded once to the nearest of 255 steps (a half up). ---- */
+static uint32_t dxtBlockBytes(uint32_t format) { return format == 0x83f0 || format == 0x83f1 ? 8 : 16; }
+static uint32_t dxtImageBytes(uint32_t format, uint32_t w, uint32_t h) {
+  return (uint32_t)(ceil(w / 4.0) * ceil(h / 4.0)) * dxtBlockBytes(format);
+}
+/* numerator / denominator of full scale as 8 bits; one correctly rounded division, so an exact half stays a half */
+static uint32_t dxt8(double numerator, double denominator) { return (uint32_t)floor(255.0 * numerator / denominator + 0.5); }
+
+/* R, G, B, A (0 to 255) of texel (x, y) of a compressed image width texels wide. */
+static void dxtTexel(uint32_t format, const uint8_t *image, uint32_t width, uint32_t x, uint32_t y, uint32_t c[4]) {
+  const uint32_t blockBytes = dxtBlockBytes(format);
+  const uint8_t *block = image + ((y / 4) * (uint32_t)ceil(width / 4.0) + x / 4) * blockBytes;
+  const uint8_t *rgb = blockBytes == 16 ? block + 8 : block;
+  const uint32_t color0 = rgb[0] + rgb[1] * 256u, color1 = rgb[2] + rgb[3] * 256u;
+  const uint32_t bits = rgb[4] + 256u * (rgb[5] + 256u * (rgb[6] + 256u * rgb[7]));
+  const uint32_t at = 4 * (y % 4) + x % 4, code = bits >> (2 * at) & 3;
+  const double f0[3] = {color0 >> 11, color0 >> 5 & 63, color0 & 31}, f1[3] = {color1 >> 11, color1 >> 5 & 63, color1 & 31};
+  const double max[3] = {31, 63, 31};
+  const int opaque = format == 0x83f2 || format == 0x83f3 || color0 > color1;
+  for (int k = 0; k < 3; k++) {
+    if (code == 0) c[k] = dxt8(f0[k], max[k]);
+    else if (code == 1) c[k] = dxt8(f1[k], max[k]);
+    else if (opaque) c[k] = code == 2 ? dxt8(2 * f0[k] + f1[k], 3 * max[k]) : dxt8(f0[k] + 2 * f1[k], 3 * max[k]);
+    else c[k] = code == 2 ? dxt8(f0[k] + f1[k], 2 * max[k]) : 0;
+  }
+  c[3] = 255;
+  if (format == 0x83f1 && !opaque && code == 3) c[3] = 0;
+  if (format == 0x83f2) {
+    uint64_t alpha = 0;                                         /* a0 + 256 * (a1 + 256 * (...)) */
+    for (int k = 7; k >= 0; k--) alpha = alpha * 256 + block[k];
+    c[3] = dxt8((double)(alpha >> (4 * at) & 15), 15);
+  }
+  if (format == 0x83f3) {
+    const double alpha0 = block[0], alpha1 = block[1];
+    uint64_t abits = 0;                                         /* bits_0 + 256 * (bits_1 + ...), block[2] to block[7] */
+    uint32_t acode;
+    for (int k = 7; k >= 2; k--) abits = abits * 256 + block[k];
+    acode = (uint32_t)(abits >> (3 * at) & 7);
+    if (acode == 0) c[3] = block[0];
+    else if (acode == 1) c[3] = block[1];
+    else if (alpha0 > alpha1) c[3] = dxt8((8.0 - acode) * alpha0 + (acode - 1.0) * alpha1, 7 * 255.0);
+    else if (acode < 6) c[3] = dxt8((6.0 - acode) * alpha0 + (acode - 1.0) * alpha1, 5 * 255.0);
+    else c[3] = acode == 6 ? 0 : 255;
+  }
+}
+
+/* The texel word GL's texture holds for a base (table 3.15), packed ARGB, as texel() above. */
+static uint32_t dxtWord(uint32_t format, int base, const uint8_t *image, uint32_t width, uint32_t x, uint32_t y) {
+  uint32_t c[4], r, g, b, a;
+  dxtTexel(format, image, width, x, y, c);
+  switch (base) {
+    case XT_ALPHA: r = g = b = 0; a = c[3]; break;
+    case XT_LUMINANCE: r = g = b = c[0]; a = 255; break;
+    case XT_LUMINANCE_ALPHA: r = g = b = c[0]; a = c[3]; break;
+    case XT_INTENSITY: r = g = b = a = c[0]; break;
+    case XT_RGB: r = c[0]; g = c[1]; b = c[2]; a = 255; break;
+    default: r = c[0]; g = c[1]; b = c[2]; a = c[3]; break;
+  }
+  return a << 24 | r << 16 | g << 8 | b;
+}
 #endif

@@ -66,13 +66,31 @@ uint32_t xenos_texture_bytes(uint32_t width, uint32_t height);
    LUMINANCE_ALPHA (L, L, L, A), INTENSITY (I, I, I, I), RGB (R, G, B, 1), RGBA; a luminance or intensity from an RGB source is
    its red (GL 1.5 table 3.15). Packed fields widened by GL's rule (c / (2^n - 1), rounded to 8 bits). */
 uint32_t xenos_texture_texel(uint32_t format, uint32_t type, XenosTextureBase base, const uint8_t *pixel);
-/* The level's picture (rows of level->row pixels) into the tiled surface of pitch texels. */
+/* The level's picture (rows of level->row pixels; a compressed level's blocks, below) into the tiled surface of pitch texels. */
 void xenos_texture_convert(const XenosTextureLevel *level, XenosTextureBase base, const uint8_t *pixels, uint32_t *tiled, uint32_t pitch);
 /* r46 (G-2, conf `convert tile`): the same, each 32 x 32 block made in cached memory and then stored in address order with 8-byte
    stores (tiled 8-byte aligned); the block's words outside the level are 0. Texels as xenos_texture_convert's. Returns the texels
    converted. */
 uint32_t xenos_texture_convert_blocks(const XenosTextureLevel *level, XenosTextureBase base, const uint8_t *pixels,
                                       volatile uint32_t *tiled, uint32_t pitch);
+
+/* Compressed levels (2026-12-27, feature list item 3; host and G5 only, never run on the hardware): DXT1 (RGB and RGBA), DXT3 and
+   DXT5 of EXT_texture_compression_s3tc, decoded on the CPU into the same texel words, so the fetch constant, the shaders and the
+   raster are as for any other level. A level is compressed when its format word (XGS_T_FORMAT) is one of the four codes: then
+   its picture is the blocks, in rows of ceil(width / 4) blocks, the image's first row first, ceil(width / 4) * ceil(height / 4)
+   blocks of 8 bytes (DXT1) or 16 (DXT3, DXT5), and its row and type words are not asked. [guess, to be read on the Xbox before
+   this is switched on: that GLEngine keeps a compressed level as the application's blocks with the code in the level's format
+   word. No recording holds the container of a compressed level.] The base of the four internal formats: RGB for DXT1 RGB, RGBA
+   for the others (the extension's table 3.16.1). The values: the extension gives the colours as exact fractions and no rounding
+   rule; here each component is that exact value ((2 c0 + c1) / 3 and so on, with c = field / 31 or / 63 as UNSIGNED_SHORT_5_6_5
+   unpacks) rounded once to the nearest of 255 steps. A decoder that widens the fields to 8 bits first can differ by 1. */
+enum { XT_DXT1_RGB = 0x83f0, XT_DXT1_RGBA = 0x83f1, XT_DXT3 = 0x83f2, XT_DXT5 = 0x83f3 };
+/* 1 for the four codes above. */
+int xenos_texture_compressed(uint32_t format);
+/* The bytes of a compressed level's blocks (the extension's ceil(w / 4) * ceil(h / 4) * blocksize), 0 for another format. */
+uint32_t xenos_texture_compressed_bytes(uint32_t format, uint32_t width, uint32_t height);
+/* One block (8 or 16 bytes) as 16 texel words, out[4 * y + x], as the base makes them (xenos_texture_texel's rule). */
+void xenos_texture_dxt_block(uint32_t format, XenosTextureBase base, const uint8_t *block, uint32_t out[16]);
 
 /* GL's choice for one triangle: the level and the filter within it (0 nearest, 1 linear), and the clamp modes per axis;
    with *_MIPMAP_LINEAR between two levels (trilinear, 2026-12-04) also the next level and its weight, GL's frac(lambda), in

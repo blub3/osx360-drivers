@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "xenos_texture.h"
+#include "xenos_cmd.h"
 #include "xenos_fragment.h"
 #include "xenos_gld_state.h"
 #include "xenos_bands.h"
@@ -157,6 +158,199 @@ static void blocksSame(const XenosTextureLevel *l, XenosTextureBase base, const 
   gBlockTexels += texels;
   free(a);
   free(b);
+}
+
+/* ---- Compressed levels (2026-12-27): DXT1 (RGB and RGBA), DXT3 and DXT5 against texture-ref.h's decoder and against values
+   worked out by hand from the extension's formulas. ---- */
+static unsigned gDxtLevels, gDxtTexels, gDxtChains, gDxtVectors;
+static uint32_t dxtSeed = 83;
+static uint32_t dxtRnd(uint32_t n) { dxtSeed = dxtSeed * 1664525u + 1013904223u; return (dxtSeed >> 8) % n; }
+
+/* Random blocks; some with color0 == color1, alpha0 == alpha1, or the colours at their ends (random bytes give both orders). */
+static uint8_t *dxtImage(uint32_t format, uint32_t w, uint32_t h) {
+  const uint32_t bytes = dxtImageBytes(format, w, h), size = dxtBlockBytes(format);
+  uint8_t *p = malloc(bytes);
+  for (uint32_t i = 0; i < bytes; i++) p[i] = (uint8_t)dxtRnd(256);
+  for (uint32_t b = 0; b < bytes / size; b++) {
+    uint8_t *block = p + b * size, *rgb = block + (size == 16 ? 8 : 0);
+    const uint32_t kind = dxtRnd(10);
+    if (kind == 0) { rgb[2] = rgb[0]; rgb[3] = rgb[1]; }
+    if (kind == 1 && size == 16) block[1] = block[0];
+    if (kind == 2) { memset(rgb, dxtRnd(2) ? 0xFF : 0, 2); memset(rgb + 2, dxtRnd(2) ? 0xFF : 0, 2); }
+    if (kind == 3 && size == 16) { block[0] = dxtRnd(2) ? 0xFF : 0; block[1] = dxtRnd(2) ? 0xFF : 0; }
+  }
+  return p;
+}
+
+/* One level: every texel of xenos_texture_convert's surface the reference's, no word outside the level written, and
+   xenos_texture_convert_blocks the same with 0 outside (blocksSame). The row and type words are 0: they are not asked. */
+static void dxtLevel(uint32_t format, int base, uint32_t w, uint32_t h, const uint8_t *image) {
+  const uint32_t pitch = xenos_texture_pitch(w), bytes = xenos_texture_bytes(w, h);
+  uint32_t *tiled = malloc(bytes), differ = 0, first = 0, outside = 0;
+  uint8_t *inside = calloc(1, bytes / 4);
+  XenosTextureLevel l;
+  memset(&l, 0, sizeof l);
+  l.width = w; l.height = h; l.format = format;
+  memset(tiled, 0x5A, bytes);
+  xenos_texture_convert(&l, (XenosTextureBase)base, image, tiled, pitch);
+  for (uint32_t y = 0; y < h; y++)
+    for (uint32_t x = 0; x < w; x++) {
+      const uint32_t i = ((y / 32) * (pitch / 32) + x / 32) * 1024 + xenos_tile_word(x % 32, y % 32);
+      if (tiled[i] != dxtWord(format, base, image, w, x, y)) { if (!differ) first = y << 16 | x; differ++; }
+      inside[i] = 1;
+    }
+  for (uint32_t i = 0; i < bytes / 4; i++) if (!inside[i] && tiled[i] != 0x5A5A5A5Au) outside++;
+  expect(differ == 0, "dxt: every texel of the level the reference's", differ, first);
+  expect(outside == 0, "dxt: no word outside the level written", outside, format);
+  blocksSame(&l, (XenosTextureBase)base, image);
+  gDxtLevels++;
+  gDxtTexels += w * h;
+  free(tiled);
+  free(inside);
+}
+
+/* A mipmap chain from w x h down to 1 x 1: taken by the check with its top level, each level the reference's. */
+static void dxtChain(uint32_t format, uint32_t w, uint32_t h) {
+  XenosTextureInfo info;
+  uint8_t *image[XT_MAX_LEVELS];
+  uint32_t p = 0, top = 99;
+  const int base = xenos_texture_base(format);
+  while ((w > h ? w : h) >> (p + 1)) p++;
+  memset(&info, 0, sizeof info);
+  info.internal = format; info.wrapS = info.wrapT = 0x2901; info.minFilter = 0x2700; info.magFilter = 0x2600; info.maxLevel = 1000;
+  info.minLod = -1000; info.maxLod = 1000;
+  for (uint32_t k = 0; k <= p; k++) {
+    XenosTextureLevel *l = &info.level[k];
+    l->width = w >> k ? w >> k : 1; l->height = h >> k ? h >> k : 1; l->format = format; l->picture = k + 1; l->revision = k + 1;
+    image[k] = dxtImage(format, l->width, l->height);
+  }
+  expect(xenos_texture_check(&info, &top) == XT_OK && top == p, "dxt: a chain down to 1x1 taken, its top the last level", top, p);
+  expect(info.level[p].width == 1 && info.level[p].height == 1, "dxt: the chain ends at 1x1", info.level[p].width, info.level[p].height);
+  for (uint32_t k = 0; k <= p; k++) dxtLevel(format, base, info.level[k].width, info.level[k].height, image[k]);
+  if (p > 0) {
+    info.level[p].format = format == 0x83f3 ? 0x83f2 : format + 1;
+    expect(xenos_texture_check(&info, &top) == XT_LEVELS, "dxt: a level of another format in the chain refused", format, p);
+    info.level[p].format = format;
+    info.level[1].picture = 0;
+    expect(xenos_texture_check(&info, &top) == XT_LEVELS, "dxt: a missing level refused", format, p);
+    info.level[1].picture = 2;
+  }
+  info.minFilter = 0x2601;
+  expect(xenos_texture_check(&info, &top) == XT_OK && top == 0, "dxt: without mipmaps the base level alone", top, 0);
+  for (uint32_t k = 0; k <= p; k++) free(image[k]);
+  gDxtChains++;
+}
+
+/* One block by the implementation and by the reference against 16 words worked out by hand. */
+static void dxtVector(const char *what, uint32_t format, int base, const uint8_t *block, const uint32_t want[16]) {
+  uint32_t got[16], wrong = 0, wrongRef = 0;
+  xenos_texture_dxt_block(format, (XenosTextureBase)base, block, got);
+  for (uint32_t i = 0; i < 16; i++) {
+    if (got[i] != want[i]) wrong++;
+    if (dxtWord(format, base, block, 4, i % 4, i / 4) != want[i]) wrongRef++;
+  }
+  expect(wrong == 0, what, wrong, got[wrong ? 2 : 0]);
+  expect(wrongRef == 0, "dxt: the reference gives the hand-made values too", wrongRef, format);
+  gDxtVectors++;
+}
+
+static void partDxt(void) {
+  static const uint32_t formats[4] = {0x83f0, 0x83f1, 0x83f2, 0x83f3};
+  static const uint32_t sizes[14][2] = {{1, 1}, {2, 2}, {3, 1}, {4, 4}, {5, 7}, {8, 8}, {13, 3}, {32, 32}, {33, 7}, {64, 96}, {3, 70},
+                                        {100, 33}, {130, 66}, {256, 128}};
+  uint32_t want[16];
+  /* the codes 0 1 2 3 across each row of a block: bits_k = 0xE4 */
+  static const uint8_t redBlue[8] = {0x00, 0xF8, 0x1F, 0x00, 0xE4, 0xE4, 0xE4, 0xE4};       /* color0 0xF800 > color1 0x001F */
+  static const uint8_t blueRed[8] = {0x1F, 0x00, 0x00, 0xF8, 0xE4, 0xE4, 0xE4, 0xE4};       /* color0 0x001F <= color1 0xF800 */
+  static const uint8_t yellow0[8] = {0xE0, 0xFF, 0xE0, 0xFF, 0x00, 0x00, 0x00, 0x00};       /* both 0xFFE0, every code 0 */
+  static const uint8_t yellow3[8] = {0xE0, 0xFF, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};       /* both 0xFFE0, every code 3 */
+  uint8_t block[16];
+
+  expect(xenos_texture_base(0x83f0) == XT_RGB && xenos_texture_base(0x83f1) == XT_RGBA && xenos_texture_base(0x83f2) == XT_RGBA &&
+         xenos_texture_base(0x83f3) == XT_RGBA && xenos_texture_base(0x83f4) == -1 && xenos_texture_base(0x83ef) == -1, "dxt: bases", 0, 0);
+  expect(xenos_texture_compressed(0x83f0) && xenos_texture_compressed(0x83f3) && !xenos_texture_compressed(0x1908) &&
+         !xenos_texture_compressed(0x83f4) && !xenos_texture_compressed(0x83ef) && !xenos_texture_compressed(0), "dxt: the four codes", 0, 0);
+  expect(xenos_texture_compressed_bytes(0x83f0, 64, 64) == 2048 && xenos_texture_compressed_bytes(0x83f3, 64, 64) == 4096 &&
+         xenos_texture_compressed_bytes(0x83f1, 1, 1) == 8 && xenos_texture_compressed_bytes(0x83f2, 5, 9) == 96 &&
+         xenos_texture_compressed_bytes(0x1908, 64, 64) == 0, "dxt: image bytes by hand", 0, 0);
+  for (int n = 0; n < 2000; n++) {
+    const uint32_t f = formats[dxtRnd(4)], w = 1 + dxtRnd(2048), h = 1 + dxtRnd(2048);
+    expect(xenos_texture_compressed_bytes(f, w, h) == dxtImageBytes(f, w, h), "dxt: image bytes", w, h);
+  }
+
+  /* by hand: 5-bit 31 is 255; (2 * 255 + 0) / 3 = 170, (255 + 2 * 0) / 3 = 85; (255 + 0) / 2 = 127.5, a half up: 128 */
+  for (int i = 0; i < 16; i++) { static const uint32_t c[4] = {0xFFFF0000u, 0xFF0000FFu, 0xFFAA0055u, 0xFF5500AAu}; want[i] = c[i % 4]; }
+  dxtVector("dxt: DXT1 RGB, color0 > color1", 0x83f0, XT_RGB, redBlue, want);
+  dxtVector("dxt: DXT1 RGBA, color0 > color1 (opaque)", 0x83f1, XT_RGBA, redBlue, want);
+  for (int i = 0; i < 16; i++) { static const uint32_t c[4] = {0xFF0000FFu, 0xFFFF0000u, 0xFF800080u, 0xFF000000u}; want[i] = c[i % 4]; }
+  dxtVector("dxt: DXT1 RGB, color0 <= color1 (black, opaque)", 0x83f0, XT_RGB, blueRed, want);
+  for (int i = 0; i < 16; i++) { static const uint32_t c[4] = {0xFF0000FFu, 0xFFFF0000u, 0xFF800080u, 0x00000000u}; want[i] = c[i % 4]; }
+  dxtVector("dxt: DXT1 RGBA, color0 <= color1 (code 3 transparent)", 0x83f1, XT_RGBA, blueRed, want);
+  for (int i = 0; i < 16; i++) want[i] = 0xFFFFFF00u;
+  dxtVector("dxt: DXT1 RGB, solid yellow", 0x83f0, XT_RGB, yellow0, want);
+  dxtVector("dxt: DXT1 RGBA, solid yellow", 0x83f1, XT_RGBA, yellow0, want);
+  for (int i = 0; i < 16; i++) want[i] = 0xFF000000u;
+  dxtVector("dxt: DXT1 RGB, equal colours, code 3: black", 0x83f0, XT_RGB, yellow3, want);
+  for (int i = 0; i < 16; i++) want[i] = 0;
+  dxtVector("dxt: DXT1 RGBA, equal colours, code 3: transparent", 0x83f1, XT_RGBA, yellow3, want);
+  /* DXT3: the alpha of texel i is i (nibbles 0 to 15), i * 17 in 8 bits; the colours never take the three-colour table */
+  for (int i = 0; i < 8; i++) block[i] = (uint8_t)((2 * i + 1) << 4 | 2 * i);
+  memcpy(block + 8, blueRed, 8);
+  for (uint32_t i = 0; i < 16; i++) { static const uint32_t c[4] = {0x0000FFu, 0xFF0000u, 0x5500AAu, 0xAA0055u}; want[i] = i * 17 << 24 | c[i % 4]; }
+  dxtVector("dxt: DXT3, color0 <= color1 (four colours all the same)", 0x83f2, XT_RGBA, block, want);
+  /* DXT5: the alpha codes 0 to 7 twice (24 bits 0xFAC688, low byte first); 255 and 0: 6 * 255 / 7 = 218.57, 182.14, 145.71,
+     109.29, 72.86, 36.43 */
+  block[0] = 255; block[1] = 0; block[2] = block[5] = 0x88; block[3] = block[6] = 0xC6; block[4] = block[7] = 0xFA;
+  memcpy(block + 8, redBlue, 8);
+  for (uint32_t i = 0; i < 16; i++) {
+    static const uint32_t c[4] = {0xFF0000u, 0x0000FFu, 0xAA0055u, 0x5500AAu}, a[8] = {255, 0, 219, 182, 146, 109, 73, 36};
+    want[i] = a[i % 8] << 24 | c[i % 4];
+  }
+  dxtVector("dxt: DXT5, alpha0 > alpha1 (six steps)", 0x83f3, XT_RGBA, block, want);
+  /* 0 and 255: 51, 102, 153, 204, then 0 and 255; the colours with color0 <= color1 still four */
+  block[0] = 0; block[1] = 255;
+  memcpy(block + 8, blueRed, 8);
+  for (uint32_t i = 0; i < 16; i++) {
+    static const uint32_t c[4] = {0x0000FFu, 0xFF0000u, 0x5500AAu, 0xAA0055u}, a[8] = {0, 255, 51, 102, 153, 204, 0, 255};
+    want[i] = a[i % 8] << 24 | c[i % 4];
+  }
+  dxtVector("dxt: DXT5, alpha0 <= alpha1 (four steps, 0 and 1)", 0x83f3, XT_RGBA, block, want);
+
+  /* random levels: every format at sizes of one texel, parts of a block, whole blocks and parts of a 32 x 32 tile, with the
+     format's own base; at one size with every base */
+  for (int f = 0; f < 4; f++) {
+    for (int z = 0; z < 14; z++)
+      for (int n = 0; n < 4; n++) {
+        uint8_t *image = dxtImage(formats[f], sizes[z][0], sizes[z][1]);
+        dxtLevel(formats[f], xenos_texture_base(formats[f]), sizes[z][0], sizes[z][1], image);
+        free(image);
+      }
+    for (int base = 0; base < XT_BASES; base++) {
+      uint8_t *image = dxtImage(formats[f], 13, 7);
+      dxtLevel(formats[f], base, 13, 7, image);
+      free(image);
+    }
+    dxtChain(formats[f], 64, 64);
+    dxtChain(formats[f], 256, 32);
+    dxtChain(formats[f], 20, 12);
+    dxtChain(formats[f], 1, 1);
+    dxtChain(formats[f], 4, 512);
+  }
+  {
+    /* the limits hold for a compressed level as for any other */
+    XenosTextureInfo info;
+    uint32_t top = 0;
+    memset(&info, 0, sizeof info);
+    info.internal = 0x83f1; info.wrapS = info.wrapT = 0x2901; info.minFilter = info.magFilter = 0x2600; info.maxLod = 1000;
+    info.level[0].width = 2052; info.level[0].height = 4; info.level[0].format = 0x83f1; info.level[0].picture = 1;
+    expect(xenos_texture_check(&info, &top) == XT_SIZE, "dxt: a level above 2048 refused", 0, 0);
+    info.level[0].width = 2048;
+    expect(xenos_texture_check(&info, &top) == XT_OK, "dxt: 2048 taken, the row word 0", 0, 0);
+    info.level[0].picture = 0;
+    expect(xenos_texture_check(&info, &top) == XT_LEVELS, "dxt: no picture refused", 0, 0);
+  }
+  printf("dxt: %u hand-made blocks, %u levels (%u texels) and %u chains down to 1x1 against the reference decoder\n", gDxtVectors,
+         gDxtLevels, gDxtTexels, gDxtChains);
 }
 
 static const char *frame(uint32_t seed) {
@@ -547,6 +741,7 @@ int main(void) {
     printf("r46 blocks: %u levels compared (%u texels), %u of them format, type, base and size combinations\n", gBlockLevels, gBlockTexels,
            combos);
   }
+  partDxt();
   printf("%s: %u checks, %u failures\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;
 }

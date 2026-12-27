@@ -56,8 +56,114 @@ int xenos_texture_base(uint32_t f) {
     case 0x8049: case 0x804a: case 0x804b: case 0x804c: case 0x804d: return XT_INTENSITY;
     case GL_RGB_: case 3: case 0x2a10: case 0x804f: case 0x8050: case 0x8051: case 0x8052: case 0x8053: case 0x8054: return XT_RGB;
     case GL_RGBA_: case 4: case 0x8055: case 0x8056: case 0x8057: case 0x8058: case 0x8059: case 0x805a: case 0x805b: return XT_RGBA;
+    case XT_DXT1_RGB: return XT_RGB;                            /* EXT_texture_compression_s3tc, table 3.16.1 */
+    case XT_DXT1_RGBA: case XT_DXT3: case XT_DXT5: return XT_RGBA;
     default: return -1;
   }
+}
+
+/* ---- Compressed levels (EXT_texture_compression_s3tc; xenos_texture.h, "Compressed levels") ---- */
+int xenos_texture_compressed(uint32_t format) { return format >= XT_DXT1_RGB && format <= XT_DXT5; }
+
+uint32_t xenos_texture_compressed_bytes(uint32_t format, uint32_t width, uint32_t height) {
+  if (!xenos_texture_compressed(format)) return 0;
+  return ((width + 3) / 4) * ((height + 3) / 4) * (format <= XT_DXT1_RGBA ? 8u : 16u);
+}
+
+/* round(255 * (a * v0 + b * v1) / (d * max)): the exact value of (a * c0 + b * c1) / d for components c = v / max, in 8 bits */
+static uint32_t mix(uint32_t v0, uint32_t v1, uint32_t a, uint32_t b, uint32_t d, uint32_t max) {
+  return (510 * (a * v0 + b * v1) + d * max) / (2 * d * max);
+}
+
+/* (R, G, B, A) as the base makes the texel word (xenos_texture_texel's last step) */
+static uint32_t baseWord(XenosTextureBase base, uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
+  switch (base) {
+    case XT_ALPHA: return a << 24;
+    case XT_LUMINANCE: return 0xFF000000u | r << 16 | r << 8 | r;
+    case XT_LUMINANCE_ALPHA: return a << 24 | r << 16 | r << 8 | r;
+    case XT_INTENSITY: return r << 24 | r << 16 | r << 8 | r;
+    case XT_RGB: return 0xFF000000u | r << 16 | g << 8 | b;
+    default: return a << 24 | r << 16 | g << 8 | b;
+  }
+}
+
+void xenos_texture_dxt_block(uint32_t format, XenosTextureBase base, const uint8_t *block, uint32_t out[16]) {
+  const uint8_t *p = format <= XT_DXT1_RGBA ? block : block + 8;   /* the RGB block: c0_lo c0_hi c1_lo c1_hi bits_0 .. bits_3 */
+  const uint32_t color0 = p[0] | (uint32_t)p[1] << 8, color1 = p[2] | (uint32_t)p[3] << 8;
+  const uint32_t bits = p[4] | (uint32_t)p[5] << 8 | (uint32_t)p[6] << 16 | (uint32_t)p[7] << 24;
+  const uint32_t r0 = color0 >> 11, g0 = color0 >> 5 & 63, b0 = color0 & 31, r1 = color1 >> 11, g1 = color1 >> 5 & 63, b1 = color1 & 31;
+  /* DXT3 and DXT5: "the two code bits always use the non-transparent encodings" */
+  const int four = format >= XT_DXT3 || color0 > color1;
+  uint32_t rgb[4][3], alpha[8], i;
+  rgb[0][0] = mix(r0, r1, 1, 0, 1, 31); rgb[0][1] = mix(g0, g1, 1, 0, 1, 63); rgb[0][2] = mix(b0, b1, 1, 0, 1, 31);
+  rgb[1][0] = mix(r0, r1, 0, 1, 1, 31); rgb[1][1] = mix(g0, g1, 0, 1, 1, 63); rgb[1][2] = mix(b0, b1, 0, 1, 1, 31);
+  if (four) {
+    rgb[2][0] = mix(r0, r1, 2, 1, 3, 31); rgb[2][1] = mix(g0, g1, 2, 1, 3, 63); rgb[2][2] = mix(b0, b1, 2, 1, 3, 31);
+    rgb[3][0] = mix(r0, r1, 1, 2, 3, 31); rgb[3][1] = mix(g0, g1, 1, 2, 3, 63); rgb[3][2] = mix(b0, b1, 1, 2, 3, 31);
+  } else {
+    rgb[2][0] = mix(r0, r1, 1, 1, 2, 31); rgb[2][1] = mix(g0, g1, 1, 1, 2, 63); rgb[2][2] = mix(b0, b1, 1, 1, 2, 31);
+    rgb[3][0] = rgb[3][1] = rgb[3][2] = 0;                      /* BLACK */
+  }
+  if (format == XT_DXT5) {                                      /* alpha0 alpha1 bits_0 .. bits_5 */
+    const uint32_t a0 = block[0], a1 = block[1];
+    alpha[0] = a0; alpha[1] = a1;
+    if (a0 > a1) for (i = 2; i < 8; i++) alpha[i] = mix(a0, a1, 8 - i, i - 1, 7, 255);
+    else {
+      for (i = 2; i < 6; i++) alpha[i] = mix(a0, a1, 6 - i, i - 1, 5, 255);
+      alpha[6] = 0; alpha[7] = 255;
+    }
+  }
+  for (i = 0; i < 16; i++) {                                    /* i = 4 * y + x */
+    const uint32_t code = bits >> (2 * i) & 3;
+    uint32_t a = 255;
+    if (format == XT_DXT1_RGBA) a = !four && code == 3 ? 0 : 255;
+    else if (format == XT_DXT3) a = (block[i / 2] >> (4 * (i & 1)) & 15) * 17;     /* alpha(x,y) / 15 */
+    else if (format == XT_DXT5) {
+      /* the 48 bits from block[2], bit 0 the lowest bit of bits_0: code i at bits 3 i .. 3 i + 2 */
+      const uint32_t at = 3 * i, byte = at / 8, shift = at % 8;
+      const uint32_t two = block[2 + byte] | (byte < 5 ? (uint32_t)block[3 + byte] << 8 : 0);
+      a = alpha[two >> shift & 7];
+    }
+    out[i] = baseWord(base, rgb[code][0], rgb[code][1], rgb[code][2], a);
+  }
+}
+
+static uint32_t tiledAt(uint32_t x, uint32_t y, uint32_t pitch) {
+  return ((y / 32) * (pitch / 32) + x / 32) * 1024 + xenos_tile_word(x % 32, y % 32);
+}
+
+/* A compressed level texel by texel into the tiled surface: the blocks in rows of ceil(width / 4), the image's first row first */
+static void convertDxt(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *blocks, uint32_t *tiled, uint32_t pitch) {
+  const uint32_t size = l->format <= XT_DXT1_RGBA ? 8 : 16, across = (l->width + 3) / 4;
+  uint32_t bx, by, x, y, word[16];
+  for (by = 0; by < l->height; by += 4)
+    for (bx = 0; bx < l->width; bx += 4) {
+      xenos_texture_dxt_block(l->format, base, blocks + ((by / 4) * across + bx / 4) * size, word);
+      for (y = 0; y < 4 && by + y < l->height; y++)             /* texels outside the image: "irrelevant and undefined" */
+        for (x = 0; x < 4 && bx + x < l->width; x++) tiled[tiledAt(bx + x, by + y, pitch)] = word[4 * y + x];
+    }
+}
+
+/* The same as xenos_texture_convert_blocks does it: each 32 x 32 tile made in cached memory, stored in address order, 0 outside */
+static uint32_t convertDxtBlocks(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *blocks, volatile uint32_t *tiled,
+                                 uint32_t pitch) {
+  union { double d[512]; uint32_t w[1024]; } tile;
+  const uint32_t size = l->format <= XT_DXT1_RGBA ? 8 : 16, across = (l->width + 3) / 4;
+  uint32_t tx, ty, bx, by, x, y, i, word[16];
+  for (ty = 0; ty < l->height; ty += 32)
+    for (tx = 0; tx < l->width; tx += 32) {
+      const uint32_t w = l->width - tx < 32 ? l->width - tx : 32, h = l->height - ty < 32 ? l->height - ty : 32;
+      volatile double *to = (volatile double *)(tiled + ((ty / 32) * (pitch / 32) + tx / 32) * 1024);
+      if (w < 32 || h < 32) memset(tile.w, 0, sizeof tile.w);
+      for (by = 0; by < h; by += 4)
+        for (bx = 0; bx < w; bx += 4) {
+          xenos_texture_dxt_block(l->format, base, blocks + (((ty + by) / 4) * across + (tx + bx) / 4) * size, word);
+          for (y = 0; y < 4 && by + y < h; y++)
+            for (x = 0; x < 4 && bx + x < w; x++) tile.w[xenos_tile_word(bx + x, by + y)] = word[4 * y + x];
+        }
+      for (i = 0; i < 512; i++) to[i] = tile.d[i];
+    }
+  return l->width * l->height;
 }
 
 /* The components of a format in memory order (0 R, 1 G, 2 B, 3 A; a luminance is stored as R), how many. */
@@ -174,15 +280,19 @@ XenosTextureReason xenos_texture_check(const XenosTextureInfo *t, uint32_t *top)
   const uint32_t b = t->base;
   const XenosTextureLevel *l;
   uint32_t bytes, k, p = 0, q;
+  int dxt;
   if (b >= XT_MAX_LEVELS) return XT_LEVELS;
   l = &t->level[b];
+  /* a compressed level has no row of pixels: its blocks are in rows of ceil(width / 4) by the specification, and the row field
+     is not asked [guess: what GLEngine writes there for a compressed level was never recorded] */
+  dxt = xenos_texture_compressed(l->format);
   if (!knownWrap(t->wrapS) || !knownWrap(t->wrapT)) return XT_WRAP;
   if ((t->magFilter != GL_NEAREST_ && t->magFilter != GL_LINEAR_) ||
       (t->minFilter != GL_NEAREST_ && t->minFilter != GL_LINEAR_ && !mipmapped(t->minFilter))) return XT_FILTER;
   if (!(t->minLod <= t->maxLod)) return XT_LOD;
   if (l->width == 0 || l->height == 0 || l->picture == 0) return XT_LEVELS;
-  if (l->width > XT_MAX_SIZE || l->height > XT_MAX_SIZE || l->row < l->width) return XT_SIZE;
-  bytes = xenos_texture_pixel_bytes(l->format, l->type);
+  if (l->width > XT_MAX_SIZE || l->height > XT_MAX_SIZE || (!dxt && l->row < l->width)) return XT_SIZE;
+  bytes = dxt ? 4 : xenos_texture_pixel_bytes(l->format, l->type);
   if (bytes == 0 || xenos_texture_base(t->internal) < 0) return XT_FORMAT;
   /* [guess] a client picture of 3-byte pixels whose rows may carry padding that is no whole pixel: GLEngine's row (in pixels)
      cannot say it (run g05r had none) */
@@ -193,7 +303,7 @@ XenosTextureReason xenos_texture_check(const XenosTextureInfo *t, uint32_t *top)
   for (k = b + 1; k <= q; k++) {
     const XenosTextureLevel *v = &t->level[k];
     const uint32_t w = l->width >> (k - b) ? l->width >> (k - b) : 1, h = l->height >> (k - b) ? l->height >> (k - b) : 1;
-    if (v->width != w || v->height != h || v->format != l->format || v->type != l->type || v->picture == 0 || v->row < w) return XT_LEVELS;
+    if (v->width != w || v->height != h || v->format != l->format || v->type != l->type || v->picture == 0 || (!dxt && v->row < w)) return XT_LEVELS;
     if (v->client && bytes == 3 && w * 3 % 4) return XT_FORMAT;
   }
   *top = q;
@@ -207,6 +317,7 @@ uint32_t xenos_texture_bytes(uint32_t width, uint32_t height) { return xenos_tex
 void xenos_texture_convert(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *pixels, uint32_t *tiled, uint32_t pitch) {
   const uint32_t bytes = xenos_texture_pixel_bytes(l->format, l->type);
   uint32_t x, y;
+  if (xenos_texture_compressed(l->format)) { convertDxt(l, base, pixels, tiled, pitch); return; }
   for (y = 0; y < l->height; y++)
     for (x = 0; x < l->width; x++)
       tiled[((y / 32) * (pitch / 32) + x / 32) * 1024 + xenos_tile_word(x % 32, y % 32)] =
@@ -234,6 +345,7 @@ uint32_t xenos_texture_convert_blocks(const XenosTextureLevel *l, XenosTextureBa
   union { double d[512]; uint32_t w[1024]; } block;
   const uint32_t bytes = xenos_texture_pixel_bytes(l->format, l->type);
   uint32_t bx, by, x, y, i;
+  if (xenos_texture_compressed(l->format)) return convertDxtBlocks(l, base, pixels, tiled, pitch);
   if (!made) {
     for (y = 0; y < 32; y++)
       for (x = 0; x < 32; x++) where[y * 32 + x] = (uint16_t)xenos_tile_word(x, y);
