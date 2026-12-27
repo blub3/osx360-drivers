@@ -12,7 +12,8 @@
 #   4. TextEdit and Preview: activate (the first one launches) and quit, 3 times each, seconds
 #   5. the counters again; XenonAltiVecTrapPages if the key is on
 # The binaries come from the G5 (~/osx360-build/platform/avspeed/, built there) via this PC; their MD5s
-# are in the GO line (avcost 3cb7ea83, cgbench 0ae8069e on 2026-12-27).
+# are in the GO line (avcost f77de08f, cgbench a316345e since 11:12 on 2026-12-27: ppc ALL; the first
+# builds 3cb7ea83 and 0ae8069e were ppc7400, which Tiger refuses on the Xbox).
 # Judge two runs with av-speed-compare.py (V4). Dry run: DESK, SSH and SCP may name stubs
 # (tools/host/l3v/dry/run-dry-avspeed.sh does it).
 export LC_ALL=C; set -u

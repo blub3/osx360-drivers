@@ -7,7 +7,10 @@
  *
  *   avcost [N]        N words per kind (default 200000), each kind 3 times; prints ns per word
  *
- * Build on the G5: gcc -O1 -maltivec -mcpu=G4 -o avcost avcost.c   (Tiger runs the G5's binary)
+ * Build on the G5 (since 2026-12-27; a plain gcc build is ppc7400, which Tiger refuses on the Xbox:
+ * "Bad CPU type in executable"):
+ *   gcc-4.0 -arch ppc -isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4 -force_cpusubtype_ALL -static-libgcc \
+ *     -O1 -maltivec -mcpu=G4 -o avcost avcost.c
  * No result is checked: vmsumshs's value is the emulator test's business (xav_test, altivec's b2b).
  */
 #include <stdio.h>

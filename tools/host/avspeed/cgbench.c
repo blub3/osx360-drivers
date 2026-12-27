@@ -6,7 +6,10 @@
  *
  *   cgbench [ROUNDS]   each kind ROUNDS times (default 5); prints ms per kind and round
  *
- * Build on the G5: gcc -O1 -o cgbench cgbench.c -framework ApplicationServices
+ * Build on the G5 (since 2026-12-27; a plain gcc build is ppc7400, which Tiger refuses on the Xbox:
+ * "Bad CPU type in executable"):
+ *   gcc-4.0 -arch ppc -isysroot /Developer/SDKs/MacOSX10.4u.sdk -mmacosx-version-min=10.4 -force_cpusubtype_ALL -static-libgcc \
+ *     -O1 -o cgbench cgbench.c -framework ApplicationServices
  */
 #include <stdio.h>
 #include <stdlib.h>
