@@ -6,12 +6,45 @@
 
    Build (G5): gcc -O2 -o agl-accel-check tools/gpu/agl-accel-check.c -framework AGL -framework Carbon -framework OpenGL
    Run:        agl-accel-check [DEPTH [RENDERER_ID [fs]]] (a renderer ID in hex, e.g. 20400, asks that renderer only; 0 for any;
-               fs adds AGL_FULLSCREEN to each list, as the second game asks in full screen: chosen only, the screen is not switched)                                                                                  */
+               fs adds AGL_FULLSCREEN to each list, as the second game asks in full screen: chosen only, the screen is not switched)
+   Run:        agl-accel-check DEPTH RENDERER_ID fs set   (row 227 X1b, 2026-12-27): as fs, and with the first list's context
+               aglSetFullScreen(context, 0, 0, 0, 0) (the display's current mode: no resolution change), two cleared and
+               swapped frames (dark blue for 2 s, dark green for 1 s), then aglSetDrawable(context, NULL) to leave the full
+               screen; the main display's size before, during and after is printed                                                                                  */
 #include <AGL/agl.h>
+#include <OpenGL/gl.h>
+#include <unistd.h>
 #include <Carbon/Carbon.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static int setFs;   /* row 227 X1b: the full-screen step for the first list */
+
+static void size(const char *when) {
+  printf("display %s: %u x %u\n", when, (unsigned)CGDisplayPixelsWide(kCGDirectMainDisplay),
+         (unsigned)CGDisplayPixelsHigh(kCGDirectMainDisplay));
+}
+
+static void fullScreen(AGLContext context) {
+  GLboolean set;
+  size("before");
+  set = aglSetFullScreen(context, 0, 0, 0, 0);
+  printf("aglSetFullScreen: %s (agl error %d)\n", set ? "true" : "FALSE", (int)aglGetError());
+  if (set) {
+    aglSetCurrentContext(context);
+    size("in full screen");
+    glClearColor(0.0f, 0.0f, 0.4f, 1.0f); glClear(GL_COLOR_BUFFER_BIT); aglSwapBuffers(context);
+    printf("frame 1 swapped (gl error %d)\n", (int)glGetError());
+    sleep(2);
+    glClearColor(0.0f, 0.3f, 0.0f, 1.0f); glClear(GL_COLOR_BUFFER_BIT); aglSwapBuffers(context);
+    printf("frame 2 swapped (gl error %d)\n", (int)glGetError());
+    sleep(1);
+    aglSetCurrentContext(NULL);
+    printf("aglSetDrawable NULL: %s\n", aglSetDrawable(context, NULL) ? "true" : "FALSE");
+  }
+  size("after");
+}
 
 static int askFormat(const char *what, const GLint *attributes) {
   GDHandle device = GetMainDevice();
@@ -30,6 +63,7 @@ static int askFormat(const char *what, const GLint *attributes) {
   context = aglCreateContext(format, NULL);
   printf("%s: pixel format found, renderer id %08x, accelerated %d, no recovery %d, depth %d, stencil %d, context %s\n", what,
          (unsigned)id, (int)accelerated, (int)noRecovery, (int)depth, (int)stencil, context ? "made" : "NOT MADE");
+  if (context && setFs) { fullScreen(context); setFs = 0; }
   if (context) aglDestroyContext(context);
   aglDestroyPixelFormat(format);
   return 1;
@@ -46,7 +80,8 @@ int main(int argc, char **argv) {
   const GLint noAccel[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_NO_RECOVERY, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8,
                            fs, AGL_NONE};
   const GLint plain[] = {a0, a1, AGL_RGBA, AGL_DOUBLEBUFFER, AGL_DEPTH_SIZE, depth, AGL_STENCIL_SIZE, 8, fs, AGL_NONE};
-  if (fs != AGL_NONE) printf("all lists with AGL_FULLSCREEN\n");
+  setFs = fs != AGL_NONE && argc > 4 && !strcmp(argv[4], "set");
+  if (fs != AGL_NONE) printf("all lists with AGL_FULLSCREEN%s\n", setFs ? ", the first one set on the full screen" : "");
   int found = askFormat("accelerated, no recovery", full);
   askFormat("no recovery only", noAccel);
   askFormat("neither", plain);

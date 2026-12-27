@@ -456,8 +456,21 @@ static uint32_t wrapContext(ARGS) {
   }
 #elif defined(XENOS_GLD_APP)
   {
-    uint32_t result = stock[kGLD_gldCreateContext](PASS);
-    int saved = errno;
+    /* r50j (row 227 X1): CGL accepts a full-screen list once the formats carry bit 0x2 (`fsformat 0x2`), but Apple's
+       renderer refuses a format with that bit (0x2712). The bit is taken off the record for this call only and put back
+       after it, so CGL's record still says full screen. */
+    XenosGLDPixelFormat *format = (XenosGLDPixelFormat *)(uintptr_t)b;
+    const uint32_t fsBit = appOn && format ? (xenos_gld_app_gpu_fsformat() & format->flags) : 0;
+    uint32_t result;
+    int saved;
+    if (fsBit) format->flags &= ~fsBit;
+    result = stock[kGLD_gldCreateContext](PASS);
+    saved = errno;
+    if (fsBit) {
+      const uint32_t words[2] = {fsBit, result};
+      format->flags |= fsBit;
+      line('H', "fs-context", words, 2);
+    }
     if (result == 0) xenos_gld_app_gpu_created(a);   /* r34: where GLEngine keeps the renderer context (xenos_app_engine.h) */
     errno = saved;
     return finish(kGLD_gldCreateContext, result);
