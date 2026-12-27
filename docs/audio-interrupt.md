@@ -2503,3 +2503,22 @@ progress; host and G5 only; stop when the 5-hour window is above 65 % (46 % at 1
     command is now `tail -n +900 … | grep -h 'Test switches'`. No Xbox contact; the only `ssh`
     was `ssh -G` from `xbox-common.sh`, which caught it and which connects nowhere anyway.
 - Not run on Tiger: the next run of `audio-au11.sh` on the Xbox is the first.
+
+**Step 2 done (18:5x): `audio/au12-timebase-prop` at `e0fec62`** (`main` `38a5f09` merged in;
+`main` changes nothing in `XenonAudio`, `include` or `common`).
+
+- A clean build on the G5 (`~/osx360-build/audio/au12/build2`, the command of 12-14) gives
+  XenonAudio `21bf7db381705595eab8d0e1efa5b551` and the plist `1d3b846c…`, with 0 errors.
+- These are the bytes T0 passed with on 2026-12-14 (`XAU12.MKE` `0c3562bb`). So the branch
+  reproduces the tested binary, as the merge rule wants.
+- au12 is still not run on a boot. It waits for a restart that happens anyway, or for the next
+  XenonAudio change.
+
+### Next step
+
+Nothing of sound waits on the Xbox. On a later Xbox slot (the lead's word):
+
+- the first real run of `audio-au11.sh check` with the new `bootline()`: one look, no sound;
+- au12 in a boot of its own: entry `au12`, `AU12.ELF`, `XAU12.MKE`,
+  `kboot.conf.before-au12.bak`. `XAU12.MKE` is built from `XL3S.MKE`, the archive `l3t` also
+  boots, so it stays valid on `l3t`; the firmware for `AU12.ELF` would be `L3T.ELF`'s.
