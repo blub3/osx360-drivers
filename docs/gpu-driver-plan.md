@@ -133,6 +133,17 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 14:17 to 14:25: decision 81 (b) measured and dropped; row 231 (the merge proposal); the split's G5 runs done
+
+- (b), the texture read and check kept per container: exact (97 % hits, hashes the same), no gain on the G5 (replay calls
+  8.40 to 8.52 ms against 8.42 to 8.55) or the host; not kept (ef0e136). raster-replay gained RASTER_REPLAY_STABLE=1.
+- The split's G5 runs: split600 423,329, plain 423,534 and streams 423,554 checks, 0 failures each.
+- Row 231: the merge proposal with four numbered criteria (host and G5 tests, the demo on `mf2`, the level-2 scenes,
+  the default path). Its part (1) running: the tip's make-gld with test-raster on the G5 (mrg2, from 14:20), the tip's
+  test-raster three ways on the host.
+- fo11 answered: rows 229 and 230 valid there (its new key off).
+- Next step: part (1)'s results into row 231; then row 229 and 230 on the next `r64` or fo11 boot, (a) by row 230's answer.
+
 ### 2026-12-27 14:14 to 14:16: frames in play against the demo (the lead's three questions; records only)
 
 - Measured (row 223's play, the GLD's frame lines): 38 to 55 ms a frame after the first minute (18 to 26 fps); today's
