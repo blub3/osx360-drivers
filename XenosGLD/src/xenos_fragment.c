@@ -22,10 +22,47 @@ static int unitKnown(uint32_t mode, XenosFragmentBase base) {
   return modeIndex(mode) >= 0 && (unsigned)base < kBases && !(mode == XF_DECAL && base >= XF_BASE_ALPHA);
 }
 
+/* COMBINE: a part's word is one xenos_fragment_combine_part makes. */
+static int partKnown(uint32_t word, int alpha) {
+  const uint32_t op = word & 7, args = op == 0 ? 1u : op == 4 ? 3u : 2u;
+  uint32_t k;
+  if (!(word & XF_COMBINE_VALID) || op > 5 || (word >> 3 & 3) > 2 || (word & 0x7ffe0000u)) return 0;
+  for (k = 0; k < 3; k++) {
+    const uint32_t a = word >> (5 + 4 * k) & 15;
+    if (k >= args ? a != 0 : alpha && (a >> 2) < 2) return 0;
+  }
+  return 1;
+}
+
 int xenos_fragment_known(XenosFragmentKey key) {
-  if (!unitKnown(key.mode, key.base) || key.trilinear > 1) return 0;
-  /* r38: unit 0's ADD may leave [0, 1], and GL clamps between the units while the shader does not: not with a unit 1 */
-  return key.mode1 == 0 ? key.base1 == 0 : !key.trilinear && key.mode != XF_ADD && unitKnown(key.mode1, key.base1);
+  const int c0 = key.mode == XF_COMBINE, c1 = key.mode1 == XF_COMBINE;
+  if (key.trilinear > 1) return 0;
+  if (c0) {
+    if ((unsigned)key.base >= kBases || key.trilinear || !partKnown(key.combine[0], 0) || !partKnown(key.combine[1], 1)) return 0;
+  } else if (!unitKnown(key.mode, key.base) || key.combine[0] || key.combine[1]) {
+    return 0;
+  }
+  if (key.mode1 == 0) return key.base1 == 0 && !key.combine1[0] && !key.combine1[1];
+  /* r38: unit 0's ADD may leave [0, 1], and GL clamps between the units while the shader does not: not with a unit 1 (a
+     COMBINE unit clamps its own result) */
+  if (key.trilinear || (!c0 && key.mode == XF_ADD)) return 0;
+  if (c1) return (unsigned)key.base1 < kBases && partKnown(key.combine1[0], 0) && partKnown(key.combine1[1], 1);
+  return unitKnown(key.mode1, key.base1) && !key.combine1[0] && !key.combine1[1];
+}
+
+uint32_t xenos_fragment_combine_part(uint32_t function, const uint32_t source[3], const uint32_t operand[3], uint32_t scale, int alpha) {
+  static const uint32_t functions[6] = {0x1e01, 0x2100, 0x0104, 0x8574, 0x8575, 0x84e7};
+  uint32_t op, k, args, word;
+  for (op = 0; op < 6 && functions[op] != function; op++) ;
+  if (op == 6 || !(scale == 1 || scale == 2 || scale == 4)) return 0;
+  args = op == 0 ? 1u : op == 4 ? 3u : 2u;
+  word = XF_COMBINE_VALID | op | (scale >> 1) << 3;
+  for (k = 0; k < args; k++) {
+    const uint32_t src = source[k] == 0x1702 ? 0u : source[k] - 0x8575u, opd = operand[k] - 0x0300u;   /* CONSTANT 8576, PRIMARY 8577, PREVIOUS 8578 */
+    if (src > 3 || (src == 0 && source[k] != 0x1702) || opd > 3 || (alpha && opd < 2)) return 0;
+    word |= (src | opd << 2) << (5 + 4 * k);
+  }
+  return word;
 }
 
 /* GL's base of an internal format: 0 RGBA, 1 RGB, 2 ALPHA, 3 INTENSITY, 4 LUMINANCE, 5 LUMINANCE_ALPHA, -1 not taken. */
@@ -55,6 +92,7 @@ int xenos_fragment_key(uint32_t mode, uint32_t internalFormat, XenosFragmentKey 
   out->trilinear = 0;
   out->mode1 = 0;
   out->base1 = XF_BASE_RGBA;
+  out->combine[0] = out->combine[1] = out->combine1[0] = out->combine1[1] = 0;   /* COMBINE's key is not made here: not known */
   return xenos_fragment_known(*out);
 }
 
@@ -162,9 +200,189 @@ static void build2(uint32_t *w, int mode, XenosFragmentBase base, int mode1, Xen
   *count = 15 + 3 * (n0 + n1) + 3;
 }
 
+/* COMBINE (2026-12-27). A unit's two parts as ALU instructions, by what the encoder has (ADD, MUL, MAX, MULADD, a register
+   operand's negation) and in the shapes the older shaders use: at most one constant operand in an instruction, only a
+   register negated. Registers of a unit: T the texel, P the primary colour, V the previous unit's result, A0 to A2 for the
+   arguments, A0 the result (the colour's part writes x, y, z of them, the alpha's part w). Constants: xenos_fragment.h.
+   The texture as a source by its base (GL 1.5, table 3.21 with 3.24): RGB's alpha is 1 and ALPHA's colour 0, taken from the
+   constants and not from the texel; INTENSITY's texel is (I, I, I, I) as xenos_texture makes it.
+   GL clamps a unit's result to [0, 1]: where the function or the scale can leave it (ADD, ADD_SIGNED, SUBTRACT, a scale of
+   2 or 4), by four instructions, 1 - max(1 - x, 0) and max(that, 0) (the encoder has no clamp bit and no MIN). */
+typedef struct { uint32_t t, primary, previous, a[3], env, envNot; XenosFragmentBase base; } CombineRegs;
+enum { kCOne = 3, kCZero = 4 };
+
+static XenosOperand constOne(void) { return xenos_operand_const(kCOne, XENOS_SWIZZLE(0, 0, 0, 0)); }
+static XenosOperand constZero(void) { return xenos_operand_const(kCZero, XENOS_XYZW); }
+
+/* Argument k of a part as an operand: a constant, a source's register, or A[k] after 1 - x (one instruction). */
+static XenosOperand argOperand(uint32_t *w, uint32_t *n, const CombineRegs *r, uint32_t arg, uint32_t k, int alpha) {
+  const uint32_t src = arg & 3, opd = arg >> 2 & 3, mask = alpha ? 0x8u : 0x7u;
+  const int useAlpha = opd >= 2, not = (int)(opd & 1);
+  const uint32_t swizzle = alpha || !useAlpha ? (uint32_t)XENOS_XYZW : XENOS_SWIZZLE(3, 3, 3, 3);
+  const XenosOperand r0 = xenos_operand_reg(0, XENOS_XYZW, 0);
+  uint32_t reg;
+  if (src == 1) return xenos_operand_const(not ? r->envNot : r->env, swizzle);
+  if (src == 0 && r->base == XF_BASE_RGB && useAlpha) return not ? constZero() : constOne();
+  if (src == 0 && r->base == XF_BASE_ALPHA && !useAlpha) return not ? constOne() : constZero();
+  reg = src == 0 ? r->t : src == 2 ? r->primary : r->previous;
+  if (!not) return xenos_operand_reg(reg, swizzle, 0);
+  xenos_alu(w + 3 * (*n)++, XENOS_ALU_ADD, r->a[k], mask, 0, constOne(), xenos_operand_reg(reg, swizzle, 1), r0);
+  return xenos_operand_reg(r->a[k], XENOS_XYZW, 0);
+}
+
+/* An operand as a register: a constant goes into A[k] by two instructions (P - P, then + the constant). */
+static XenosOperand regOf(uint32_t *w, uint32_t *n, const CombineRegs *r, XenosOperand o, uint32_t k, uint32_t mask) {
+  const XenosOperand r0 = xenos_operand_reg(0, XENOS_XYZW, 0);
+  if (!o.constant) return o;
+  xenos_alu(w + 3 * (*n)++, XENOS_ALU_ADD, r->a[k], mask, 0, xenos_operand_reg(r->primary, XENOS_XYZW, 0), xenos_operand_reg(r->primary, XENOS_XYZW, 1), r0);
+  xenos_alu(w + 3 * (*n)++, XENOS_ALU_ADD, r->a[k], mask, 0, xenos_operand_reg(r->a[k], XENOS_XYZW, 0), o, r0);
+  return xenos_operand_reg(r->a[k], XENOS_XYZW, 0);
+}
+
+/* One part into A0 (its mask); returns the instructions, *clamp whether its result can leave [0, 1]. */
+static uint32_t combinePart(uint32_t *w, const CombineRegs *r, uint32_t word, int alpha, int *clamp) {
+  const uint32_t op = word & 7, shift = word >> 3 & 3, args = op == 0 ? 1u : op == 4 ? 3u : 2u, mask = alpha ? 0x8u : 0x7u, out = r->a[0];
+  const XenosOperand r0 = xenos_operand_reg(0, XENOS_XYZW, 0), result = xenos_operand_reg(out, XENOS_XYZW, 0);
+  XenosOperand o[3], a, b;
+  uint32_t n = 0, k;
+  for (k = 0; k < args; k++) o[k] = argOperand(w, &n, r, word >> (5 + 4 * k) & 15, k, alpha);
+  switch (op) {
+    case 0:                                            /* REPLACE: Arg0 */
+      a = regOf(w, &n, r, o[0], 0, mask);
+      if (a.index != out) xenos_alu(w + 3 * n++, XENOS_ALU_MAX, out, mask, 0, a, a, r0);
+      break;
+    case 1: case 2: case 3:                            /* MODULATE, ADD, ADD_SIGNED: Arg0 Arg1, Arg0 + Arg1 (- 1/2) */
+      a = o[0]; b = o[1];
+      if (a.constant && b.constant) a = regOf(w, &n, r, a, 0, mask);
+      if (a.constant) { const XenosOperand t = a; a = b; b = t; }
+      xenos_alu(w + 3 * n++, op == 1 ? XENOS_ALU_MUL : XENOS_ALU_ADD, out, mask, 0, a, b, r0);
+      if (op == 3) xenos_alu(w + 3 * n++, XENOS_ALU_ADD, out, mask, 0, result, xenos_operand_const(kCOne, XENOS_SWIZZLE(1, 1, 1, 1)), r0);
+      break;
+    case 5:                                            /* SUBTRACT: Arg0 - Arg1 */
+      b = regOf(w, &n, r, o[1], 1, mask);
+      b.negate = 1;
+      xenos_alu(w + 3 * n++, XENOS_ALU_ADD, out, mask, 0, o[0], b, r0);
+      break;
+    default:                                           /* INTERPOLATE: Arg0 Arg2 + Arg1 (1 - Arg2) = Arg1 + (Arg0 - Arg1) Arg2 */
+      b = regOf(w, &n, r, o[1], 1, mask);
+      a = b;
+      a.negate = 1;
+      xenos_alu(w + 3 * n++, XENOS_ALU_ADD, out, mask, 0, o[0], a, r0);
+      xenos_alu(w + 3 * n++, XENOS_ALU_MULADD, out, mask, 0, result, o[2], b);
+      break;
+  }
+  if (shift) xenos_alu(w + 3 * n++, XENOS_ALU_MUL, out, mask, 0, result, xenos_operand_const(kCOne, shift == 1 ? XENOS_SWIZZLE(2, 2, 2, 2) : XENOS_SWIZZLE(3, 3, 3, 3)), r0);
+  *clamp = op == 2 || op == 3 || op == 5 || shift != 0;
+  return n;
+}
+
+static uint32_t combineStage(uint32_t *w, const CombineRegs *r, const uint32_t words[2]) {
+  const XenosOperand r0 = xenos_operand_reg(0, XENOS_XYZW, 0), A0 = xenos_operand_reg(r->a[0], XENOS_XYZW, 0);
+  const XenosOperand A1 = xenos_operand_reg(r->a[1], XENOS_XYZW, 0), notA0 = xenos_operand_reg(r->a[0], XENOS_XYZW, 1), notA1 = xenos_operand_reg(r->a[1], XENOS_XYZW, 1);
+  int clampRGB, clampAlpha;
+  uint32_t n = combinePart(w, r, words[0], 0, &clampRGB), mask;
+  n += combinePart(w + 3 * n, r, words[1], 1, &clampAlpha);
+  mask = (clampRGB ? 0x7u : 0) | (clampAlpha ? 0x8u : 0);
+  if (mask) {
+    xenos_alu(w + 3 * n++, XENOS_ALU_ADD, r->a[1], mask, 0, constOne(), notA0, r0);
+    xenos_alu(w + 3 * n++, XENOS_ALU_MAX, r->a[1], mask, 0, A1, constZero(), r0);
+    xenos_alu(w + 3 * n++, XENOS_ALU_ADD, r->a[0], mask, 0, constOne(), notA1, r0);
+    xenos_alu(w + 3 * n++, XENOS_ALU_MAX, r->a[0], mask, 0, A0, constZero(), r0);
+  }
+  return n;
+}
+
+/* A key with a COMBINE unit. One unit: the registers of build() (r1 the coordinates and, after the fetch, A2; r2 the texel;
+   r3 A0; r4 A1), XF_PROGRAM. Two units: those of build2() (r3 and r4 the texels; unit 0: A0 r5, A1 r6, A2 r1; unit 1: A0 r7,
+   A1 r6, A2 r2, V r5), XF_PROGRAM2; a unit of another mode by stage(). Control flow first, in pairs: the fetches, the ALU
+   instructions six to an exec, the colour allocation, the export; every instruction waits for the ones before it. */
+enum { kCombineSlots = 72, kCombineAlu = 56 };
+typedef struct { XenosFragmentKey key; XenosShader shader; uint32_t words[3 * kCombineSlots]; } CombineEntry;
+static CombineEntry gCombine[XF_COMBINE_SHADERS];
+static uint32_t gCombineCount;
+
+static int buildCombine(uint32_t *w, XenosFragmentKey key, uint32_t *count) {
+  uint32_t alu[3 * kCombineAlu], n = 0, result, i, execs, cfs, pairs, c = 0;
+  const uint32_t fetches = key.mode1 ? 2u : 1u;
+  const XenosOperand r0 = xenos_operand_reg(0, XENOS_XYZW, 0);
+  XenosCf cf[16];
+  if (!key.mode1) {
+    const CombineRegs r = {2, 0, 0, {3, 4, 1}, 0, 5, key.base};
+    n = combineStage(alu, &r, key.combine);
+    result = 3;
+  } else {
+    const CombineRegs u0 = {3, 0, 0, {5, 6, 1}, 0, 5, key.base}, u1 = {4, 0, 5, {7, 6, 2}, 2, 6, key.base1};
+    n = key.mode == XF_COMBINE ? combineStage(alu, &u0, key.combine) : stage(alu, modeIndex(key.mode), key.base, 3, 0, 5, 6, 0);
+    n += key.mode1 == XF_COMBINE ? combineStage(alu + 3 * n, &u1, key.combine1) : stage(alu + 3 * n, modeIndex(key.mode1), key.base1, 4, 5, 7, 6, 2);
+    result = 7;
+  }
+  execs = (n + 5) / 6;
+  cfs = 1 + execs + 2;
+  pairs = (cfs + 1) / 2;
+  if (n > kCombineAlu || cfs > 16 || pairs + fetches + n + 1 > kCombineSlots) return 0;
+  cf[c++] = xenos_cf_exec(pairs, fetches, (1u << fetches) - 1, (1u << fetches) - 1, 0);
+  for (i = 0; i < execs; i++) {
+    const uint32_t k = n - 6 * i < 6 ? n - 6 * i : 6;
+    cf[c++] = xenos_cf_exec(pairs + fetches + 6 * i, k, 0, (1u << k) - 1, 0);
+  }
+  cf[c++] = xenos_cf_alloc(XENOS_ALLOC_COLORS);
+  cf[c++] = xenos_cf_exec(pairs + fetches + n, 1, 0, 1, 1);
+  if (c & 1) cf[c++] = xenos_cf_nop();
+  for (i = 0; i < pairs; i++) xenos_cf_pair(w + 3 * i, cf[2 * i], cf[2 * i + 1]);
+  if (!key.mode1) {
+    xenos_tfetch(w + 3 * pairs, 2, 1, XENOS_SWIZZLE(0, 1, 0, 0), 0, 1);
+  } else {
+    xenos_tfetch(w + 3 * pairs, 3, 1, XENOS_SWIZZLE(0, 1, 0, 0), 0, 1);
+    xenos_tfetch(w + 3 * pairs + 3, 4, 2, XENOS_SWIZZLE(0, 1, 0, 0), 1, 1);
+  }
+  memcpy(w + 3 * (pairs + fetches), alu, n * 3 * 4);
+  xenos_alu(w + 3 * (pairs + fetches + n), XENOS_ALU_MAX, XENOS_EXPORT_COLOR, 0xF, 1, xenos_operand_reg(result, XENOS_XYZW, 0), xenos_operand_reg(result, XENOS_XYZW, 0), r0);
+  *count = 3 * (pairs + fetches + n + 1);
+  return 1;
+}
+
+static int keyEqual(const XenosFragmentKey *a, const XenosFragmentKey *b) {
+  return a->mode == b->mode && a->base == b->base && a->trilinear == b->trilinear && a->mode1 == b->mode1 && a->base1 == b->base1 &&
+         a->combine[0] == b->combine[0] && a->combine[1] == b->combine[1] && a->combine1[0] == b->combine1[0] && a->combine1[1] == b->combine1[1];
+}
+
+static const XenosShader *combineShader(XenosFragmentKey key) {
+  uint32_t i, count;
+  CombineEntry *e;
+  for (i = 0; i < gCombineCount; i++) if (keyEqual(&gCombine[i].key, &key)) return &gCombine[i].shader;
+  if (gCombineCount == XF_COMBINE_SHADERS) return 0;
+  e = &gCombine[gCombineCount];
+  if (!buildCombine(e->words, key, &count)) return 0;
+  e->key = key;
+  e->shader.kind = XENOS_SHADER_PIXEL;
+  e->shader.count = count;
+  e->shader.words = e->words;
+  gCombineCount++;
+  return &e->shader;
+}
+
+void xenos_fragment_combine_reset(void) { gCombineCount = 0; }
+
+void xenos_fragment_constants_combine(XenosCmd *cmd, const float environment[4], const float environment1[4]) {
+  static const float fixed[4] = {1.0f, -0.5f, 2.0f, 4.0f};
+  uint32_t i;
+  xenos_type3(cmd, XENOS_OP_SET_CONSTANT, 1 + 4 * 16);
+  xenos_put(cmd, XF_CONSTANT_BASE * 4);
+  for (i = 0; i < 4 * 16; i++) {
+    float v = 0.0f;
+    if (i < 4) v = environment[i];
+    else if (i >= 8 && i < 12) v = environment1 ? environment1[i - 8] : 0.0f;
+    else if (i >= 12 && i < 16) v = fixed[i - 12];
+    else if (i >= 20 && i < 24) v = 1.0f - environment[i - 20];
+    else if (i >= 24 && i < 28) v = environment1 ? 1.0f - environment1[i - 24] : 1.0f;
+    xenos_put(cmd, xenos_float(v));
+  }
+}
+
 const XenosShader *xenos_fragment_shader(XenosFragmentKey key) {
   const int m = modeIndex(key.mode);
   if (!xenos_fragment_known(key)) return 0;
+  if (key.mode == XF_COMBINE || key.mode1 == XF_COMBINE) return combineShader(key);
   if (key.mode1) {
     const int m1 = modeIndex(key.mode1);
     XenosShader *s2 = &gShader2[m][key.base][m1][key.base1];
