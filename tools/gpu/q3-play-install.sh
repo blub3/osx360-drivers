@@ -29,6 +29,9 @@ P=/tmp/q3play
 APP_MD5=${Q3_PLAY_APP_MD5:-1c633d278b9fe755453df1e16af782b0}
 ROOT=${Q3_PLAY_ROOT:-1}
 case $ROOT in 0|1) ;; *) echo "Q3_PLAY_ROOT 0 or 1"; exit 2;; esac
+# Q3_PLAY_STREAMS=1 (r50d, 2026-12-27): both confs get `streams shared` (row 214: pictures equal on the hardware)
+STREAMS=${Q3_PLAY_STREAMS:-0}
+case $STREAMS in 0) XTRA=;; 1) XTRA=";streams shared";; *) echo "Q3_PLAY_STREAMS 0 or 1"; exit 2;; esac
 if [ "${1:-}" = remove ]; then
   rm -f "$HOME/Desktop/Quake 3 (Xenos GPU).command" "$HOME/Desktop/Quake 3 demo (fastest).command"
   rm -rf "$P"; rmdir /tmp/q3play.lock 2>/dev/null
@@ -44,8 +47,8 @@ cp -pR /tmp/q3/f-app "$P/f-app" || exit 1
 BUNDLE="/Applications/Quake 3/Quake3.app"; PROG="$BUNDLE/Contents/MacOS/Quake3"
 COMMON="rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep"
 CUTS="uploads once;convert tile;copy block;cache 32;margin 8"
-PLAY="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;raster pair;begin draw;depth part"
-DEMO="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;hide window;raster pair;begin draw;depth part"
+PLAY="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;raster pair;begin draw;depth part$XTRA"
+DEMO="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;hide window;raster pair;begin draw;depth part$XTRA"
 printf 'program "%s"\n%s\n' "$PROG" "$(printf '%s' "$PLAY" | tr ';' '\n')" > "$P/conf-play"
 printf 'program "%s"\n%s\n' "$PROG" "$(printf '%s' "$DEMO" | tr ';' '\n')" > "$P/conf-demo"
 ARGS="+set r_fullscreen 0 +set r_allowSoftwareGL 1 +set r_mode 3 +set r_smp 0"
