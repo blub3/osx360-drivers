@@ -793,7 +793,7 @@ Newest first. Clock times from `date`.
   - The dry runs behind fakes PASS, with their failure cases.
 - **Tiger's no-load check of XFT6** (`fs6-part0.sh`, `0296058`): dry run 12 of 12 PASS, FAIL with XFT5's plist in
   its place.
-  - It waited for the owner's install of Knights of the Old Republic (23:28:48: "You can check it and than start
+  - It waited for the owner's install of the second game (23:28:48: "You can check it and than start
     your tests"). A watch looked at Finder once a minute: U until 23:57:51, S from 23:58:52.
   - The run, on `l3t` (boot 22:22:46), under gpusys's claim from 00:01:07 to 00:01:41 on 12-27: **12 of 12 PASS**.
     - The copies are XFT6 `c6a94100`, XFT5 `0b395101` and fs-test `b35b264b`.
