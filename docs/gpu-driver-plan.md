@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 09:33–09:56: row 223, the owner's play on the 64 KiB ring (r64, r50h): the mirror at 13.6 frames a second; r50i and the full-screen bit search
+
+- **Row 223** (r64: XenosGPU 0.0.6d10, 15,360 words; App GLD r50h AppG f7c98d49, `streams shared`). The owner: "The mirror
+  scene got way faster and the gameplay at all feeled a lot smoother." Against row 217 step 1: the mirror 13.6 frames a
+  second (7.4), each frame 1 band in 1 submission (8 in 4), 0 "more bands" (18). Frames over a submission 0 of 5,069 (5).
+  The longest stretch without a GPU frame 0.77 s (0.36 s). The rest of Q3DM0 19.8 frames a second (about 21), Q3DM1 24.3.
+  P1 to P3, P5 and P6 PASS. P4 FAIL by the letter only: three kernel "refused a batch of 98 words, reason 9" lines during the
+  play, which also come on other boots before any staging (another client's; a note to gpusys). The larger submission
+  removed the mirror's bands; the rest of the play is bound by the cost per frame, not by the submission's size.
+- **r50i** (b54ebad): the conf word `fsformat 0xBIT|off`. G5 make-gld 39 PASS, 0 FAIL, the same imports; AppG
+  d24650dfb9304bc1efba9061dd9f3c2e. **`aac-fsbits.sh`** (d883afd): the bit search for row 227 with the check program (fs,
+  no screen switch, no game). Row 227's H2 dropped before any run: the G5's Leopard does not load a Tiger GLD.
+- **Next step:** row 227 X1, the bit search, after gpusys's `fs counters` step and a word to the lead. Then X1b (the screen
+  switch with the check program) and the owner's start. The split's G5 runs (split, plain, streams) and a demo row for r50g.
+
 ### 2026-12-27 09:17–09:25: row 220, the second game's first start: it asks only a full-screen format, finds none, and crashes
 
 - The owner's start at 09:17:06 (App GLD r50e AppG 80cb5020, `accelerated 0x100`; four window keys in swkotor.ini). The game
