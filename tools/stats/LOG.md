@@ -1201,7 +1201,7 @@ decisions 29 and 30. Nothing on the Xbox.
 The lead's check of the range and the merge into `main`. Nothing else
 open in the `stats` thread.
 
-## 2026-12-27 18:47, the burst: XenonStats against the default `l3t` (host lane)
+## 2026-12-27 18:47 to 18:48, the burst: XenonStats against the default `l3t` (host lane)
 
 The lead's message of 18:46, after the owner's words of 16:01 and 18:45:
 the host part of this log's "Next step", by `coordination/burst-2026-12-27.md`.
@@ -1209,9 +1209,37 @@ The last "Next step" (the merge into `main`) is done: `575751c`, "Merge
 the tested XenonStats" (2026-12-11), with tools/stats/ identical to
 `327a3e1`. `main` `38a5f09` merged into this branch: `ccb6d2b`.
 
+### Results (host and G5)
+
+- **The source, unchanged since the test:** `main`'s tools/stats/ is
+  `327a3e1`'s (`git diff` empty), and `main`'s XenonSMC is unchanged since
+  `57f49da` (the 0.0.5d2 merge, `git diff` empty): the same ten names
+  (`SMCTempCPU`, `SMCTempGPU`, `SMCTempEDRAM`, `SMCTempChassis`,
+  `SMCFanTargetRaw`, `SMCTempReply`, `SMCSensorSeconds`,
+  `SMCSensorRequests`, `SMCSensorReplies`, `SMCSensorWriteFailures`). By the
+  stick's records (`THREADS.md`) the default `l3t`'s archive `XL3S.MKE`
+  descends from `rfsen`'s by other drivers only (XenonAudio, XenonPE's
+  thread mask, the two Xenos kexts), so its XenonSMC is the tested 0.0.5d2
+  with the poll on. Read from records, not from the stick.
+- **Three processors:** the processor line sums every processor's ticks
+  (`HOST_CPU_LOAD_INFO`) and shows the share of the running ones, with
+  `hw.activecpu` of `hw.ncpu` ("3 of 6 running" on `l3t`); a processor
+  that was never started adds no ticks. `xbox-slot.sh`'s S4 already scales
+  its tick count by the running processors (500 per processor in 5 s,
+  ±50 each). `xbox-temps.sh` has no processor count in it. Nothing in
+  either script assumes one processor.
+- **The G5 (10.5.8):** `main`'s tools/stats/ built from clean in
+  `osx360-build/stats/main-merge/`: exit 0, 0 warnings, 159 of 159 unit
+  cases, binary md5 `388f078113e83c94c9e3fb7b611beeee`, the tested one.
+- **Names:** `git grep` of `main`'s tools/stats/ for the owner's names and
+  home paths: 0 hits.
+
+Not shown: XenonStats has not run with three processors or with the Xenos
+drivers loaded; every Xbox run so far had one processor.
+
 ### Next step
 
-Host only: check XenonStats by its source against the default `l3t`
-(three processors, PIR 0, 2, 4; XenonSMC from `rfsen`; the Xenos drivers in
-the archive), rebuild `main`'s tools/stats/ on the G5 against the tested
-md5, and write the check that needs the Xbox.
+Needs the Xbox (a claim, no restart, about 10 minutes, on the default
+`l3t`): `xbox-temps.sh check --leave` (T0 to T9 as written on 2026-12-07)
+and `xbox-slot.sh`'s S4 (the processor share against `top` with three
+processors), when the lead gives a slot. Nothing open on the host.
