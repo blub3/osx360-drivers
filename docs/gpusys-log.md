@@ -1594,7 +1594,10 @@ queue row 233 proposes one boot of it.
 1. **Waiting:** the lead checks `gpusys/main-d11` and asks the owner for row 233's boot and, after it passes, the merge.
 2. **Row 233, on the lead's word:** `mf3-part0.sh --run` on `l3t` under my claim first; after the start
    `mf3-boot.sh --run`. Each from a frozen copy.
-3. **At 18:20 (the burst):** the ioreg fix in `gs1-part0.sh` (below), host only.
+3. **The burst (18:20 to 18:58), in progress since 18:20:** the ioreg fix in `gs1-part0.sh` (below), host only: 0.6
+   by `gs1-submit --property`'s own registry read, ioreg (`-c XenosGPU -l`, Tiger's form) a note; a dry run behind
+   fakes with planted faults. Only `gs1-part0.sh` has the `-r`/`-d` form (a search of `XenosGPU/test` and
+   `XenosAccel/test`, 18:22).
 4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build.
 
 Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
