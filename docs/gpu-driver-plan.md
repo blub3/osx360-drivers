@@ -133,6 +133,20 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 14:08 to 14:13: decision 81: (i) the crash check ready (row 229); (iii) Quake's faults read on the host
+
+- (i): agl-accel-check-tiger6 (1a94a222) draws the game's kind of quad (smooth, textured, the whole screen, depth test
+  on; RGBA checker, then DXT1 yellow); on the G5 off screen both drew, no crash. aac-fsbits AAC_CONTROL=2 (the control
+  path, no mark) and AAC_QUAD=1 (the full screen at 1280 x 720 through r50m); row 229 with criteria and outcomes O1 to O3.
+- (iii), read from row 223's record (r64, r50h): the mirror's "frame built five times" is gone there (1 band in
+  1 submission, 13.6 frames a second); of 201 Apple frames, 191 are XR_NO_CLEAR (the menus and the key prompt: their
+  drawings test depth, LEQUAL, mask 0), 8 reason 0, 2 texture. The menus' fix stays way (b) of r50c (each band's depth
+  kept and written back in a frame without a clear: about three days). Row 230 (proposed): the mirror by script,
+  `+map q3dm0`, unattended, about 3 minutes; the spawn point may not face the mirror.
+- Next step: on the lead's next `r64` boot, row 229 (about 2 minutes, 20 s of the owner's eye), then row 230; on the
+  host meanwhile, way (b) for the menus if the lead puts it first; the App GLD to re-read xenos_submit_words after
+  its attach with the next build once 0.0.6d11 is staged.
+
 ### 2026-12-27 13:48 to 14:08: row 227's sitting on `r64`: (c), and the second game's first start through the App GLD
 
 - (c) 1 (1280 x 720), twice: aglSetFullScreen true, two frames, back at 1920 x 1080; the owner: "I saw green
