@@ -31,6 +31,10 @@
  *                             the far shape drawn with the depth test by the next, FRAMES frames (600) between two
  *                             controls; see depthMode
  *
+ *   fs-test wide [FRAMES]     (0.0.6d11) the attached full-screen client's limit under XenosGPUSubmitWordsFullScreenOnly:
+ *                             FRAMES frames (300) each padded with NOPs to XenosGPUSubmitWordsFullScreen, and the limits
+ *                             of this client before and after its attach and of a second client; see wideMode
+ *
  * The screen calls are libxenos' named full-screen calls (xenos_fullscreen_*, from fs4).
  *
  * A frame: fs-frame.h, recorded into the buffer not shown (the attach's and each present's answer), submitted, then
@@ -136,6 +140,10 @@ typedef struct {
   double seconds;
 } Run;
 
+/* wide (0.0.6d11): every frame's batch is filled up with type-2 NOPs to this many words (0: not). */
+static uint32_t gPadTo;
+enum { kNop = 0x80000000u };
+
 /* The drawing loop: attach, then frames until maxFrames or maxSeconds or a failure. At frame reportAt (if > 0) one byte
    is written to reportFd. Returns 1 if attached; *back is the next buffer to draw into, *sequence the last fence. */
 static int draw(XenosClient *client, XenosBuffer *buffer, int compare, uint32_t maxFrames, double maxSeconds, uint32_t reportAt,
@@ -173,6 +181,12 @@ static int draw(XenosClient *client, XenosBuffer *buffer, int compare, uint32_t 
     }
     if (!fits) {
       printf("frame %u: does not fit\n", run->frames);
+      run->refused++;
+      break;
+    }
+    while (gPadTo != 0 && cmd.count < gPadTo && cmd.count < cmd.capacity) cmd.words[cmd.count++] = kNop;
+    if (gPadTo != 0 && cmd.count != gPadTo) {
+      printf("frame %u: %u words, not %u\n", run->frames, cmd.count, gPadTo);
       run->refused++;
       break;
     }
@@ -875,6 +889,106 @@ static int depthMode(uint32_t frames) {
   }
 }
 
+/* wide: WORDS type-2 NOPs at the start of buffer, straight to the kernel (method kXenosGPUSubmit, not xenos_submit, which
+   refuses above its own number before the kernel sees it); accepted ones are waited for (2 s). *done: completed. */
+static kern_return_t rawSubmit(XenosClient *client, XenosBuffer *buffer, uint32_t words, int *done) {
+  uint32_t sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0, i;
+  kern_return_t kr;
+  for (i = 0; i < words; i++) buffer->cpu[i] = kNop;
+  kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUSubmit, 3, 3, buffer->handle, 0, words, &sequence,
+                                     &reason, &word);
+  *done = 0;
+  if (kr == KERN_SUCCESS) *done = xenos_wait(client, sequence, 2000, &completed, &elapsed) == KERN_SUCCESS;
+  return kr;
+}
+
+/*
+ * wide (0.0.6d11). Needs the kernel's two numbers, XenosGPUSubmitWords (P) below XenosGPUSubmitWordsFullScreen (F): the
+ * key XenosGPUSubmitWordsFullScreenOnly with XenosGPURing64K; refused before anything is attached otherwise.
+ *   w1 client A before its attach: libxenos says P; straight to the kernel P + 1 words are refused (kIOReturnBadArgument)
+ *      and P words complete.
+ *   w2 attached: libxenos says F; FRAMES frames, each padded with NOPs to F words, all shown (no refusal, no failed or
+ *      slow present, the buffers alternating).
+ *   w3 still attached: F + 1 words straight to the kernel are refused; a second client B, not attached, has P from
+ *      libxenos, P + 1 refused and P completing; the status is still 1 or 2 afterwards.
+ *   w4 A detaches: the desktop back within kDetachLimitMS; libxenos says P again; F words straight to the kernel are
+ *      refused, P complete.
+ * Expected in the kernel's log: three "refused a batch of ... words: above P, the limit of a client not attached full
+ * screen" lines (w1, w3's B, w4) and one full-screen refusal of the attach (w3's F + 1).
+ */
+static int wideMode(uint32_t frames) {
+  XenosClient a, b;
+  XenosBuffer bufA, bufB;
+  Run run;
+  uint32_t plain = 0, full = 0, back = 0, sequence = 0, statusAfter = 9;
+  uint32_t wordsBefore, wordsAttached, wordsB, wordsAfter;
+  kern_return_t kr1, kr2, kr3, kr4, kr5, kr6, kr8, krDetach;
+  int done2 = 0, done5 = 0, done8 = 0, d, attached, ok;
+  double t0, toDesktop;
+  property("XenosGPUSubmitWords", &plain);
+  property("XenosGPUSubmitWordsFullScreen", &full);
+  memset(&run, 0, sizeof run);
+  run.capacity = frames;
+  run.present = calloc(frames, sizeof(double));
+  run.frame = calloc(frames, sizeof(double));
+  if (run.present == NULL || run.frame == NULL || xenos_open(&a) != KERN_SUCCESS ||
+      xenos_alloc(&a, kAllocBytes, &bufA) != KERN_SUCCESS)
+    return verdict("wide", 0);
+  printf("wide: XenosGPUSubmitWords %u, XenosGPUSubmitWordsFullScreen %u\n", plain, full);
+  /* w1 */
+  wordsBefore = xenos_submit_words(&a);
+  kr1 = rawSubmit(&a, &bufA, plain + 1, &d);
+  kr2 = rawSubmit(&a, &bufA, plain, &done2);
+  printf("w1 before the attach: xenos_submit_words %u; %u words 0x%08x; %u words 0x%08x, %s\n", wordsBefore, plain + 1,
+         kr1, plain, kr2, done2 ? "completed" : "NOT completed");
+  /* w2 */
+  gPadTo = full;
+  attached = draw(&a, &bufA, 0, frames, 3600, 0, -1, &run, &back, &sequence, NULL, NULL, NULL);
+  gPadTo = 0;
+  wordsAttached = xenos_submit_words(&a);
+  printf("w2 attached %s: xenos_submit_words %u; %u frames of %u words in %.1f s; refused %u, presents failed %u, slow %u, "
+         "wrong %u\n", attached ? "yes" : "NO", wordsAttached, run.frames, full, run.seconds, run.refused, run.presentFailed,
+         run.slow, run.wrong);
+  /* w3: within the watchdog's time after the last present */
+  kr3 = rawSubmit(&a, &bufA, full + 1, &d);
+  wordsB = 0;
+  kr4 = kr5 = kIOReturnError;
+  if (xenos_open(&b) == KERN_SUCCESS) {
+    if (xenos_alloc(&b, kAllocBytes, &bufB) == KERN_SUCCESS) {
+      wordsB = xenos_submit_words(&b);
+      kr4 = rawSubmit(&b, &bufB, plain + 1, &d);
+      kr5 = rawSubmit(&b, &bufB, plain, &done5);
+      xenos_free(&b, &bufB);
+    }
+    xenos_close(&b);
+  }
+  statusAfter = screenStatus(&a);
+  printf("w3 attached: %u words 0x%08x; client B: xenos_submit_words %u, %u words 0x%08x, %u words 0x%08x, %s; "
+         "status %u\n", full + 1, kr3, wordsB, plain + 1, kr4, plain, kr5, done5 ? "completed" : "NOT completed",
+         statusAfter);
+  /* w4 */
+  t0 = now();
+  krDetach = xenos_fullscreen_detach(&a);
+  toDesktop = untilDesktop(&a, t0, 1.0);
+  wordsAfter = xenos_submit_words(&a);
+  kr6 = rawSubmit(&a, &bufA, full, &d);
+  kr8 = rawSubmit(&a, &bufA, plain, &done8);
+  printf("w4 detach 0x%08x, the desktop back after %.1f ms (limit %.0f); xenos_submit_words %u; %u words 0x%08x; "
+         "%u words 0x%08x, %s\n", krDetach, toDesktop * 1e3, kDetachLimitMS, wordsAfter, full, kr6, plain, kr8,
+         done8 ? "completed" : "NOT completed");
+  xenos_free(&a, &bufA);
+  xenos_close(&a);
+  ok = plain >= 4096 && full > plain &&
+       wordsBefore == plain && kr1 == kIOReturnBadArgument && kr2 == KERN_SUCCESS && done2 &&
+       attached && wordsAttached == full && run.frames == frames && run.refused == 0 && run.presentFailed == 0 &&
+       run.slow == 0 && run.wrong == 0 &&
+       kr3 == kIOReturnBadArgument && wordsB == plain && kr4 == kIOReturnBadArgument && kr5 == KERN_SUCCESS && done5 &&
+       (statusAfter == 1 || statusAfter == 2) &&
+       krDetach == KERN_SUCCESS && toDesktop >= 0 && toDesktop * 1e3 <= kDetachLimitMS && wordsAfter == plain &&
+       kr6 == kIOReturnBadArgument && kr8 == KERN_SUCCESS && done8;
+  return verdict("wide", ok);
+}
+
 int main(int argc, char **argv) {
   const char *mode = argc > 1 ? argv[1] : "";
   int full, screen;
@@ -893,10 +1007,10 @@ int main(int argc, char **argv) {
   if (strcmp(mode, "short") != 0 && strcmp(mode, "long") != 0 && strcmp(mode, "compare") != 0 &&
       strcmp(mode, "kill") != 0 && strcmp(mode, "stall") != 0 && strcmp(mode, "copy") != 0 && strcmp(mode, "scaled") != 0 &&
       strcmp(mode, "memcpy") != 0 && strcmp(mode, "again") != 0 && strcmp(mode, "user") != 0 && strcmp(mode, "span") != 0 &&
-      strcmp(mode, "depth") != 0) {
+      strcmp(mode, "depth") != 0 && strcmp(mode, "wide") != 0) {
     printf("usage: fs-test --property | short [FRAMES] | long SECONDS | compare [FRAMES] | kill [ROUNDS] | stall | "
            "copy [FRAMES] | scaled [FRAMES] | memcpy [FRAMES] [1920|960] | again [FRAMES] | user [FRAMES] (not as root) | "
-           "span [FRAMES] | depth [FRAMES]\n");
+           "span [FRAMES] | depth [FRAMES] | wide [FRAMES]\n");
     return 2;
   }
   {
@@ -908,6 +1022,13 @@ int main(int argc, char **argv) {
                           !user && geteuid() != 0 ? "needs root" : full == -2 ? "no XenosGPU" :
                           full != 1 ? "XenosGPUFullScreenTest is not true" : screen != 1 ? "XenosGPUScreenTest is not true" :
                           user && userKey != 1 ? "XenosGPUFullScreenUser is not true" : NULL;
+    if (refusal == NULL && strcmp(mode, "wide") == 0) {   /* 0.0.6d11: the two numbers, the second the larger */
+      uint32_t plain = 0, wide = 0;
+      if (property("XenosGPUSubmitWords", &plain) != 1 || property("XenosGPUSubmitWordsFullScreen", &wide) != 1)
+        refusal = "XenosGPUSubmitWordsFullScreen absent (no XenosGPUSubmitWordsFullScreenOnly)";
+      else if (wide <= plain || wide > (kAllocBytes - XENOS_2D_SCRATCH) / 4 - 1)
+        refusal = "XenosGPUSubmitWordsFullScreen not above XenosGPUSubmitWords, or over this tool's buffer";
+    }
     if (refusal == NULL) {
       if (xenos_open(&client) != KERN_SUCCESS) refusal = "the GPU client did not open";
       else {
@@ -936,6 +1057,14 @@ int main(int argc, char **argv) {
       return 2;
     }
     return strcmp(mode, "span") == 0 ? spanMode(frames) : depthMode(frames);
+  }
+  if (strcmp(mode, "wide") == 0) {
+    const uint32_t frames = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 300;
+    if (frames < 1 || frames > 36000) {
+      printf("fs-test wide: REFUSED: 1 to 36000 frames\n");
+      return 2;
+    }
+    return wideMode(frames);
   }
   if (strcmp(mode, "memcpy") == 0) {
     const uint32_t frames = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 300;

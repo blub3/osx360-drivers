@@ -12,6 +12,13 @@
  *   An N whose wait could pass the kernel's 32-bit time base (85.9 s) is skipped once an earlier wait shows it would:
  *   "probe N: skipped (...)". exit 0 when every wait answered kIOReturnTimeout; 1 otherwise; 2 without XenosGPU.
  * It opens one XenosGPU client (any user may; no full-screen attach, no submit, no allocation) and closes it.
+ *   sleep-probe --done N...   (0.0.6d11) waits that complete, for the two clocks: a timed-out wait answers with an error,
+ *     and an error answer carries no output values (the call's reply holds only its return code), so the kernel's
+ *     elapsed time of row 215's waits read 0. Per N (100 to 10000 ms): a child process sleeps N ms, then opens a client
+ *     of its own, submits one type-2 NOP (a 4 KiB allocation) and ends; the parent waits meanwhile for the next fence
+ *     (the one completed + 1, limit N + 2000 ms). Per wait one line:
+ *     "done N: answer 0x..., kernel US, process US, child 0x..."; another client's submit may end a wait earlier (its
+ *     process time then shows it). exit 0 when every wait answered 0 and every child submitted; 1 otherwise.
  * The wait is uninterruptible on these versions: the stall logger may name this tool UWAIT during it.
  * Build (G5): gcc-4.0 -arch ppc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk -std=gnu99 -Wall \
  *   -Wextra -I libxenos -I XenosGPU/src -Wl,-dead_strip -Wl,-dead_strip_dylibs -o sleep-probe \
@@ -23,6 +30,10 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <mach/mach_time.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include "xenos_client.h"
 #include "XenosGPUProtocol.h"
 
@@ -37,13 +48,78 @@ static double now_us(void) {
   return whole * (double)base.numer / (double)base.denom / 1000.0;
 }
 
+/* --done's child: after ms, one NOP from a client of its own. Exit 0 if the submit was accepted, 1 if not, 2 without a
+   client or memory. */
+static int doneChild(long ms) {
+  XenosClient own;
+  XenosBuffer buffer;
+  uint32_t sequence = 0, reason = 0, word = 0;
+  kern_return_t kr;
+  usleep((useconds_t)ms * 1000);
+  if (xenos_open(&own) != KERN_SUCCESS) return 2;
+  if (xenos_alloc(&own, 4096, &buffer) != KERN_SUCCESS) {
+    xenos_close(&own);
+    return 2;
+  }
+  buffer.cpu[0] = 0x80000000u;                 /* a type-2 NOP */
+  kr = xenos_submit(&own, &buffer, 0, 1, &sequence, &reason, &word);
+  if (kr == KERN_SUCCESS) {
+    uint32_t completed = 0, elapsed = 0;
+    xenos_wait(&own, sequence, 2000, &completed, &elapsed);   /* the allocation is freed only after its fence anyway */
+  }
+  xenos_free(&own, &buffer);
+  xenos_close(&own);
+  return kr == KERN_SUCCESS ? 0 : 1;
+}
+
+static int doneMode(XenosClient *client, int argc, char **argv) {
+  uint32_t lost = 0, frames = 0, completed = 0;
+  int i, bad = 0;
+  for (i = 2; i < argc; i++) {
+    const long n = strtol(argv[i], NULL, 10);
+    uint32_t done = 0, kernelUS = 0;
+    double t0, t1;
+    kern_return_t kr;
+    pid_t child;
+    int status = 0;
+    if (n < 100 || n > 10000) {
+      printf("done %s: not from 100 to 10000\n", argv[i]);
+      bad = 1;
+      continue;
+    }
+    if (xenos_status(client, &lost, &frames, &completed) != KERN_SUCCESS) {
+      printf("done %ld: no status\n", n);
+      bad = 1;
+      continue;
+    }
+    fflush(stdout);
+    child = fork();
+    if (child == 0) _exit(doneChild(n));
+    if (child < 0) {
+      printf("done %ld: no child\n", n);
+      bad = 1;
+      continue;
+    }
+    t0 = now_us();
+    kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUWait, 2, 2, completed + 1, (uint32_t)(n + 2000), &done,
+                                       &kernelUS);
+    t1 = now_us();
+    waitpid(child, &status, 0);
+    printf("done %ld: answer 0x%08x, kernel %u us, process %.0f us, child 0x%08x\n", n, kr, kernelUS, t1 - t0,
+           (unsigned)status);
+    fflush(stdout);
+    if (kr != KERN_SUCCESS || !WIFEXITED(status) || WEXITSTATUS(status) != 0) bad = 1;
+  }
+  return bad;
+}
+
 int main(int argc, char **argv) {
   XenosClient client;
   uint32_t lost = 0, frames = 0, completed = 0;
   double perSleepUS = 0;                       /* the longest per-sleep time seen so far, for the 85.9 s guard */
   int i, bad = 0;
-  if (argc < 2) {
-    printf("usage: sleep-probe N...   (N from 1 to 10000 ms)\n");
+  if (argc < 2 || (strcmp(argv[1], "--done") == 0 && argc < 3)) {
+    printf("usage: sleep-probe N...   (N from 1 to 10000 ms) | sleep-probe --done N...   (N from 100 to 10000 ms)\n");
     return 2;
   }
   if (xenos_open(&client) != KERN_SUCCESS) {
@@ -56,6 +132,11 @@ int main(int argc, char **argv) {
     return 2;
   }
   printf("sleep-probe: lost %u, frames %u, completed %u\n", lost, frames, completed);
+  if (strcmp(argv[1], "--done") == 0) {
+    bad = doneMode(&client, argc, argv);
+    xenos_close(&client);
+    return bad;
+  }
   for (i = 1; i < argc; i++) {
     const long n = strtol(argv[i], NULL, 10);
     uint32_t done = 0, kernelUS = 0;

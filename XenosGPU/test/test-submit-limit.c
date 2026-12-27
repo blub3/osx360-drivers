@@ -12,6 +12,8 @@
  * 0.0.6d10 (decision 73): the check's ceiling is 15,360 words (H1 at 15,360 and 15,361); the 32 KiB ring still
  *   publishes at most 7,680 (H2); H4, the 64 KiB ring of XenosGPURing64K: the limit 15,360 for 165 to 1,012 display
  *   words, the fit from all 16,384 starts, RB_CNTL's size field 12 and 13, the room behind a 15,360-word submission.
+ * 0.0.6d11: H5, xenosSubmitLimitFor: with XenosGPUSubmitWordsFullScreenOnly only the attached full-screen client keeps
+ *   the 64 KiB ring's 15,360; the others have 7,680; without the key, or on the 32 KiB ring, the ring's limit for all.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -156,6 +158,34 @@ int main(void) {
          xenosRingRoom(kRingWords64K, 100, 100), 16383);
   expect(xenosRingRoom(kRingWords64K, 9000, 9000 + 15360 + 376 - 16384) == 647, "64 KiB: room behind a 15360-word submission 647",
          xenosRingRoom(kRingWords64K, 9000, 9000 + 15360 + 376 - 16384), 647);
+
+  /* H5 (0.0.6d11): XenosGPUSubmitWordsFullScreenOnly. With the key and the 64 KiB ring only the attached full-screen
+     client keeps 15,360; every other client has the 32 KiB ring's 7,680; without the key, or on the 32 KiB ring,
+     every client keeps the ring's limit. */
+  printf("H5: the full-screen client's limit (0.0.6d11, XenosGPUSubmitWordsFullScreenOnly)\n");
+  {
+    const uint32_t wide = xenosSubmitLimit(kRingWords64K, kSaved, kDisplayStateWords);
+    const uint32_t narrow = xenosSubmitLimit(kRingWords, kSaved, kDisplayStateWords);
+    const struct { uint32_t limit; int only, attached; uint32_t want; const char *what; } rule[] = {
+      { wide, 0, 0, 15360, "64 KiB, no key, not attached: 15360" },
+      { wide, 0, 1, 15360, "64 KiB, no key, attached: 15360" },
+      { wide, 1, 1, 15360, "64 KiB, the key, attached: 15360" },
+      { wide, 1, 0, 7680, "64 KiB, the key, not attached: 7680" },
+      { narrow, 1, 0, 7680, "32 KiB, the key, not attached: 7680" },
+      { narrow, 1, 1, 7680, "32 KiB, the key, attached: 7680" },
+      { narrow, 0, 0, 7680, "32 KiB, no key: 7680" },
+      { 4096, 1, 0, 4096, "a limit below 7680 stays (4096)" },
+      { 7681, 1, 0, 7680, "7681 with the key, not attached: 7680" },
+      { 7681, 1, 1, 7681, "7681 with the key, attached: 7681" },
+    };
+    for (unsigned i = 0; i < sizeof rule / sizeof rule[0]; i++) {
+      const uint32_t got = xenosSubmitLimitFor(rule[i].limit, rule[i].only, rule[i].attached);
+      expect(got == rule[i].want, rule[i].what, got, rule[i].want);
+    }
+    expect(wide == 15360 && narrow == 7680, "the two ring limits 15360 and 7680", wide, narrow);
+    expect(xenosSubmitLimitFor(wide, 1, 0) == kXenosSubmitCeiling32K, "the others' limit is the 32 KiB ring's ceiling",
+           xenosSubmitLimitFor(wide, 1, 0), kXenosSubmitCeiling32K);
+  }
 
   printf("test-submit-limit: %u checks, %u failures: %s\n", checks, failures, failures ? "FAIL" : "PASS");
   return failures ? 1 : 0;

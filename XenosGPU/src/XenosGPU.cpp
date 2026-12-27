@@ -66,6 +66,10 @@ bool XenosGPU::start(IOService *provider) {
   // 0.0.6d10 (decision 73): a 64 KiB ring, so that one submission may have 15,360 words; off by default (a test
   // archive's key). Without it the ring, the GPU heap's layout and the published limit are those of 0.0.6d9.
   _ring64K = (getProperty("XenosGPURing64K") == kOSBooleanTrue);
+  // 0.0.6d11: with the 64 KiB ring, more than 7,680 words a submission only for the attached full-screen client (row 215's
+  // finding: back-to-back large batches of a windowed client starve the desktop's present); off by default.
+  _submitFullScreenOnly = (getProperty("XenosGPUSubmitWordsFullScreenOnly") == kOSBooleanTrue);
+  _submitWideRefusals = 0;
   _ringWords = kXenosRingWords32K;
   _reservedPhys = 0;
   _heapReserved = 0x10000;
@@ -230,10 +234,20 @@ bool XenosGPU::start(IOService *provider) {
   } else {
     // A1 (decision 50): what one submission may have. Programs that send more than kXenosCheckMaxWords read it here;
     // without it they send at most kXenosCheckMaxWords (docs/gpusys-larger-submission.md, section 6).
-    setProperty("XenosGPUSubmitWords", (unsigned long long)_submitLimit, 32);
+    // 0.0.6d11: with XenosGPUSubmitWordsFullScreenOnly, XenosGPUSubmitWords is what every client may submit, and
+    // XenosGPUSubmitWordsFullScreen what the attached full-screen client may; without the key only the first, as before.
+    const UInt32 others = xenosSubmitLimitFor(_submitLimit, _submitFullScreenOnly, false);
+    setProperty("XenosGPUSubmitWords", (unsigned long long)others, 32);
     drainPublish();                  // 0.0.6d8: the drain counters at 0, readable from the start
-    snprintf(line, sizeof(line), "command submission: up to %lu words (display state %lu ring words)",
-             (unsigned long)_submitLimit, (unsigned long)_displayStateWords);
+    if (_submitFullScreenOnly) {
+      setProperty("XenosGPUSubmitWordsFullScreen", (unsigned long long)_submitLimit, 32);
+      snprintf(line, sizeof(line), "command submission: up to %lu words for the full-screen client, %lu for the others "
+               "(XenosGPUSubmitWordsFullScreenOnly; display state %lu ring words)", (unsigned long)_submitLimit,
+               (unsigned long)others, (unsigned long)_displayStateWords);
+    } else {
+      snprintf(line, sizeof(line), "command submission: up to %lu words (display state %lu ring words)",
+               (unsigned long)_submitLimit, (unsigned long)_displayStateWords);
+    }
     startLine(line);   // kept for frame 50
   }
   pointerFind();                     // B-02: the framebuffer whose shared cursor memory the pointer watch reads

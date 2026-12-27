@@ -132,6 +132,8 @@ private:
   UInt32                    _ringWrite;
   UInt32                    _ringWords;     // 0.0.6d10: 8,192 (32 KiB), or 16,384 with XenosGPURing64K (XenosSubmitLimit.h)
   bool                      _ring64K;       // 0.0.6d10: the personality key XenosGPURing64K (decision 73), off by default
+  bool                      _submitFullScreenOnly;   // 0.0.6d11: the key XenosGPUSubmitWordsFullScreenOnly, off by default
+  UInt32                    _submitWideRefusals;     // 0.0.6d11: submits refused above the others' limit (5 logged a boot)
   IOPhysicalAddress         _reservedPhys;  // 0.0.6d10: the GPU heap's reserved part (marker, vertices, fence, ...)
   UInt32                    _heapReserved;  // 0.0.6d10: its bytes, which the GPU memory manager leaves out
   IOBufferMemoryDescriptor  *_markerDesc;

@@ -1,7 +1,7 @@
 /*
  * XenosSubmitLimit.h
  * How many words one submission may have in XenosGPU's ring (A1, decision 50; docs/gpusys-larger-submission.md,
- * sections 4 and 7; the 64 KiB ring of decision 73, 0.0.6d10). Plain C, shared with the host test XenosGPU/test/test-submit-limit.c.
+ * sections 4 and 7; the 64 KiB ring of decision 73, 0.0.6d10; the full-screen client's limit, 0.0.6d11). Plain C, shared with the host test XenosGPU/test/test-submit-limit.c.
  *
  * A submission is written into a drained ring (XenosGPU_Submit.cpp): the prefix (WAIT_UNTIL, then the 192 fetch
  * constants zeroed), the client's words, the suffix (WAIT_UNTIL, the saved registers, the display state of
@@ -28,6 +28,18 @@ enum {
 static inline uint32_t xenosSubmitCeiling(uint32_t ringWords) {
   const uint32_t ceiling = ringWords >= kXenosRingWords64K ? kXenosSubmitCeiling64K : kXenosSubmitCeiling32K;
   return ceiling < kXenosCheckLimitWords ? ceiling : kXenosCheckLimitWords;
+}
+
+/* 0.0.6d11: the most words one client may submit. limit is xenosSubmitLimit's. With fullScreenOnly (the personality key
+   XenosGPUSubmitWordsFullScreenOnly) only the attached full-screen client may submit more than a 32 KiB ring's ceiling;
+   every other client is held to it, so a windowed client's back-to-back batches hold the desktop's present off no
+   longer than with 0.0.6d8 (row 215 on r64: the desktop at 0.1 frames a second under 15,360-word batches, 19.5 under
+   7,680). Without the key every client has limit, as in 0.0.6d10. */
+static inline uint32_t xenosSubmitLimitFor(uint32_t limit, int fullScreenOnly, int attachedFullScreen) {
+  if (!fullScreenOnly || attachedFullScreen || limit <= kXenosSubmitCeiling32K) {
+    return limit;
+  }
+  return kXenosSubmitCeiling32K;
 }
 
 /* RB_CNTL's size field (bits 0 to 5): the ring's size as log2 of its quad words (8 bytes); 12 for 32 KiB, 13 for

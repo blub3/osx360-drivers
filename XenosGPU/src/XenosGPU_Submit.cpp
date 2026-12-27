@@ -14,6 +14,7 @@
 //
 //  A1 (decision 50): a submission may have up to _submitLimit words, at most kXenosCheckLimitWords (7,680), so that
 //  prefix, words and suffix fit in the drained ring (XenosSubmitLimit.h); the property XenosGPUSubmitWords says it.
+//  0.0.6d11: with XenosGPUSubmitWordsFullScreenOnly, more than 7,680 only from the attached full-screen client.
 //
 
 #include "XenosGPU.hpp"
@@ -113,7 +114,15 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
   if (!self->_presenting || self->_fence == NULL || self->_allocations == NULL || self->_submitWords == NULL) {
     return kIOReturnNotReady;
   }
-  if (request->words == 0 || request->words > self->_submitLimit || (request->offset & 3) != 0) {
+  // 0.0.6d11: the attached full-screen client's limit, or the others' (XenosSubmitLimit.h, xenosSubmitLimitFor).
+  const bool attached = self->_fullScreen && self->_scanoutTestOwner == request->owner;
+  const UInt32 limit = xenosSubmitLimitFor(self->_submitLimit, self->_submitFullScreenOnly, attached);
+  if (request->words == 0 || request->words > limit || (request->offset & 3) != 0) {
+    if (request->words > limit && request->words <= self->_submitLimit && ++self->_submitWideRefusals <= 5) {
+      IOLog("XenosGPU: refused a batch of %lu words: above %lu, the limit of a client not attached full screen "
+            "(XenosGPUSubmitWordsFullScreenOnly; refusal %lu)\n", (unsigned long)request->words, (unsigned long)limit,
+            (unsigned long)self->_submitWideRefusals);
+    }
     return kIOReturnBadArgument;
   }
 
