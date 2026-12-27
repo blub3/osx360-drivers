@@ -9,6 +9,9 @@
 # byte; the App GLD, the conf and the helpers are removed afterwards. No GUI stop or restart.
 #
 #   q3-demo-run.sh [--dry] APP_ON_G5 APP_MD5 [SECONDS]      results in gpu-work/demo-<time>
+# Q3_DEMO_MENU=N (the lead's decision 72): without +set nextdemo quit: after the demo the game goes back to its menu by itself
+# (no input); the script waits N s (30 to 60) there, takes the picture and ends the game its own way (q3.sh's quit by
+# AppleScript as the login user, then a kill of that pid only). Nothing is typed or clicked, whatever the picture shows.
 set -u
 DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 here=$(cd "$(dirname "$0")" && pwd); top=$(cd "$here/../../.." && pwd)
@@ -18,6 +21,8 @@ case $APP in ""|*[!A-Za-z0-9_./-]*) echo "APP_ON_G5: letters, digits, _ . / -"; 
 case $APP in *AppG) ;; *) echo "APP_ON_G5 must be a GLDriverXenosAppG build (the generic variant): not $APP"; exit 2;; esac
 case $SEC in [6-9][0-9]|[1-2][0-9][0-9]) ;; *) echo "SECONDS 60 to 299"; exit 2;; esac
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
+MENU=${Q3_DEMO_MENU:-0}; EXTRA="+set nextdemo quit"; AFTER=3
+if [ "$MENU" != 0 ]; then case $MENU in [3-5][0-9]|60) EXTRA=; AFTER=$MENU;; *) echo "Q3_DEMO_MENU 30 to 60"; exit 2;; esac; fi
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "the desk is not held by gpu; nothing done"; exit 1; }
 OUT=demo-$(date +%m%d-%H%M); out=$top/gpu-work/$OUT; [ $DRY = 1 ] && out=$(mktemp -d)
 mkdir -p "$out"; log() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/check.txt"; }
@@ -51,8 +56,8 @@ xbox 'if ps -axco command | grep -qx ScreenSaverEngine; then /tmp/sw/saver-wake;
 xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; echo captures before: \$(wc -l < /tmp/q3/caps-before)" | tee -a "$out/check.txt"
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
-if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=timedemo Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
-else Q3_MODE=timedemo Q3_EXTRA="+set nextdemo quit" Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
+if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=timedemo Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
+else Q3_MODE=timedemo Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
 log "4b) the captured pictures (new since the start) copied here and removed from the Xbox"
 caps=$(xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort | comm -13 /tmp/q3/caps-before - | tr '\\n' ' '")
 for c in $caps; do case $c in /var/tmp/xenos-capture.[0-9]*.raw) ;; *) continue;; esac
