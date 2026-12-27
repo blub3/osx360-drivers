@@ -119,7 +119,7 @@ screen saver was running. Nothing was timed.
     - libGLImage and GLEngine read the same at all three times.
     - The control, QuickTimeH264.altivec (13 `dcbz` words, not loaded with `hw.vectorunit` 0), has the G5's MD5.
     - My first reading ("the rewrites reach the disk", told `platform` at 15:25) is withdrawn; `platform`'s notes
-      15:46.
+      15:45.
 - **The 2,921 candidates:** 81 are Mach-O (85.5 MB). All are copied into the G5 folder and counted with `otool`, as
   in X3c:
   - 47 are the project's own (the `Xenos*` plugins and GL bundles in `/System/Library/Extensions`, and the kexts in

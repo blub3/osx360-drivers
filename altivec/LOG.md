@@ -2604,6 +2604,6 @@ option, the scanner behaves as before.
   - CoreGraphics has 41 rewritten `dcbz` words: the 35 of 15:19 plus 6. Its MD5 `442f843a` equals 13:37's, so
     the count fell 41 → 35 across a restart. **Not the disk:** the reads see patched resident pages.
   - libGLImage 4 and GLEngine 10, unchanged. The control QuickTimeH264.altivec has the G5's MD5 (`b20c4f17`).
-  - My 15:25 reading "the rewrites reach the disk" is withdrawn (results README, platform's notes 15:46).
+  - My 15:25 reading "the rewrites reach the disk" is withdrawn (results README, platform's notes 15:45).
   - Lesson: on a running Xenon boot, an MD5 of a mapped library says nothing about the disk. Compare code with
     the `dcbz` words masked.
