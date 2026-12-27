@@ -2186,9 +2186,16 @@ The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:
     entries). So the vector candidates are timed on the G5 only.
   - Rows 142 and 143 measured scalar speed, not copies.
 
-  Checks pass on the G5. The runner `copybench-run.sh` passed its dry run, 9 of 9 (`1f400d6`). Queue row 207 is written
-  (03:51).
+  Checks pass on the G5. The runner `copybench-run.sh` passed its dry run, 9 of 9 (`1f400d6`).
+- **2026-12-27 04:09, the copy job, done except the G5's timing:**
+  - Rows 207 (03:54), 210 (04:02) and 211 (04:06) PASS on `ft6`; records in `gpu-work/copybench/xbox-*`.
+  - The deliverable `fastcopy.c`, `fastcopy.h` and `fastcopy-ppc.s` (`3ec92d5`): `ld`/`std` or `lwz`/`stw` with
+    `dcbt` on the source only.
+  - At 16 MiB: 1,624 against `memcpy`'s 503 MB/s aligned, 1,431 against 416 four bytes off. A `dcbtst` on the
+    destination costs.
+  - `RESULTS.md` (`fd55e9a`); notes in `coordination/notes/gpu.md` and `gpusys.md`.
+
   Next:
-  - The G5 timing: `gpu-work/copybench/g5-1227-0350`, started 03:50; it waits up to 150 minutes for an idle G5.
-  - Row 207 on the Xbox only in a free slot after gpu's demo rows, with nothing beside it.
-  - Then the result document, and the notes for `gpu` and `gpusys`.
+  - The G5's run of the final binary `76f4b094`: `gpu-work/copybench/g5-1227-0407`, waiting since 04:07 for load <= 0.30
+    (gpu's test-raster at 95 %). Its numbers go into `RESULTS.md`.
+  - Nothing more on the Xbox for this job.
