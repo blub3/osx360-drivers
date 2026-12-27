@@ -85,6 +85,8 @@ typedef struct {
   int fullScreen;                    /* r46v: "fullscreen on" or "fullscreen N" (attach at the N-th GPU frame; on = 1): GPU frames shown on the whole screen through XenosGPU's full-screen
                                         attach (an administrator client, the test keys on); default off */
   int beginDraw;                     /* r49: "begin draw|clear" (default clear): with background, a frame begins at its first drawing too */
+  uint32_t acceleratedBit;           /* r50e: "accelerated 0x2|0x100|0x2000|off" (default off): AGL_ACCELERATED (73) dropped from the
+                                        chooser's list and this bit ORed into the renderer's and the formats' flags (the bit search) */
   int sharedStreams;                 /* r50d: "streams shared|own" (default own): one stream group per band, VGT_INDX_OFFSET per batch */
   int depthPart;                     /* r49: "depth part on|off" (default off): a frame's first depth clear may be of a part (xenos_raster_depth_part) */
   int hideWindow;                    /* r47a: "hide window" (default off): the program's windows ordered out while shown on the whole screen */
@@ -126,6 +128,7 @@ int xenos_app_picture_matches(const XenosBands *plan, const volatile uint32_t *p
 
 /* The bundle's side (XENOS_GLD_APP only). setup: reads the configuration for this program; 1 if the app glue is set up. */
 int xenos_gld_app_gpu_setup(const char *program, void (*line)(char kind, const char *name, const uint32_t *words, unsigned count));
+uint32_t xenos_gld_app_gpu_accelerated(void);   /* r50e: the conf's `accelerated` bit (0: off) */
 void xenos_gld_app_gpu_attach(uint32_t context, uint32_t type, uint32_t words);
 void xenos_gld_app_gpu_forget(uint32_t context);
 void xenos_gld_app_gpu_created(uint32_t where);   /* r34: gldCreateContext's first argument, after it returned 0 */

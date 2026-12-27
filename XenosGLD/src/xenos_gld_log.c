@@ -291,6 +291,15 @@ static uint32_t wrapRendererInfo(ARGS) {
       line('H', names[kGLD_gldGetRendererInfo], words, 2);
     }
 #endif
+#ifdef XENOS_GLD_APP
+    if (appOn && xenos_gld_app_gpu_accelerated()) {   /* r50e: the bit search (conf `accelerated`) */
+      XenosGLDRendererInfo *info = (XenosGLDRendererInfo *)a;
+      uint32_t words[2];
+      words[0] = info->flags;
+      words[1] = info->flags |= xenos_gld_app_gpu_accelerated();
+      line('H', "accelerated-renderer", words, 2);
+    }
+#endif
     line('I', names[kGLD_gldGetRendererInfo], (const uint32_t *)a, sizeof(XenosGLDRendererInfo) / 4);
     errno = saved;
   }
@@ -355,6 +364,32 @@ static uint32_t wrapChoose(ARGS) {
       result = stock[kGLD_gldChoosePixelFormat](PASS);
       saved = errno;
     }
+    errno = saved;
+  } else
+#endif
+#ifdef XENOS_GLD_APP
+  if (appOn && xenos_gld_app_gpu_accelerated() && a && b) {
+    /* r50e: the bit search: the list without AGL_ACCELERATED (73, kCGLPFAAccelerated the same number) to the stock chooser,
+       the bit ORed into each format it returns */
+    const uint32_t *attributes = (const uint32_t *)b;
+    uint32_t list[kGLDAttributeWords + 1], words[2] = {0, 0};
+    unsigned i = 0, n = 0;
+    while (i < kGLDAttributeWords && attributes[i]) {
+      const uint32_t at = attributes[i++];
+      const int value = hasValue(at) && i < kGLDAttributeWords;
+      if (at == 73) { words[0]++; if (value) i++; continue; }
+      list[n++] = at;
+      if (value) list[n++] = attributes[i++];
+    }
+    list[n] = 0;
+    result = stock[kGLD_gldChoosePixelFormat](a, (uint32_t)(uintptr_t)list, c, d, e, f, g, h);
+    saved = errno;
+    if (result == 0) {
+      XenosGLDPixelFormat *format = *(XenosGLDPixelFormat **)a;
+      for (; format && words[1] < 64; words[1]++, format = (XenosGLDPixelFormat *)(uintptr_t)format->next)
+        format->flags |= xenos_gld_app_gpu_accelerated();
+    }
+    line('H', "accelerated-choose", words, 2);   /* attributes 73 dropped, formats marked */
     errno = saved;
   } else
 #endif

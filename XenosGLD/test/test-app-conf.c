@@ -123,6 +123,14 @@ int main(void) {
          "r50d: streams shared", (long)c.sharedStreams, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nstreams many\n", P, &c) == XAC_BAD_LINE,
          "r50d: streams many refused", 0, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.acceleratedBit == 0,
+         "r50e: accelerated off by default", (long)c.acceleratedBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\naccelerated 0x100\n", P, &c) == XAC_OK && c.acceleratedBit == 0x100,
+         "r50e: accelerated 0x100", (long)c.acceleratedBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\naccelerated 0x2000\naccelerated off\n", P, &c) == XAC_OK &&
+         c.acceleratedBit == 0, "r50e: accelerated off again", (long)c.acceleratedBit, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\naccelerated 0x4\n", P, &c) == XAC_BAD_LINE,
+         "r50e: accelerated 0x4 refused (not a candidate)", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbegin draw\nbegin clear\ndepth part\ndepth whole\n", P, &c) == XAC_OK &&
          c.beginDraw == 0 && c.depthPart == 0, "r49: begin clear, depth whole", (long)c.beginDraw, (long)c.depthPart);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbegin soon\n", P, &c) == XAC_BAD_LINE,

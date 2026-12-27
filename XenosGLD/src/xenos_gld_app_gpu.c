@@ -807,6 +807,8 @@ static char *readConf(XenosAppConfReason *why) {
   return text;
 }
 
+uint32_t xenos_gld_app_gpu_accelerated(void) { return conf.acceleratedBit; }   /* r50e */
+
 int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *, const uint32_t *, unsigned)) {
   XenosAppConfReason why = XAC_OK;
   char *text;
