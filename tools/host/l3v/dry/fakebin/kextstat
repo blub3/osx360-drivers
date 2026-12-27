@@ -1,0 +1,2 @@
+#!/bin/bash
+python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["kext"])' "$DRYCASE/state.json"

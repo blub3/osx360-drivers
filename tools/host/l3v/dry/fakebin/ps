@@ -1,0 +1,5 @@
+#!/bin/bash
+python3 -I -c '
+import json, sys
+print("  PID COMMAND")
+for n, p in json.load(open(sys.argv[1]))["gui"].items(): print("%5d %s" % (p, n))' "$DRYCASE/state.json"

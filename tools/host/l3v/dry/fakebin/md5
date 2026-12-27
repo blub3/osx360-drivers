@@ -1,0 +1,5 @@
+#!/bin/bash
+# fake md5 [-q] FILE...: md5sum, except that the case's mach_kernel answers with state.json's kernel_md5
+[ "$1" = -q ] && shift
+for f; do if [ "$f" = "$KERNELFILE" ]; then python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["kernel_md5"])' "$DRYCASE/state.json"
+  else [ -f "$f" ] || exit 1; md5sum < "$f" | cut -c1-32; fi; done

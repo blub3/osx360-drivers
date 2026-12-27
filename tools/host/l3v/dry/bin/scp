@@ -1,0 +1,10 @@
+#!/bin/bash
+# fake scp (l3v dry runs): copies to xbox:PATH go into the fake home; g5:PATH sources come from $DRYCASE/g5/; else exit 1
+C=${DRYCASE:?no DRYCASE}; echo "scp $*" >> "$C/ssh.log"; f=()
+while [ $# -gt 0 ]; do case $1 in -o) shift 2;; -*) shift;; *) f+=("$1"); shift;; esac; done
+dst=${f[-1]}; src=("${f[@]:0:${#f[@]}-1}")
+case $dst in
+  xbox:*) d=$C/home/${dst#xbox:}; mkdir -p "$d"; for s in "${src[@]}"; do case $s in *:*) exit 1;; esac; cp "$s" "$d" || exit 1; done;;
+  *:*) exit 1;;
+  *) for s in "${src[@]}"; do case $s in g5:*) cp "$C/g5/$(basename "${s#g5:}")" "$dst" || exit 1;; *) exit 1;; esac; done;;
+esac

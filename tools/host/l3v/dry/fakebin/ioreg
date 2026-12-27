@@ -1,0 +1,3 @@
+#!/bin/bash
+# fake ioreg -c XenonPE|XenonSMC -w0
+case "$*" in *XenonPE*) cat "$DRYCASE/ioreg-pe.txt";; *XenonSMC*) cat "$DRYCASE/ioreg-smc.txt";; esac

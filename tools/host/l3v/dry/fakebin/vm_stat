@@ -1,0 +1,5 @@
+#!/bin/bash
+python3 -I -c '
+import json, sys
+v = json.load(open(sys.argv[1]))["vm"]
+print("Mach Virtual Memory Statistics: (page size of 4096 bytes)\nPages free:%22d.\nPages wired down:%16d." % (v["free"], v["wired"]))' "$DRYCASE/state.json"

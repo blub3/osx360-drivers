@@ -1,0 +1,9 @@
+#!/bin/bash
+# fake ssh (l3v dry runs): runs the command in a fake Xbox home ($DRYCASE/home) with dry/fakebin first in PATH and
+# the probe's file names pointed at the case; "-n" is accepted; any host but xbox exits 255. Logs every call.
+D=$(cd "$(dirname "$0")/.." && pwd); C=${DRYCASE:?no DRYCASE}; echo "ssh $*" >> "$C/ssh.log"
+while [ $# -gt 0 ]; do case $1 in -o) shift 2;; -n|-q|-T) shift;; -*) shift;; *) break;; esac; done
+[ "$1" = xbox ] || { echo "fake ssh: host $1 refused" >&2; exit 255; }; shift
+mkdir -p "$C/home"; cd "$C/home" || exit 255
+KMEM=$C/kmem SYSLOG=$C/system.log KERNELFILE=$C/mach_kernel CRASHGLOB="$C/crash/*.crash.log" PANICLOG=$C/panic.log \
+  HOME=$C/home PATH=$D/fakebin:$PATH bash -c "$*"
