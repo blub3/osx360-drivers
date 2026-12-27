@@ -1518,7 +1518,13 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 ran on the Xbox.
 
 1. **Part 0 PASSED** at 14:07 (9 of 9). No look at the Xbox until the lead's next word: it shuts down for ram1.
-2. **For the sitting** (the lead asks the owner, in the owner's order after ram1 and I2):
+2. **For the sitting** (decision 84, from the lead; written down at 14:35):
+   - fo11 carries row 228 only; gpu's rows 229 and 230 go to an r64 boot of their own.
+   - With the key, gpu's r50m gets 7,680 words a submission in the window and on the full screen alike: its libxenos
+     reads only XenosGPUSubmitWords, before the attach. Quake under the key waits for gpu's re-read after the
+     attach, on a later fo11 boot.
+   - The lead still owes the rehearsal of stick-fo11.sh and its own compare of XFO11 with XR64. The owner decides
+     where the boot goes in the order; the lead asks after the memory test.
    - `fo11-steps.sh freeze` once;
    - run every step from the frozen copy in the order of row 228;
    - P1's boot kind is judged by hand against `next-boot.sh`'s prediction.
