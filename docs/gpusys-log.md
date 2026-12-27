@@ -1555,12 +1555,16 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 228 PASSED on `fo11` (15:51 to 15:57, P1 to P7). XenosGPU 0.0.6d11 is a candidate for `main` on the owner's word
-(the lead merges; merge main `38a5f09` into this branch first).
+Row 228 PASSED on `fo11` (15:51 to 15:57, P1 to P7). Main `38a5f09` is merged into this branch (`a92cf52`), and the
+start step's count of the prefixed lines is fixed (`4320235`, dry-run). The merge proposal for XenosGPU 0.0.6d11 is in
+queue row 228 (16:07): a branch of its own from main with gpusys's files only, as `gpusys/main-fullscreen` was for
+0.0.6d8; the keys absent from main's Info.plist (off).
 
-1. **Nothing ordered.** The way back to `l3t` is the lead's, with the owner.
-2. **Before any repeat of row 228:** let the start step's "command processor PASS" pattern allow the prefix
-   "[again at frame 50]".
+1. **Waiting:** the lead checks the branch and asks the owner. The way back to `l3t` was done at 16:00.
+2. **On the lead's word, host and G5 only:** build the merge branch (from main, gpusys's commits since
+   `gpusys/main-fullscreen`'s tip, no App GLD commit) and its main candidate archive (the default's XL3S.MKE with only
+   XenosGPU from that branch, the keys absent), checked by `mkextunpack` on the G5. Its Tiger checks and one boot are
+   a sitting (as rows 205 and 206 were for 0.0.6d8).
 3. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build. Quake
    under the key is measured on a later `fo11` boot (decision 84).
 
