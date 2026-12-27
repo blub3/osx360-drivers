@@ -43,7 +43,12 @@ between the first forms of G-03/G-04/G-05 and a first application triangle on th
      `gl-check` checks its own pictures.
 4. **The depth move** (section 3's finding):
    - U2: where Apple's renderer keeps a context's depth buffer, and in which form (bits, float or integer, row order).
-     Not measured. Until it is, the first console run takes only frames that use no depth (section 4).
+     **Answered for Tiger's float renderer (0x20400), off-screen, by experiment (queue 88, 2026-12-13 19:48, `tools/gpu/u2-probe.c`,
+     at 200 x 120 and 640 x 480):** W x H float32 words, no padding (stride = width), rows from the top (as the colour with
+     `rows top`), values exactly GL's window depth (0.3125 and 0.8125 stored as such). The buffer's address is held at the
+     renderer's context + 0xc0 (the context the GLD gets in every call) and at the attach description + 0x30 (the words
+     `gldAttachDrawable` gets for type 0x35, whose first four are width, height, row bytes, address). Both offsets held at both
+     sizes. Until a build uses it, the console runs take only frames that use no depth (section 4).
    - **Not needed while depth is off (block 3):** GL writes depth only with the depth test on, and such drawings are
      refused, so a move's depth is exactly the frame's clear. The glue redoes it with Apple's own clear (depth bit only)
      instead of reading it back. `test-gld-app` checks that the redo comes before Apple's next call.

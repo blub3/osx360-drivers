@@ -139,6 +139,26 @@ static unsigned gPixels, gOff1, gBoundary, gFrames, gReasons[XT_REASONS], gLevel
 
 static void putFloat(uint32_t offset, float v) { gMemory[offset / 4] = xenos_float(v); }
 
+
+/* r46: xenos_texture_convert_blocks against xenos_texture_convert, every word of the level's tiled surface: the texels the same,
+   the words outside the level 0 (xenos_texture_convert leaves them as they were: 0 here) */
+static unsigned gBlockLevels, gBlockTexels;
+static void blocksSame(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *pixels) {
+  const uint32_t pitch = xenos_texture_pitch(l->width), bytes = xenos_texture_bytes(l->width, l->height);
+  uint32_t *a = calloc(1, bytes), *b = malloc(bytes), differ = 0, first = 0, texels;
+  memset(b, 0x5A, bytes);
+  xenos_texture_convert(l, base, pixels, a, pitch);
+  texels = xenos_texture_convert_blocks(l, base, pixels, b, pitch);
+  for (uint32_t i = 0; i < bytes / 4; i++)
+    if (a[i] != b[i]) { if (!differ) first = i; differ++; }
+  expect(differ == 0, "r46: blocks and texel by texel the same", differ, first);
+  expect(texels == l->width * l->height, "r46: texels converted by blocks", texels, l->width * l->height);
+  gBlockLevels++;
+  gBlockTexels += texels;
+  free(a);
+  free(b);
+}
+
 static const char *frame(uint32_t seed) {
   static const uint32_t wraps[4] = {0x2901, 0x2900, 0x812f, 0x8370}, mins[6] = {0x2600, 0x2601, 0x2700, 0x2701, 0x2702, 0x2703};
   static uint8_t pictures[XT_MAX_LEVELS][64 * 64 * 4 + 64];
@@ -222,6 +242,7 @@ static const char *frame(uint32_t seed) {
     const XenosTextureLevel *l = &info.level[choice.level];
     XenosTextureLevel copy = *l;
     xenos_texture_convert(&copy, (XenosTextureBase)base, pictures[choice.level], gMemory + kTexture / 4, xenos_texture_pitch(l->width));
+    blocksSame(&copy, (XenosTextureBase)base, pictures[choice.level]);
   }
   if (choice.fraction > 0) {                   /* trilinear: the next level as texture constant 1 */
     const XenosTextureLevel *l = &info.level[choice.level2];
@@ -410,11 +431,77 @@ static void partPerspective(void) {
   expect(promised >= 2000 && refused >= 2000, "both answers often", promised, refused);
 }
 
+/* r46s: xenos_texture_memo_choose_w and _choose_chain against xenos_texture_choose_w and _choose_chain as the raster calls them
+   (the chain when choose_w says XT_PERSPECTIVE), triangle by triangle: the same reason and the same choice with lambda set to 0
+   in both (the raster zeroes it). 4,000 textures (every filter pair, mipmapped chains, LOD clamps around the switch, biases and
+   unit biases, a few that the check refuses), 100 triangles each (all 1/w 1, perspective, a 1/w of 0 or below, no area, tiny
+   and huge scales), own generator, so the rest of the test is unchanged. */
+static uint32_t memoSeed = 46;
+static uint32_t memoRnd(uint32_t n) { memoSeed = memoSeed * 1664525u + 1013904223u; return (memoSeed >> 8) % n; }
+static double memoUnit(void) { return memoRnd(1u << 20) / (double)(1u << 20); }
+static void partMemo(void) {
+  static const uint32_t mins[6] = {0x2600, 0x2601, 0x2700, 0x2701, 0x2702, 0x2703}, mags[2] = {0x2600, 0x2601};
+  unsigned compared = 0, perspective = 0, mag = 0, chain = 0, refusals = 0, differ = 0;
+  for (uint32_t n = 0; n < 4000; n++) {
+    XenosTextureInfo t;
+    XenosTextureMemo m;
+    const uint32_t w0 = 1u << memoRnd(9), h0 = 1u << memoRnd(9);
+    const float unitBias = memoRnd(3) ? 0 : (float)(memoUnit() * 6 - 3);
+    memset(&t, 0, sizeof t);
+    t.internal = 0x1908; t.wrapS = t.wrapT = memoRnd(2) ? 0x2901 : 0x812f; t.base = 0; t.maxLevel = 1000;
+    t.minLod = -1000; t.maxLod = 1000;
+    if (memoRnd(4) == 0) { t.minLod = (float)(memoUnit() * 2 - 1); t.maxLod = t.minLod + (float)(memoUnit() * 2); }
+    t.bias = memoRnd(2) ? 0 : (float)(memoUnit() * 8 - 4);
+    t.magFilter = mags[memoRnd(2)]; t.minFilter = mins[memoRnd(6)];
+    for (uint32_t k = 0; k < XT_MAX_LEVELS; k++) {
+      const uint32_t w = w0 >> k ? w0 >> k : 1, h = h0 >> k ? h0 >> k : 1;
+      t.level[k].width = t.level[k].row = w; t.level[k].height = h;
+      t.level[k].format = 0x1908; t.level[k].type = 0x1401; t.level[k].picture = 1;
+      if (w == 1 && h == 1) break;
+    }
+    if (memoRnd(50) == 0) t.level[0].picture = 0;                       /* the check refuses */
+    xenos_texture_memo_start(&m, &t, unitBias);
+    for (uint32_t k = 0; k < 100; k++) {
+      float x[3], y[3], s[3], tc[3], rw[3];
+      XenosTextureChoice a, b;
+      XenosTextureReason ra, rb;
+      const double scale = memoRnd(5) == 0 ? 1e-3 : memoRnd(5) == 0 ? 50 : 1;
+      const uint32_t kind = memoRnd(20);
+      for (int i = 0; i < 3; i++) {
+        x[i] = (float)(memoUnit() * 400); y[i] = (float)(memoUnit() * 400);
+        s[i] = (float)((memoUnit() * 4 - 2) * scale); tc[i] = (float)((memoUnit() * 4 - 2) * scale);
+        rw[i] = kind == 0 ? 1.0f : (float)(0.02 + memoUnit() * 2);
+      }
+      if (kind == 1) rw[memoRnd(3)] = memoRnd(2) ? 0.0f : -0.5f;
+      if (kind == 2) { x[2] = x[0]; y[2] = y[0]; }                      /* no area */
+      memset(&a, 0x55, sizeof a); memset(&b, 0xaa, sizeof b);
+      ra = xenos_texture_choose_w(&t, unitBias, x, y, s, tc, rw, &a);
+      if (ra == XT_PERSPECTIVE) ra = xenos_texture_choose_chain(&t, unitBias, &a);
+      rb = xenos_texture_memo_choose_w(&m, x, y, s, tc, rw, &b);
+      if (rb == XT_PERSPECTIVE) { rb = xenos_texture_memo_choose_chain(&m, &b); chain++; }
+      a.lambda = b.lambda = 0;
+      compared++;
+      perspective += kind != 0;
+      mag += rb == XT_OK && !b.chain;
+      refusals += rb != XT_OK;
+      if (ra != rb || memcmp(&a, &b, sizeof a)) {
+        if (differ++ < 5) printf("r46s memo differs: texture %u triangle %u reasons %d %d levels %u %u filters %u %u\n", n, k, (int)ra,
+                                 (int)rb, a.level, b.level, a.filter, b.filter);
+      }
+    }
+  }
+  printf("r46s memo: %u triangles (%u with perspective), chain asked %u, a choice without chain %u, refusals %u, differ %u\n",
+         compared, perspective, chain, mag, refusals, differ);
+  expect(differ == 0, "r46s: the memo answers as choose_w and choose_chain", differ, 0);
+  expect(chain >= 20000 && mag >= 20000 && refusals >= 5000, "r46s: every answer often", chain, mag);
+}
+
 int main(void) {
   gEdram = malloc(XENOS_EDRAM_TILES * sizeof *gEdram);
   partTexels();
   partReader();
   partPerspective();
+  partMemo();
   for (uint32_t seed = 1; seed <= 3000; seed++) {
     const char *e = frame(seed);
     expect(e == NULL, e ? e : "", seed, 0);
@@ -434,6 +521,31 @@ int main(void) {
     unsigned deeper = 0;
     for (int k = 1; k < XT_MAX_LEVELS; k++) deeper += gLevels[k];
     expect(deeper >= 300, "levels other than 0 drawn often", deeper, 0);
+  }
+  {
+    /* r46: every format, type and base, at sizes of whole, partial and single blocks, rows with padding, random bytes */
+    static const uint32_t formats[6] = {0x1906, 0x1907, 0x1908, 0x1909, 0x190a, 0x80e1};
+    static const uint32_t types[9] = {0x1401, 0x8033, 0x8034, 0x8035, 0x8363, 0x8364, 0x8365, 0x8366, 0x8367};
+    static const uint32_t sizes[6][2] = {{1, 1}, {32, 32}, {33, 7}, {64, 96}, {5, 70}, {100, 33}};
+    unsigned combos = 0, rng = 12345;
+    for (int f = 0; f < 6; f++)
+      for (int t = 0; t < 9; t++) {
+        const uint32_t bytes = xenos_texture_pixel_bytes(formats[f], types[t]);
+        if (bytes == 0) continue;
+        for (int b = 0; b < XT_BASES; b++)
+          for (int z = 0; z < 6; z++) {
+            XenosTextureLevel l;
+            memset(&l, 0, sizeof l);
+            l.width = sizes[z][0]; l.height = sizes[z][1]; l.row = l.width + (z & 1) * 3; l.format = formats[f]; l.type = types[t];
+            uint8_t *px = malloc(l.row * l.height * bytes);
+            for (uint32_t i = 0; i < l.row * l.height * bytes; i++) { rng = rng * 1103515245u + 12345u; px[i] = (uint8_t)(rng >> 16); }
+            blocksSame(&l, (XenosTextureBase)b, px);
+            free(px);
+            combos++;
+          }
+      }
+    printf("r46 blocks: %u levels compared (%u texels), %u of them format, type, base and size combinations\n", gBlockLevels, gBlockTexels,
+           combos);
   }
   printf("%s: %u checks, %u failures\n", gFailures ? "FAIL" : "PASS", gChecks, gFailures);
   return gFailures != 0;

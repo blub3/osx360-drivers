@@ -68,11 +68,28 @@ uint32_t xenos_texture_bytes(uint32_t width, uint32_t height);
 uint32_t xenos_texture_texel(uint32_t format, uint32_t type, XenosTextureBase base, const uint8_t *pixel);
 /* The level's picture (rows of level->row pixels) into the tiled surface of pitch texels. */
 void xenos_texture_convert(const XenosTextureLevel *level, XenosTextureBase base, const uint8_t *pixels, uint32_t *tiled, uint32_t pitch);
+/* r46 (G-2, conf `convert tile`): the same, each 32 x 32 block made in cached memory and then stored in address order with 8-byte
+   stores (tiled 8-byte aligned); the block's words outside the level are 0. Texels as xenos_texture_convert's. Returns the texels
+   converted. */
+uint32_t xenos_texture_convert_blocks(const XenosTextureLevel *level, XenosTextureBase base, const uint8_t *pixels,
+                                      volatile uint32_t *tiled, uint32_t pitch);
 
 /* GL's choice for one triangle: the level and the filter within it (0 nearest, 1 linear), and the clamp modes per axis;
    with *_MIPMAP_LINEAR between two levels (trilinear, 2026-12-04) also the next level and its weight, GL's frac(lambda), in
    fraction (0: level alone, level2 = level). */
-typedef struct { uint32_t level, filter, clampS, clampT; float lambda; uint32_t level2; float fraction; } XenosTextureChoice;
+typedef struct {
+  uint32_t level, filter, clampS, clampT; float lambda; uint32_t level2; float fraction;
+  /* r39 (the GPU's mip chain, xenos_texture_choose_chain): chain 1, level the base level, top the last, magFilter and filter
+     (minification within a level) 0 nearest 1 linear, bias GL's texture and unit bias in 1/32 (the fetch constant's) */
+  uint32_t chain, top, magFilter; int32_t bias;
+  /* r42: the border colour for clamp mode 4 (GL_CLAMP with linear filtering): 0 black, 1 white (fetch dword 5 bits 0-1) */
+  uint32_t border;
+} XenosTextureChoice;
+/* r42 (conf `border gpu`): GL_CLAMP with linear filtering taken as the fetch constant's clamp mode 4 when GL's border colour, as a
+   texel of the texture's base, is white or xenos_texture_border_black (the hardware's black as ARGB, conf `border black 0|1`:
+   its alpha; not named by Xenia). Off: refused XT_BORDER, as before. */
+extern int xenos_texture_border_gpu;
+extern uint32_t xenos_texture_border_black;
 /* x, y window positions, s, t texture coordinates (after the texture matrix, q 1) of the three corners; unitBias the unit's
    LOD bias (state 3200). */
 XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
@@ -87,4 +104,70 @@ XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitB
                                           const float s[3], const float tc[3], const float rw[3], XenosTextureChoice *out);
 /* The six words of the fetch constant: a tiled ARGB surface at gpu (4 KiB aligned), width x height texels, as chosen. */
 void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const XenosTextureChoice *choice, uint32_t out[6]);
+
+/* r39 (2026-12-14, queue 141: Quake 3's perspective walls and floors): the level chosen per pixel by the GPU. The texture as
+   the GPU's own mip chain: the base level at the texture's address, levels 1 to top - base from the mip address, each a tiled
+   surface of whole 32 x 32 tiles and whole 4 KiB, one after the other, none packed (Xenia's GetGuestTextureLayout,
+   texture_util.cc, with packed_mips 0; never run on the hardware). Only where the chain is exactly GL's levels: the base level a
+   power of two in both sizes (each level then exactly half the one before, as the GPU's next_pow2 >> level), filters
+   NEAREST_MIPMAP_NEAREST or LINEAR_MIPMAP_NEAREST (one level per sample, the fetch constant's mip filter point), GL's
+   magnification switch at lambda 0 (not 0.5: magnification NEAREST, or minification LINEAR_MIPMAP_NEAREST), the LOD clamps
+   wider than the chain, the bias within the fetch constant's field (-16 to 15.97). Otherwise the reason (XT_FILTER, XT_LOD,
+   XT_SIZE, XT_TRILINEAR); the caller keeps its per-triangle choice. Guesses: the hardware's lambda (GL's rho assumed) and its
+   rounding to a level (GL's ceil(lambda + 0.5) - 1 assumed); a pixel near a switch may take the other level. */
+XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float unitBias, XenosTextureChoice *out);
+/* r46s: one drawing's texture for many triangles. xenos_texture_memo_start once per drawing (the info must not change until the
+   last choice), then xenos_texture_memo_choose_w per triangle gives xenos_texture_choose_w's reason and choice, except the
+   choice's lambda, which is 0 under perspective (the raster zeroes it in any case), and xenos_texture_memo_choose_chain gives
+   xenos_texture_choose_chain's, worked out once. Under perspective only "lambda <= c" depends on the triangle: rho squared
+   against 4^(c - bias), and the full rule wherever rounding could decide (a relative 1e-9) or a value is not finite. */
+/* r46x: values the memos of one context's drawings share (queue 180: Quake 3's ~1,400 drawings a frame, few triangles each,
+   made the per-drawing bounds again each time: exp2 29 samples of 892). Each entry holds exactly what the function gives. */
+enum { XT_CACHE_ENTRIES = 8 };
+typedef struct {
+  struct { int ready; double band; uint32_t switches; int32_t bias; uint32_t bounds; double lo[16], hi[16]; } b[XT_CACHE_ENTRIES];
+  struct { int ready; double x, value; } e[XT_CACHE_ENTRIES];
+  uint32_t nextB, nextE, hits, misses;
+} XenosTextureCache;
+void xenos_texture_cache_reset(XenosTextureCache *cache);
+
+typedef struct {
+  const XenosTextureInfo *t;
+  float unitBias;
+  XenosTextureCache *cache;          /* r46x: NULL: nothing shared */
+  XenosTextureReason check, magR, minR, chainR;
+  uint32_t top;
+  int magNever, magAlways, fast, chainDone;
+  double biasSum, c, bound;
+  XenosTextureChoice mag, min, chain;
+  /* r46u: the band's squared bounds (xenos_texture_memo_band_share), made for the last choice and band asked */
+  int boundsReady;
+  uint32_t bounds, boundsLevel, boundsTop;
+  int32_t boundsBias;
+  double boundsBand, lo[16], hi[16];
+} XenosTextureMemo;
+void xenos_texture_memo_start(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias);
+/* r46x: the same with values shared through cache (may be NULL); checkedTop: xenos_texture_check(t) gave XT_OK with this top
+   (NULL: the memo checks) */
+void xenos_texture_memo_start_cached(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias, XenosTextureCache *cache,
+                                     const uint32_t *checkedTop);
+XenosTextureReason xenos_texture_memo_choose_w(XenosTextureMemo *m, const float x[3], const float y[3], const float s[3],
+                                               const float tc[3], const float rw[3], XenosTextureChoice *out);
+XenosTextureReason xenos_texture_memo_choose_chain(XenosTextureMemo *m, XenosTextureChoice *out);
+/* r46u: xenos_texture_band_share with the bounds made once per choice and band (the memo's texture) */
+double xenos_texture_memo_band_share(XenosTextureMemo *m, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                     const float s[3], const float tc[3], const float rw[3], double band, double *area);
+
+/* r41 (decision 41, condition 3): the share of a chain triangle's area where GL's exact lambda (with the choice's bias) lies
+   within band of a switch (magnification at 0, the levels at 0.5, 1.5, ... below the top), estimated at the centroids of the
+   n x n equal sub-triangles of its lattice of order n (n from 2 to 8, about one point per 100 pixels); its area in pixels
+   in *area. */
+double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                const float s[3], const float tc[3], const float rw[3], double band, double *area);
+/* Byte offset from the mip address of chain level k (1 to 13) of a base level width x height; and the bytes the command checker
+   bounds from the mip address (levels 1 to 13, XenosCommandCheck.c), which the caller reserves. */
+uint32_t xenos_texture_chain_offset(uint32_t width, uint32_t height, uint32_t k);
+uint32_t xenos_texture_chain_bytes(uint32_t width, uint32_t height);
+/* The fetch constant of a chain: the base level at gpu, levels 1 on at mip (4 KiB aligned). */
+void xenos_texture_fetch_chain(uint32_t gpu, uint32_t mip, uint32_t width, uint32_t height, const XenosTextureChoice *choice, uint32_t out[6]);
 #endif

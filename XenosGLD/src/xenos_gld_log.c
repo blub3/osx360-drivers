@@ -79,8 +79,11 @@ static inline int xenos_gld_display_arm(void) { return 1; }
 #define XENOS_GLD_CALL_LINES 512         /* per function */
 #endif
 #ifndef XENOS_GLD_LINES
-#define XENOS_GLD_LINES 20000            /* per process */
+#define XENOS_GLD_LINES 20000            /* per process, every line */
 #endif
+#ifndef XENOS_GLD_MORE_LINES
+#define XENOS_GLD_MORE_LINES 180000      /* r50 (row 201: a play's log ended after 9 minutes): written after those, with the */
+#endif                                   /* per-frame lines thinned to one in 32 */
 
 #ifdef XENOS_GLD_TEST
 void xenos_gld_trash(void);              /* test/trash.s */
@@ -123,8 +126,19 @@ static void line(char kind, const char *name, const uint32_t *words, unsigned co
   if (logFile < 0 || getpid() != logPid)
     return;
   number = OSAtomicIncrement32(&sequence);
-  if (number > XENOS_GLD_LINES && kind != 'N')
-    return;
+  if (number > XENOS_GLD_LINES && kind != 'N') {
+    /* r50: past the first lines, the lines every frame writes one in 32 (the numbers keep counting all), the rest in full,
+       up to XENOS_GLD_MORE_LINES more */
+    static const char *const frequent[] = {"app frame", "app count", "taken", "app apple frame", "app more bands", "app bands",
+                                           "app refused call", "app refused state", "app refused vertex", "app band"};
+    static int32_t thinned, more;
+    for (i = 0; i < sizeof frequent / sizeof frequent[0]; i++)
+      if (strcmp(name, frequent[i]) == 0) break;
+    if (i < sizeof frequent / sizeof frequent[0] && (OSAtomicIncrement32(&thinned) & 31) != 0)
+      return;
+    if (OSAtomicIncrement32(&more) > XENOS_GLD_MORE_LINES)
+      return;
+  }
   length = (size_t)snprintf(text, sizeof text, "%c %d %u %x %s", kind, (int)number, (unsigned)microseconds(),
                             (unsigned)(uintptr_t)pthread_self(), name);
   for (i = 0; i < count && length + 12 < sizeof text; i++)
@@ -277,6 +291,15 @@ static uint32_t wrapRendererInfo(ARGS) {
       line('H', names[kGLD_gldGetRendererInfo], words, 2);
     }
 #endif
+#ifdef XENOS_GLD_APP
+    if (appOn && xenos_gld_app_gpu_accelerated()) {   /* r50e: the bit search (conf `accelerated`) */
+      XenosGLDRendererInfo *info = (XenosGLDRendererInfo *)a;
+      uint32_t words[2];
+      words[0] = info->flags;
+      words[1] = info->flags |= xenos_gld_app_gpu_accelerated();
+      line('H', "accelerated-renderer", words, 2);
+    }
+#endif
     line('I', names[kGLD_gldGetRendererInfo], (const uint32_t *)a, sizeof(XenosGLDRendererInfo) / 4);
     errno = saved;
   }
@@ -293,6 +316,11 @@ static int hasValue(uint32_t attribute) {
       return attribute >= 20 && attribute <= 26;
   }
 }
+
+#ifdef XENOS_GLD_APP
+enum { kFsDoubleMode = 8 };          /* r50m: the double-buffer mode in a format's buffer-mode word (every format before r50l) */
+static int fsDoubleMarked;           /* r50m: set when the chooser marked formats with it */
+#endif
 
 static uint32_t wrapChoose(ARGS) {
   uint32_t result;
@@ -341,6 +369,50 @@ static uint32_t wrapChoose(ARGS) {
       result = stock[kGLD_gldChoosePixelFormat](PASS);
       saved = errno;
     }
+    errno = saved;
+  } else
+#endif
+#ifdef XENOS_GLD_APP
+  if (appOn && xenos_gld_app_gpu_accelerated() && a && b) {
+    /* r50e: the bit search: the list without AGL_ACCELERATED (73, kCGLPFAAccelerated the same number) to the stock chooser,
+       the bit ORed into each format it returns; r50i: with `fsformat`, AGL_FULLSCREEN (54) dropped too (words[2] counts it);
+       r50l: AGL_OFFSCREEN (53) put in its place */
+    const uint32_t *attributes = (const uint32_t *)b;
+    const uint32_t dropFs = xenos_gld_app_gpu_fsformat() ? 54 : 0xFFFFFFFFu;
+    uint32_t list[kGLDAttributeWords + 1], words[3] = {0, 0, 0};
+    unsigned i = 0, n = 0;
+    while (i < kGLDAttributeWords && attributes[i]) {
+      const uint32_t at = attributes[i++];
+      const int value = hasValue(at) && i < kGLDAttributeWords;
+      if (at == 73) { words[0]++; if (value) i++; continue; }
+      if (at == dropFs) {            /* r50l (row 227 X1c b): AGL_OFFSCREEN (53) in its place: Apple's renderer takes the
+                                        off-screen drawable that stands in for the full screen (r50k) only for an off-screen format */
+        words[2]++;
+        if (value) i++;
+        list[n++] = 53;
+        continue;
+      }
+      if (at == 5 && dropFs == 54) { words[2] += 0x10000; continue; }   /* r50l: AGL_DOUBLEBUFFER (5) dropped too: Apple's
+                                        renderer attaches no off-screen drawable to a double-buffered format (G5, the control:
+                                        the game's list with AGL_OFFSCREEN attaches only without it); counted in the high half */
+      list[n++] = at;
+      if (value) list[n++] = attributes[i++];
+    }
+    list[n] = 0;
+    result = stock[kGLD_gldChoosePixelFormat](a, (uint32_t)(uintptr_t)list, c, d, e, f, g, h);
+    saved = errno;
+    if (result == 0) {
+      XenosGLDPixelFormat *format = *(XenosGLDPixelFormat **)a;
+      for (; format && words[1] < 64; words[1]++, format = (XenosGLDPixelFormat *)(uintptr_t)format->next) {
+        format->flags |= xenos_gld_app_gpu_accelerated();
+        /* r50m (row 227, after X1c (b) with r50l): the list asked for double buffer, which r50l took out (Apple's renderer
+           attaches no off-screen drawable to a double-buffered format), and CGL then drops every format for the list's
+           double buffer: the buffer-mode word gets the double-buffer mode (8, as every format had before r50l) for CGL's
+           test, and wrapContext takes it off again during gldCreateContext */
+        if (words[2] & 0x10000) { format->bufferModes |= kFsDoubleMode; fsDoubleMarked = 1; }
+      }
+    }
+    line('H', "accelerated-choose", words, 3);   /* attributes 73 dropped, formats marked, attributes 54 dropped (r50i) */
     errno = saved;
   } else
 #endif
@@ -403,6 +475,30 @@ static uint32_t wrapContext(ARGS) {
     errno = saved;
     return finish(kGLD_gldCreateContext, result);
   }
+#elif defined(XENOS_GLD_APP)
+  {
+    /* r50j (row 227 X1): CGL accepts a full-screen list once the formats carry bit 0x2 (`fsformat 0x2`), but Apple's
+       renderer refuses a format with that bit (0x2712). The bit is taken off the record for this call only and put back
+       after it, so CGL's record still says full screen. */
+    XenosGLDPixelFormat *format = (XenosGLDPixelFormat *)(uintptr_t)b;
+    const uint32_t fsBit = appOn && format ? (xenos_gld_app_gpu_fsformat() & format->flags) : 0;
+    const uint32_t dbMode = fsBit && fsDoubleMarked ? (format->bufferModes & kFsDoubleMode) : 0;   /* r50m */
+    uint32_t result;
+    int saved;
+    if (fsBit) format->flags &= ~fsBit;
+    if (dbMode) format->bufferModes &= ~dbMode;
+    result = stock[kGLD_gldCreateContext](PASS);
+    saved = errno;
+    if (fsBit) {
+      const uint32_t words[3] = {fsBit, result, dbMode};
+      format->flags |= fsBit;
+      format->bufferModes |= dbMode;
+      line('H', "fs-context", words, 3);
+    }
+    if (result == 0) xenos_gld_app_gpu_created(a);   /* r34: where GLEngine keeps the renderer context (xenos_app_engine.h) */
+    errno = saved;
+    return finish(kGLD_gldCreateContext, result);
+  }
 #else
   return finish(kGLD_gldCreateContext, stock[kGLD_gldCreateContext](PASS));
 #endif
@@ -433,6 +529,41 @@ static uint32_t wrapDrawable(ARGS) {
   }
 #endif
 #ifdef XENOS_GLD_APP
+  if (appOn && b == 0x36 && xenos_gld_app_gpu_fsformat()) {
+    /* r50k (row 227): the full-screen drawable, which Apple's renderer refuses (X1b: 0x2715), answered with an off-screen
+       drawable on the main display's own framebuffer (CPU memory that the platform's screen copy puts on the screen), as the
+       display reports it now (AGL has captured it and switched its mode). The display functions are looked up with dlsym:
+       no new import. The descriptor stays valid while the drawable is attached (one full-screen drawable at a time). */
+    typedef uint32_t (*Display0)(void);
+    typedef uint32_t (*Display1)(uint32_t);
+    typedef void *(*DisplayAddress)(uint32_t);
+    static uint32_t fsDrawable[4];
+    const Display0 mainDisplay = (Display0)(uintptr_t)dlsym(RTLD_DEFAULT, "CGMainDisplayID");
+    const Display1 wide = (Display1)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayPixelsWide");
+    const Display1 high = (Display1)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayPixelsHigh");
+    const Display1 rowBytes = (Display1)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayBytesPerRow");
+    const Display1 bits = (Display1)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayBitsPerPixel");
+    const DisplayAddress base = (DisplayAddress)(uintptr_t)dlsym(RTLD_DEFAULT, "CGDisplayBaseAddress");
+    uint32_t words[8] = {0, 0, 0, 0, 0, 0, 0, 0}, result = 0x2715, display, w[4] = {0, 0, 0, 0};   /* 0x2715: refused */
+    int saved;
+    if (c) memcpy(words, (const void *)(uintptr_t)c, 16);   /* the full-screen drawable's first four words, as given */
+    line('H', "fs-drawable given", words, 4);
+    if (mainDisplay && wide && high && rowBytes && bits && base) {
+      display = mainDisplay();
+      if (xenos_app_fs_drawable(wide(display), high(display), rowBytes(display), bits(display),
+                                (uint32_t)(uintptr_t)base(display), w)) {
+        memcpy(fsDrawable, w, sizeof fsDrawable);
+        result = stock[kGLD_gldAttachDrawable](a, 0x35, (uint32_t)(uintptr_t)fsDrawable, d, e, f, g, h);
+      }
+    }
+    saved = errno;
+    words[0] = a; words[1] = w[0]; words[2] = w[1]; words[3] = w[2]; words[4] = w[3]; words[5] = result;
+    line('H', "fs-drawable", words, 6);
+    if (result <= 4) xenos_gld_app_gpu_attach(a, 0x35, (uint32_t)(uintptr_t)fsDrawable);
+    else xenos_gld_app_gpu_attach(a, 0, 0);
+    errno = saved;
+    return finish(kGLD_gldAttachDrawable, result);
+  }
   if (appOn) {
     uint32_t result = stock[kGLD_gldAttachDrawable](PASS);
     int saved = errno;
@@ -442,6 +573,9 @@ static uint32_t wrapDrawable(ARGS) {
     line('D', "app attach", words, 3);
     if (result <= 4) xenos_gld_app_gpu_attach(a, b, c);   /* the drawable the stock renderer took */
     else xenos_gld_app_gpu_attach(a, 0, 0);
+#ifdef XENOS_GLD_SLOTS
+    if (b == 0) xenos_gld_slots_report();   /* r26: a detach writes the slot counts (Chess quits without gldDestroyContext) */
+#endif
     errno = saved;
     return finish(kGLD_gldAttachDrawable, result);
   }
@@ -560,6 +694,10 @@ XenosGLDFunction xenos_gld_enter(uint32_t index, const uint32_t *args, uint32_t 
   } else if ((count & (count - 1)) == 0) {
     line('L', names[index], &count, 1);
   }
+#ifdef XENOS_GLD_APP
+  if (index != kGLD_gldUpdateDispatch)                 /* r48e: about 50 a frame (row 193); only the call table, never read by the build */
+    xenos_gld_app_quiet();                             /* r48d: no GLD entry overlaps the queue's build */
+#endif
 #ifdef XENOS_GLD_DRAW
   if (strstr(names[index], "Texture") || index == kGLD_gldCreateContext || index == kGLD_gldAttachDrawable)
     xenos_gld_draw_call(index, args);
