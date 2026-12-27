@@ -35,6 +35,11 @@ Newest first. Clock times from `date`.
     line, 0 words that 0.3/0.4 would catch.
 - The heading of 12-15's question (c), second part, said "18:40 to 18:37". Its commit `aa5fe41` is from 18:37:14;
   its start is not recorded. The heading now says so.
+- **The lead's word after its check of `gpusys/main-d11` (7858c17 checked: privacy 0, my files only, no keys in the
+  plist, XMF3 against XL3S only XenosGPU, 0 imports added):** the log's one line naming the second game (line 600 in
+  main, in decision 67's entry: the owner's install before XFT6's no-load check) reworded to "the second game", a
+  forward fix: `2a816ca` on `gpusys/main-d11` (its new tip) and `406860c` here. Both subjects say "row 205's entry" by
+  my mistake: it is decision 67's entry. No other line names the game (a search of both branches and of main).
 
 ## 2026-12-27, 16:09 to 16:24: the merge branch `gpusys/main-d11`, XMF3.MKE, queue row 233 (the lead's word)
 
