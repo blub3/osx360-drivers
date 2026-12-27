@@ -2199,10 +2199,10 @@ The owner started 1.03b on `l3t` before the watcher was ready; it crashed at 23:
     lead writes again after 08:20, with no G5 timing and no Xbox row tonight. I stopped the G5 waiter at 04:10; it had
     timed nothing, and no copybench process is left on the G5.
 
-  Next (only after the lead writes again):
-  - The G5's run of the final binary `76f4b094` (on the G5 in `~/osx360-build/altivec/copybench/`), from a frozen copy
-    of `copybench-run.sh`: `CB_MD5=76f4b0941a3c563252bded3b12b5ee77 CB_ARGS="-b 16 -D 330" G5_WAIT=150 bash run-frozen.sh
-    g5 <new folder in gpu-work/copybench>`.
-  - Then the G5's table into `RESULTS.md` with `copybench-table.py`, beside row 211's
-    (`gpu-work/copybench/xbox-1227-0406/out.tsv`), and replace the sentence "the G5's full run is below once it has run".
-  - Nothing more on the Xbox for this job.
+- **2026-12-27 05:33, the G5's run (on the lead's message of 05:31):** final binary `76f4b094`, load 0.00, 26.6 s, all
+  checks 0. There the system's AltiVec `memcpy` is the best (1,764 MB/s at 16 MiB against `fastcopy`'s 1,292), so
+  `fastcopy` is for the Xenon only, where it reaches 92 % of the G5's `memcpy`. `RESULTS.md` `26e92a4`; a line added
+  to the notes for `gpu` and `gpusys`. The copy job is complete.
+
+  Next: nothing open for the copy job. Waiting for the lead. Whether `fastcopy` helps the copy into picture memory is
+  for `gpu` and `gpusys` to measure.
