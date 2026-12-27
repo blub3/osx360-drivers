@@ -3,7 +3,7 @@
 # sleep-probe (XenosGPU's fence wait for a fence that never comes), on the boot that runs. No restart, nothing loaded.
 # --run only when the desk is free and no full-screen program runs. Its expectation follows XenosGPU's version:
 #   0.0.5 (the default's) to 0.0.6d8: the limit counts IOSleep(1) calls, so a limit of N makes N sleeps: MEASURED.
-#   0.0.6d9: the limit is counted by the time base (job 2's fix): each wait must last N ms: the fix TESTED.
+#   0.0.6d9 and 0.0.6d10: the limit is counted by the time base (job 2's fix): each wait must last N ms: the fix TESTED.
 # - Claims the desk for gpusys (refuses if a claim says quiet=yes or the desk is not free); releases at the end in every case.
 # - Copies sleep-probe (G5 probe/sleep-probe) and fs-props (G5 fs6tool/fs-props) to /tmp/osx360-gpusys-probe; removed after.
 # - On the Xbox: uptime (the load), XenosGPU's version, the full-screen attaches before and after (fs-props; absent on
@@ -79,12 +79,12 @@ crit() { if eval "$2"; then echo "PASS $1" | tee -a "$R"; else echo "FAIL $1" | 
 version=$(sed -n 's/^kext: fish.goldfish64.osx360.XenosGPU (\(.*\))$/\1/p' "$R" | head -1)
 case $version in
   0.0.5|0.0.6d[1-8]) kind=count;;
-  0.0.6d9) kind=time;;
+  0.0.6d9|0.0.6d10) kind=time;;
   *) kind=unknown;;
 esac
 echo "XenosGPU ${version:-?}: $kind" | tee -a "$R"
 crit "the tools copied" "grep -q '^tools: sleep-probe $PROBE fs-props $PROPS\$' $R"
-crit "a known version (0.0.5 to 0.0.6d9)" "[ $kind != unknown ]"
+crit "a known version (0.0.5 to 0.0.6d10)" "[ $kind != unknown ]"
 # Seven waits, each answered kIOReturnTimeout; only the 10000 ms one may be skipped (the tool's 80 s guard: then one sleep
 # lasted 8 ms or more, itself the answer).
 crit "seven waits answered kIOReturnTimeout (the 10000 may be skipped)" "[ \$(grep -c '^probe [0-9]*: answer 0xe00002d6, ' $R) = \$(grep -c '^probe [0-9]*: answer ' $R) ] && [ \$(( \$(grep -c '^probe [0-9]*: answer ' $R) + \$(grep -c '^probe 10000: skipped' $R) )) = 7 ] && [ \$(grep -c '^probe [0-9]*: skipped' $R) = \$(grep -c '^probe 10000: skipped' $R) ] && grep -q '^sleep-probe: exit 0\$' $R"
@@ -93,7 +93,7 @@ crit "seven waits answered kIOReturnTimeout (the 10000 may be skipped)" "[ \$(gr
 crit "the two clocks agree (100 ms and more)" "awk '/^probe [0-9]*: answer/ { n = \$2 + 0; k = \$6; p = \$9; if (n >= 100) { m++; r = k / p; if (r < 0.990 || r > 1.001) bad++ } } END { exit !(m >= 4 && bad == 0) }' $R"
 if [ $kind = time ]; then
   # 0.0.6d9: the wait ends by the time base, at N ms of it (N x 1.0025 ms here), plus at most one sleep.
-  crit "0.0.6d9: each wait of 10 ms and more lasts N to N x 1.01 + 20 ms" "awk '/^probe [0-9]*: answer/ { n = \$2 + 0; p = \$9; if (n >= 10) { m++; if (p < n * 1000 || p > n * 1010 + 20000) bad++ } } END { exit !(m == 6 && bad == 0) }' $R"
+  crit "0.0.6d9 on: each wait of 10 ms and more lasts N to N x 1.01 + 20 ms" "awk '/^probe [0-9]*: answer/ { n = \$2 + 0; p = \$9; if (n >= 10) { m++; if (p < n * 1000 || p > n * 1010 + 20000) bad++ } } END { exit !(m == 6 && bad == 0) }' $R"
 fi
 crit "no full-screen attach during it" "[ \"\$(sed -n 's/^before counter: XenosGPUFullScreenAttaches //p' $R)\" = \"\$(sed -n 's/^after counter: XenosGPUFullScreenAttaches //p' $R)\" ]"
 crit "no new stall or hang line" "[ \"\$(sed -n 's/^stall or hang lines before: //p' $R)\" = \"\$(sed -n 's/^stall or hang lines after: //p' $R)\" ]"
