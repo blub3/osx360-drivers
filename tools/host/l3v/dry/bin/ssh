@@ -1,9 +1,17 @@
 #!/bin/bash
 # fake ssh (l3v dry runs): runs the command in a fake Xbox home ($DRYCASE/home) with dry/fakebin first in PATH and
-# the probe's file names pointed at the case; "-n" is accepted; any host but xbox exits 255. Logs every call.
-D=$(cd "$(dirname "$0")/.." && pwd); C=${DRYCASE:?no DRYCASE}; echo "ssh $*" >> "$C/ssh.log"
-while [ $# -gt 0 ]; do case $1 in -o) shift 2;; -n|-q|-T) shift;; -*) shift;; *) break;; esac; done
+# the probe's file names pointed at the case; "-n" is accepted; any host but xbox exits 255; "-G" prints nothing.
+# A hung Xbox ($DRYCASE/dead): a new session waits 10 s (ConnectTimeout) and exits 255; a running session is cut
+# (its commands killed) and exits 255 after 6 s (ServerAliveInterval 2 x 3). Logs every call.
+D=$(cd "$(dirname "$0")/.." && pwd); C=${DRYCASE:?no DRYCASE}; echo "$(date +%s) ssh $*" >> "$C/ssh.log"
+while [ $# -gt 0 ]; do case $1 in -o) shift 2;; -G) exit 0;; -n|-q|-T) shift;; -*) shift;; *) break;; esac; done
 [ "$1" = xbox ] || { echo "fake ssh: host $1 refused" >&2; exit 255; }; shift
-mkdir -p "$C/home"; cd "$C/home" || exit 255
+[ -f "$C/dead" ] && { /bin/sleep 10; exit 255; }
+mkdir -p "$C/home/Library/Logs"; ln -sfn "$C/crash" "$C/home/Library/Logs/CrashReporter"; cd "$C/home" || exit 255
 KMEM=$C/kmem SYSLOG=$C/system.log KERNELFILE=$C/mach_kernel CRASHGLOB="$C/crash/*.crash.log" PANICLOG=$C/panic.log \
-  HOME=$C/home PATH=$D/fakebin:$PATH bash -c "$*"
+  HOME=$C/home PATH=$D/fakebin:$PATH bash -c "$*" < /dev/null & p=$!
+while kill -0 $p 2>/dev/null; do
+  if [ -f "$C/dead" ]; then pkill -P $p 2>/dev/null; kill $p 2>/dev/null; /bin/sleep 6; exit 255; fi
+  /bin/sleep 0.3
+done
+wait $p

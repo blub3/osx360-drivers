@@ -1,0 +1,4 @@
+#!/bin/bash
+# fake killall NAME...: kills only processes of that name whose folder is in this case's fake home (dry cases run
+# side by side on one PC)
+r=1; for n; do for p in $(pgrep -x "$n"); do case $(readlink /proc/$p/cwd) in "$DRYCASE/home"*) kill $p && r=0;; esac; done; done; exit $r

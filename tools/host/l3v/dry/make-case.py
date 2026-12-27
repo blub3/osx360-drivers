@@ -6,7 +6,7 @@ file at the kernel's addresses), system.log, dmesg.txt, ioreg-pe.txt, ioreg-smc.
     make-case.py CASEDIR step NAME   changes the counters as a step of the sitting would (after V2, after the
                                      desktop, a soak look) on the state already in CASEDIR, then writes the files again
 Faults (each breaks one criterion; run-dry.sh names which): nofeat2 ncpus2 kernel wronghook notinst vec0 keys gui
-panic lockbusy mismatch noclaim norise badinstr hot boot fourth one; btnum (not a fault: kern.boottime as
+panic lockbusy mismatch noclaim norise badinstr hot boot fourth one illegal crash mismatchnext warm earlier; btnum (not a fault: kern.boottime as
 a bare number, the other form Tiger's sysctl may print). Run with python3 -I.
 """
 import json
@@ -63,6 +63,11 @@ def fault(s, f):
     elif f == 'badinstr': s['bad_next'] = True                   # the next step adds an EXC_BAD_INSTRUCTION
     elif f == 'hot':    s['temp'][0] = 8012                      # CPU over SC-1's 80.00
     elif f == 'boot':   s['reboot_next'] = True                  # the next step is on another boot
+    elif f == 'illegal': s['syslog'].append([s['boot'] + 900, 'kernel[0]: cgbench: Illegal instruction (core not dumped)'])
+    elif f == 'crash':  s['crash']['cgbench.crash.log'] = 'Exception:  EXC_BAD_ACCESS (0x0001)\n'   # a new report, not EXC_BAD_INSTRUCTION
+    elif f == 'mismatchnext': s['mismatch_next'] = True             # the next step sets Mismatch to 1
+    elif f == 'warm':   s['temp'][0] = 7700                      # CPU 77.00: a rise of 5.69 from 71.31, under the limit
+    elif f == 'earlier': s.setdefault('procs', []).append('sh fork-storm.sh load.txt 425')   # an earlier run's load
     elif f == 'one':    s['ncpu'] = s['avail'] = 1                # one processor (av-speed's like-for-like check)
     elif f == 'btnum':  s['btnum'] = True                      # not a fault: kern.boottime as a bare number
     elif f == 'fourth': s['ppe'].append([0x01a3e000, 3, 0xD0088891])
@@ -77,15 +82,31 @@ def step(s, name):
         a['ColdClaimed'] += 1400; a['ColdOwnerCleared'] += 300; a['ColdLockWaits'] += 2
     if s.pop('bad_next', False):
         s['crash']['avmig.crash.log'] = 'Exception:  EXC_BAD_INSTRUCTION (0x0002)\n'
+    if s.pop('mismatch_next', False):
+        a['Mismatch'] = 1
     if s.pop('reboot_next', False):
         s['boot'] += 600
     s['steps'] = s.get('steps', 0) + 1
 
 
+def put_file(path, data):
+    """writes atomically (a probe of a dry soak may read while a step writes), and only when the content changed"""
+    mode = 'wb' if isinstance(data, bytes) else 'w'
+    try:
+        if open(path, 'rb' if mode == 'wb' else 'r').read() == data:
+            return
+    except OSError:
+        pass
+    with open(path + '.tmp', mode) as f:
+        f.write(data)
+    os.replace(path + '.tmp', path)
+
+
 def write(d, s):
     os.makedirs(os.path.join(d, 'crash'), exist_ok=True)
-    json.dump(s, open(os.path.join(d, 'state.json'), 'w'), indent=1)
-    with open(os.path.join(d, 'kmem'), 'wb') as k:
+    put_file(os.path.join(d, 'state.json'), json.dumps(s, indent=1))
+    kp = os.path.join(d, 'kmem')
+    with open(kp + '.tmp', 'wb') as k:   # sparse: only the words the probe reads
         def put(addr, data):
             k.seek(addr); k.write(data)
         put(0x5000, s['sig'].encode())
@@ -96,28 +117,25 @@ def write(d, s):
             put(0x00365000 + 16 * i + 12, struct.pack('>I', va))
             put(va, struct.pack('>H', cpu)); put(va + 0xA0, struct.pack('>I', pf & 0xffffffff))
         put(0x01b00000, b'\0')
-    with open(os.path.join(d, 'system.log'), 'w') as f:
-        for t, text in s['syslog']:
-            f.write('%s xbox %s\n' % (time.strftime('%b %e %H:%M:%S', time.localtime(t)), text))
-    open(os.path.join(d, 'dmesg.txt'), 'w').write('\n'.join(s['dmesg']) + '\n')
-    with open(os.path.join(d, 'ioreg-pe.txt'), 'w') as f:
-        f.write('+-o XenonPE  <class XenonPE, registered, matched, active, busy 0, retain 12>\n')
-        for n, v in sorted(s['keys'].items()):
-            f.write('    | |   "%s" = %s\n' % (n, v))
-        for n, v in sorted(s['av'].items()):
-            f.write('    | |   "XenonAltiVec%s" = %d\n' % (n, v))
-    with open(os.path.join(d, 'ioreg-smc.txt'), 'w') as f:
-        for n, v in zip(('CPU', 'GPU', 'EDRAM', 'Chassis'), s['temp']):
-            f.write('    | |   "SMCTemp%s" = %d\n' % (n, v))
+    os.replace(kp + '.tmp', kp)
+    put_file(os.path.join(d, 'system.log'), ''.join('%s xbox %s\n' % (time.strftime('%b %e %H:%M:%S', time.localtime(t)), text)
+                                                    for t, text in s['syslog']))
+    put_file(os.path.join(d, 'dmesg.txt'), '\n'.join(s['dmesg']) + '\n')
+    put_file(os.path.join(d, 'ioreg-pe.txt'), '+-o XenonPE  <class XenonPE, registered, matched, active, busy 0, retain 12>\n'
+             + ''.join('    | |   "%s" = %s\n' % (n, v) for n, v in sorted(s['keys'].items()))
+             + ''.join('    | |   "XenonAltiVec%s" = %d\n' % (n, v) for n, v in sorted(s['av'].items())))
+    put_file(os.path.join(d, 'ioreg-smc.txt'), ''.join('    | |   "SMCTemp%s" = %d\n' % (n, v)
+                                                       for n, v in zip(('CPU', 'GPU', 'EDRAM', 'Chassis'), s['temp'])))
     if s['panic']:
-        open(os.path.join(d, 'panic.log'), 'w').write('panic\n')
+        put_file(os.path.join(d, 'panic.log'), 'panic\n')
     elif os.path.exists(os.path.join(d, 'panic.log')):
         os.unlink(os.path.join(d, 'panic.log'))
-    open(os.path.join(d, 'mach_kernel'), 'w').close()
+    put_file(os.path.join(d, 'mach_kernel'), '')
     for name in os.listdir(os.path.join(d, 'crash')):
-        os.unlink(os.path.join(d, 'crash', name))
+        if name not in s['crash'] and not name.endswith('.tmp'):
+            os.unlink(os.path.join(d, 'crash', name))
     for name, text in s['crash'].items():
-        open(os.path.join(d, 'crash', name), 'w').write(text)
+        put_file(os.path.join(d, 'crash', name), text)
 
 
 def main(a):

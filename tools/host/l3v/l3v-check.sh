@@ -16,6 +16,7 @@
 #   V1h HEALTH PASS (xbox-health.sh --no-gpu-suite: the GPU suite is gpu's test), and the boot kind (desk.sh state) recorded
 #   V3a the 11 refusal and mismatch counters 0   V3b EmulatedUser rose   V3c (claimed) ColdClaimed rose
 #   V3d no new EXC_BAD_INSTRUCTION in a crash report   V3e the GUI runs, no panic.log
+#   V3f 0 "Illegal instruction" lines in this boot's system.log and dmesg
 # Exit: 0 PASS, 1 FAIL, 2 a step could not run, 3 refused (platform does not hold the desk).
 # Dry run: DESK, HEALTH, SSH and SCP may name stubs (l3v/dry/run-dry.sh does it); never against the Xbox
 # without the claim.

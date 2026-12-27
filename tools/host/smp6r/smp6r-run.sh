@@ -30,12 +30,14 @@
 #                 TLB-invalidate lock word every 0.5 s over its own SSH session, into OUTDIR/kw.log
 #   The live copy of the recorder's lines and the KW stream restart by themselves after a lost session
 #   (a long run outlives a network blip); a restart is written into run.log.
-# Exit 0: the time ran out (read the check). 3: no heartbeat for 30 s (a hang: ask the owner for a
+# 2026-12-27 (l3v's night, queue row 226; l3v/l3v-soak.sh): HANG_S=300 the heartbeat's silence that counts as a
+#   hang (default 30, as before): the row calls a gap of 300 s a hang and judges gaps above 60 s itself
+# Exit 0: the time ran out (read the check). 3: no heartbeat for HANG_S s (a hang: ask the owner for a
 # photo, whether the pointer moves, then power off). 2: a start step failed (nothing more started).
 export LC_ALL=C; set -u
 out=${1:?usage: smp6r-run.sh OUTDIR [BASE_S] [MINUTES] [ssoff]}; base=${2:-120}; min=${3:-60}; ssmode=${4:-}
 cpus=${CPUS:-1 2 3 4 5}; [ "$cpus" = none ] && cpus=; av0=${START_AV:-1}; stopafter=${STOP_AFTER:-0}; kwon=${KW:-0}
-resume=${RESUME:-0}; endat=${END_AT:-}; loadscr=${LOAD:-smp6r-load.sh}
+resume=${RESUME:-0}; endat=${END_AT:-}; loadscr=${LOAD:-smp6r-load.sh}; hang=${HANG_S:-30}
 stoplist=${STOP_LIST:-$(echo $cpus | tr ' ' '\n' | sort -rn | tr '\n' ' ')}
 nwant=$(( av0 + $(echo $cpus | wc -w) ))
 here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$out"; L=$out/run.log
@@ -78,7 +80,7 @@ summary() {
       "ping: $(grep -c 'bytes from' "$PG") replies, longest reply gap $(awk -F'[][]' '/bytes from/{t=$2+0;if(p&&t-p>g)g=t-p;p=t}END{printf "%.1f",g}' "$PG") s;" \
       "stalls $(grep -c '^.* STALL' "$L")$([ "$kwon" = 1 ] && awk '/ KW [0-9]/{n++; if($4!="0"){h++; r++; if(r>m)m=r} else r=0} END{printf "; KW: %d reads, %d not 0, longest run not 0: %d", n, h, m}' "$out/kw.log")"
 }
-# watch SECONDS: returns 0 when the time is up, 3 at a hang (no heartbeat for 30 s)
+# watch SECONDS: returns 0 when the time is up, 3 at a hang (no heartbeat for HANG_S s, default 30)
 watch() {
   local end=$(( $(date +%s) + $1 )) now age t miss=0 lr=0 main=${2:-}
   while [ $(date +%s) -lt $end ]; do
@@ -95,7 +97,7 @@ watch() {
     fi
     miss=$age
     say "MISS: no heartbeat for $age s; last: $(tail -1 "$HB" | cut -d' ' -f2-); last ping reply: $(grep 'bytes from' "$PG" | tail -1 | cut -c1-80)$([ "$kwon" = 1 ] && echo "; last KW: $(grep ' KW [0-9]' "$out/kw.log" | tail -1)")"
-    if [ $age -ge 30 ]; then
+    if [ $age -ge $hang ]; then
       say "STOP: no heartbeat for $age s at $(date +%T): a hang. Pings still answered in the last 10 s: $(awk -F'[][]' -v n=$now '/bytes from/{if($2+0>n-10)c++}END{print c+0}' "$PG")"
       return 3
     fi
@@ -104,7 +106,7 @@ watch() {
 }
 t0=$(date +%s)
 rm -f "$out/.stop"
-say "GO: base ${base} s with $av0 processor(s), then start logical ${cpus:-none} (to $nwant), then ${min} min; ${ssmode:-screen saver as set}; stop after: $stopafter (${stoplist}); KW stream: $kwon; xbox at $ip"
+say "GO: base ${base} s with $av0 processor(s), then start logical ${cpus:-none} (to $nwant), then ${min} min; ${ssmode:-screen saver as set}; stop after: $stopafter (${stoplist}); KW stream: $kwon; a hang after $hang s without a heartbeat; xbox at $ip"
 snap S0
 ping -D -O -i 0.2 "$ip" > "$PG" 2>&1 & pp=$!
 hb & hp=$!

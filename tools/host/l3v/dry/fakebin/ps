@@ -1,4 +1,13 @@
 #!/bin/bash
+# fake ps: "-axco command" names this case's processes; "-axco pid,command" lists the desktop from state.json (the probe's GUI line); "-axwwo command" lists this
+# case's own processes (those whose folder is in its fake home) and state.json's "procs"
+if [ "$*" = "-axco command" ]; then   # command names of this case's processes
+  for p in $(ls /proc | grep -E '^[0-9]+$'); do case $(readlink /proc/$p/cwd 2>/dev/null) in "$DRYCASE/home"*) cat /proc/$p/comm 2>/dev/null;; esac; done; exit 0
+fi
+if [ "${1:-}" = -axwwo ]; then
+  for p in $(ls /proc | grep -E '^[0-9]+$'); do case $(readlink /proc/$p/cwd 2>/dev/null) in "$DRYCASE/home"*) tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null; echo;; esac; done
+  python3 -I -c 'import json,sys; [print(x) for x in json.load(open(sys.argv[1])).get("procs", [])]' "$DRYCASE/state.json"; exit 0
+fi
 python3 -I -c '
 import json, sys
 print("  PID COMMAND")

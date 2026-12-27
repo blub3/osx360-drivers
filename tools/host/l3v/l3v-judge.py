@@ -3,10 +3,11 @@
 (coordination/xbox/queue.md rows 224 and 226; docs/platform-log.md, 2026-12-27 "AltiVec towards the default").
 
     l3v-judge.py v1 PROBE                          V1 on a fresh l3v boot (and V3's clean start)
-    l3v-judge.py v3 BASE NOW [--claimed] [--limits] V3 from BASE to NOW on the same boot
+    l3v-judge.py v3 BASE NOW [--claimed] [--limits] [--nocrash]   V3 from BASE to NOW on the same boot
         --claimed: XenonAltiVecColdClaimed must have risen (a step with avmig)
         --limits:  SC-1's stop limits on the temperatures (row 105: CPU 80.00, GPU 76.00, eDRAM 71.00,
                    chassis 50.00 degrees C), and a temperature must be there
+        --nocrash: no new crash report of any kind (row 226), not only none with EXC_BAD_INSTRUCTION
 
 Prints one PASS or FAIL line per criterion, REC lines for what is only recorded, and a RESULT line.
 Exit 0 when every criterion passes, 1 when one fails, 2 when a file cannot be read. Run it with python3 -I.
@@ -162,13 +163,13 @@ def v1(path):
             ('; wrong: ' + ', '.join(wrongk) if wrongk else ''))
     gui_panic(j, p, 'V1f')
     zero_counters(j, p, 'V1g')
-    for k in ('BOOT', 'KEXT', 'VM', 'TEMP', 'LOGLINE', 'CRASH'):
+    for k in ('BOOT', 'KEXT', 'VM', 'TEMP', 'LOGLINE', 'CRASH', 'ILLEGAL'):
         j.rec('%s %s' % (k, p.get(k, 'missing')))
     j.rec('counters at the start: ' + ' '.join('%s=%s' % (n, av(p, n)) for n in RECORD))
     return j.result()
 
 
-def v3(base, now, claimed, limits):
+def v3(base, now, claimed, limits, nocrash=False):
     b, p, j = read(base), read(now), Judge('V3')
     j.check('V3.0', p['complete'] and b['complete'] and b.get('BOOT') == p.get('BOOT') and bool(p.get('BOOT')),
             'both probes complete and of the same boot (%s, %s)' % (b.get('BOOT'), p.get('BOOT')))
@@ -185,11 +186,17 @@ def v3(base, now, claimed, limits):
             'no new EXC_BAD_INSTRUCTION in the crash reports (%s to %s); crash reports %s to %s files, %s to %s bytes' %
             (cb.get('badinstr'), cn.get('badinstr'), cb.get('files'), cn.get('files'), cb.get('bytes'), cn.get('bytes')))
     gui_panic(j, p, 'V3e')
+    il = p.get('ILLEGAL')
+    j.check('V3f', il == '0', '"Illegal instruction" lines in this boot\'s system.log and dmesg: %s (want 0)' % il)
     if limits:
         t = p.get('TEMP', '').split()
         over = ['%s %s' % (n, v) for (n, lim), v in zip(LIMITS, t) if not v.isdigit() or int(v) > lim]
-        j.check('V3f', len(t) == 4 and not over, "SC-1's limits (CPU 80.00, GPU 76.00, eDRAM 71.00, chassis 50.00 "
+        j.check('V3g', len(t) == 4 and not over, "SC-1's limits (CPU 80.00, GPU 76.00, eDRAM 71.00, chassis 50.00 "
                 'degrees C): %s%s' % (' '.join(t) or 'no TEMP line', '; over or unread: ' + ', '.join(over) if over else ''))
+    if nocrash:
+        j.check('V3h', 'files' in cb and 'files' in cn and cn['files'] == cb['files'] and cn['bytes'] == cb['bytes'],
+                'no new crash report: %s to %s files, %s to %s bytes' % (cb.get('files'), cn.get('files'),
+                                                                      cb.get('bytes'), cn.get('bytes')))
     j.rec('counters: ' + ' '.join('%s %s>%s' % (n, av(b, n), av(p, n)) for n in RECORD))
     j.rec('TEMP %s; VM %s' % (p.get('TEMP', 'missing'), p.get('VM', 'missing')))
     return j.result()
@@ -199,7 +206,7 @@ def main(a):
     if len(a) >= 2 and a[0] == 'v1':
         return v1(a[1])
     if len(a) >= 3 and a[0] == 'v3':
-        return v3(a[1], a[2], '--claimed' in a[3:], '--limits' in a[3:])
+        return v3(a[1], a[2], '--claimed' in a[3:], '--limits' in a[3:], '--nocrash' in a[3:])
     print(__doc__)
     return 2
 

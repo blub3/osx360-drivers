@@ -1,0 +1,9 @@
+#!/bin/bash
+# fake perl: the recorder (smp6r-rec.pl) and the KW reader (kwread.pl) need the Xbox's /dev/kmem: dry/fake-rec.sh
+# and a KW loop stand in for them; every other perl is the real one
+D=$(cd "$(dirname "$0")/.." && pwd)
+case "${1:-}" in
+  smp6r-rec.pl) shift; exec bash "$D/fake-rec.sh" "$@";;
+  kwread.pl) echo "SIG $(date +%T.000) 'Hagfish ' pid $$ interval 0.50"; while [ ! -f "$DRYCASE/stopdry" ]; do echo "KW $(date +%T.000) 0"; /bin/sleep 0.5; done;;
+  *) exec /usr/bin/perl "$@";;
+esac

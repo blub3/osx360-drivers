@@ -37,7 +37,7 @@ for f in nofeat2:V1d ncpus2:V1d kernel:V1d fourth:V1d wronghook:V1b notinst:V1a 
 newcase v1-health; DRY_HEALTH=fail run v1 1 - "$L3V/l3v-check.sh" v1 "$C/run"
 grep -q 'FAIL V1h' "$C/run/check.txt" && echo "ok     v1-health: V1h FAIL in check.txt" | tee -a "$P" || { echo "WRONG  v1-health" | tee -a "$P"; bad=$((bad+1)); }
 # 4. V3 faults after a passing V1
-for f in noclaim:V3c norise:V3b badinstr:V3d boot:V3.0 lockbusy:V3a mismatch:V3a gui:V3e; do
+for f in noclaim:V3c norise:V3b badinstr:V3d boot:V3.0 lockbusy:V3a mismatch:V3a gui:V3e illegal:V3f; do
   newcase "v3-${f%%:*}"; run v1 0 - "$L3V/l3v-check.sh" v1 "$C/run"; mk "$C" add "${f%%:*}"; mk "$C" step v2
   w=${f#*:}; [ "${f%%:*}" = norise ] && w=V3b
   run v3 1 "$w" "$L3V/l3v-check.sh" v3 "$C/run" v2 claimed; done

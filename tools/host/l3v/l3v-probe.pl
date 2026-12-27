@@ -9,6 +9,7 @@
 #   KEY name Yes|No   XenonAltiVecEmulate, XenonAltiVecColdEmulate, XenonSMPThread1 to 5, XenonSMPDeferStart
 #   LOG source installed n notinst n coldoff n   (source dmesg, or syslog: this boot's lines of system.log)
 #   LOGLINE text      the first "hook installed" line seen
+#   ILLEGAL n         lines with "Illegal instruction" in this boot's system.log and in dmesg
 #   CRASH files n bytes n badinstr n             (every *.crash.log: the count of EXC_BAD_INSTRUCTION)
 #   PANIC 0|1 | GUI name=pid ... | KEXT the XenonPlatform line | VM free n wired n
 #   TEMP cpu gpu edram chassis   (hundredths of a degree C, XenonSMC's sensor poll; '-' without it)
@@ -63,7 +64,8 @@ my ($first, %c) = ('');
 sub count { my ($src, $l) = @_;
     if ($l =~ /AltiVec emulation hook installed/) { $c{$src}{i}++; $first = $l if $first eq ''; }
     $c{$src}{n}++ if $l =~ /AltiVec emulation not installed/;
-    $c{$src}{o}++ if $l =~ /AltiVec cold path off/; }
+    $c{$src}{o}++ if $l =~ /AltiVec cold path off/;
+    $c{$src}{x}++ if $l =~ /Illegal instruction/; }
 count('dmesg', $_) for `dmesg 2>/dev/null`;
 if (open(my $s, '<', $syslog)) {
     while (my $l = <$s>) {
@@ -79,6 +81,7 @@ if (open(my $s, '<', $syslog)) {
 for my $src ('dmesg', 'syslog') {
     printf "LOG %s installed %d notinst %d coldoff %d\n", $src, map { $c{$src}{$_} || 0 } ('i', 'n', 'o');
 }
+printf "ILLEGAL %d\n", ($c{syslog}{x} || 0) + ($c{dmesg}{x} || 0);
 chomp $first; $first =~ s/\s+$//; print "LOGLINE $first\n" if $first ne '';
 my ($files, $bytes, $bad) = (0, 0, 0);
 for my $f (map { glob($_) } split(' ', $crashglob)) {

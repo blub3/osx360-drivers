@@ -1,0 +1,3 @@
+#!/bin/bash
+# the soak's own ssh calls in the dry run: marked in ssh.log (the runner's calls are not), then the fake ssh
+echo "$(date +%s) SOAK" >> "${DRYCASE:?}/ssh.log"; exec "$(dirname "$0")/ssh" "$@"
