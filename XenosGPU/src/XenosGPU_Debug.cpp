@@ -105,6 +105,9 @@ IOReturn XenosGPU::fenceAction(OSObject *owner, void *sequence, void *, void *, 
   if (!self->_presenting || self->_fence == NULL) {
     return kIOReturnNotReady;
   }
+  if (!self->waitForRingRoom(3)) {
+    return kIOReturnBusy;            // A1: the ring is full behind a large submission
+  }
   *(UInt32 *)sequence = self->recordFence();
   self->submit();
   return kIOReturnSuccess;
@@ -117,7 +120,7 @@ IOReturn XenosGPU::submitFence(UInt32 *sequence) {
   return _gate->runAction(&XenosGPU::fenceAction, sequence);
 }
 
-IOReturn XenosGPU::waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed) {
+IOReturn XenosGPU::waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedUS, UInt32 *completed, void *client) {
   if (_fence == NULL) {
     return kIOReturnNotReady;
   }
@@ -127,19 +130,81 @@ IOReturn XenosGPU::waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedU
   if (timeoutMS > 10000) {
     timeoutMS = 10000;
   }
-  for (UInt32 slept = 0; ; slept++) {
+  bool aborted = false;
+  for (UInt32 slept = 0; ; ) {
     *completed = _fence[kXenosGPUFenceWordSequence];
     if ((SInt32)(*completed - sequence) >= 0 || slept >= timeoutMS || _gpuLost) {
       break;
     }
-    IOSleep(1);
+    const IOReturn sleep = fenceSleep();
+    if (sleep == kIOReturnAborted) {
+      aborted = true;                        // 0.0.6d7: a signal ends the wait
+      break;
+    }
+    if (sleep == kIOReturnSuccess) {         // 0.0.6d7: about 1 ms, interruptible; the limit by the time base
+      __asm__ volatile ("mftb %0" : "=r" (now));
+      slept = (now - start) / 50000;
+    } else {
+      IOSleep(1);                            // 0.0.6d2's sleep: the limit counts the sleeps
+      slept++;
+    }
   }
   __asm__ volatile ("mftb %0" : "=r" (now));
   *elapsedUS = (now - start) / 50;
-  if ((SInt32)(*completed - sequence) >= 0) {
-    return kIOReturnSuccess;
+  IOReturn answer;
+  switch (xenosFenceWaitAnswer((SInt32)(*completed - sequence) >= 0, _gpuLost, aborted)) {
+    case kXenosFenceWaitDone:    answer = kIOReturnSuccess; break;
+    case kXenosFenceWaitLost:    answer = kIOReturnNotResponding; break;   // step 1.5: this fence will never complete
+    case kXenosFenceWaitAborted: answer = kIOReturnAborted; break;
+    default:                     answer = kIOReturnTimeout; break;
   }
-  return _gpuLost ? kIOReturnNotResponding : kIOReturnTimeout;   // step 1.5: this fence will never complete
+  // 0.0.6d8: the full screen's refusal log (XenosGPU_FullScreen.cpp); _fsRefusalClient is read again in the gate.
+  if (answer != kIOReturnSuccess && client != NULL && client == _fsRefusalClient && _gate != NULL) {
+    _gate->runAction(&XenosGPU::fullScreenRefusalAction, client, (void *)(uintptr_t)kXenosCallWait,
+                     (void *)(uintptr_t)answer);
+  }
+  return answer;
+}
+
+//
+// 0.0.6d7: the fence wait's 1 ms sleep while the full-screen test is on, interruptible (THREAD_INTERRUPTIBLE, as
+// Present's wait): the stall logger saw the game in an uninterruptible wait four times on 12-15 (UWAIT), and the game's
+// present thread waits for its frame's fence here before the copy (xenos_wait). The sleep is in the gate (commandSleep
+// gives the gate up while it sleeps); the fence timer wakes every sleeper 1 ms after it was armed, and an earlier wake is
+// only an earlier look at the fence. No new kernel import: the timer, commandSleep and commandWakeup are the ones
+// XenosGPU calls already. Outside the full screen, without the timer or after stop: kIOReturnUnsupported, and the wait
+// sleeps with IOSleep(1) as in 0.0.6d2. _fullScreen is read here without the gate: a stale answer costs one sleep of the
+// other kind; the gated action reads it again.
+//
+IOReturn XenosGPU::fenceSleep(void) {
+  if (!_fullScreen || _fenceTimer == NULL || _gate == NULL) return kIOReturnUnsupported;
+  return _gate->runAction(&XenosGPU::fenceSleepAction);
+}
+
+IOReturn XenosGPU::fenceSleepAction(OSObject *owner, void *, void *, void *, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  if (!self->_fullScreen || self->_fenceTimerOff) return kIOReturnUnsupported;
+  if (!self->_fenceTimerArmed) {
+    self->_fenceTimerArmed = true;
+    self->_fenceTimer->setTimeoutUS(1000);
+  }
+  self->_fenceSleepers++;
+  const int result = (int)self->_gate->commandSleep(&self->_fenceSleepers, THREAD_INTERRUPTIBLE);
+  self->_fenceSleepers--;
+  return result == THREAD_INTERRUPTED ? kIOReturnAborted : kIOReturnSuccess;
+}
+
+void XenosGPU::fenceTimeout(IOTimerEventSource *) {
+  _fenceTimerArmed = false;
+  if (_fenceSleepers != 0 && _gate != NULL) _gate->commandWakeup(&_fenceSleepers, false);
+}
+
+IOReturn XenosGPU::fenceTimerOffAction(OSObject *owner, void *, void *, void *, void *) {
+  XenosGPU *self = (XenosGPU *)owner;
+  self->_fenceTimerOff = true;
+  self->_fenceTimerArmed = false;
+  if (self->_fenceSleepers != 0) self->_gate->commandWakeup(&self->_fenceSleepers, false);
+  return kIOReturnSuccess;
 }
 
 void XenosGPU::gpuStatus(UInt32 *lost, UInt32 *frames, UInt32 *completed) {
@@ -163,6 +228,9 @@ IOReturn XenosGPU::injectHangAction(OSObject *owner, void *magic, void *sequence
   }
   if (!self->_presenting || self->_fence == NULL) {
     return kIOReturnNotReady;
+  }
+  if (!self->waitForRingRoom(7)) {
+    return kIOReturnBusy;            // A1: the ring is full behind a large submission
   }
   UInt32 seq = ++self->_fenceSubmitted;
   self->ringPacket3(CP_WAIT_REG_EQ, 4);
