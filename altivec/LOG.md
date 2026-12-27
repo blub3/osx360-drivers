@@ -2172,6 +2172,51 @@ Reference `avmig/reference/g5-t6-n20000.txt` (34 lines, SHA-1 `76ba03c56f98bdcfb
   `gpu`'s runs in that time; I told the lead.
 - Notes for K1 to K4: `coordination/notes/platform.md` and `firmware.md`, 09:05.
 
+### V2 of queue row 224 on `l3v`: the run script and criteria, written at 10:47 on 2026-12-27, before any run
+
+The lead's message of about 10:38: the owner is asked for S1 (row 224); `platform` runs V1, then I run V2 under my
+own claim from frozen copies, then `platform`'s V3. Host only; the G5 is `gpu`'s until about 10:50 (nothing timed
+there, nothing run there for this).
+
+- **The command** (from `altivec/` on `altivec/to-default` `30d0d58`, under my claim, after `platform`'s release):
+  `tools/v2-xbox.sh run out/v2/l3v-1`. It refuses without the claim, with an existing OUTDIR, or when a build is not
+  the G5's. It goes on from frozen copies in OUTDIR (script, judge, references, the three builds). The owner's word:
+  `tools/v2-xbox.sh stop out/v2/l3v-1`.
+- **The builds** (the G5's, fetched to `out/v2/bin/`, not committed): `b2b` `46ec0183` (census-g14 `ec7d0e8`),
+  `avtest` `dd5f33e7` (main's `altivec/`), `avmig` `f994b8b4` (`7aa788b`), each cputype 18, subtype 0 (ALL), so
+  `wrapGradeBinary` does not refuse them.
+- **The criteria** are row 224's V2, made exact:
+  - `b2b -cold`, `b2b -yield`: in each of three copies started together, exit 0 and the 61 lines that do not start
+    with `#` equal to `b2b/reference/g5-cold.txt` and `g5-yield.txt` (`247bac8b`, `fc4e8fa6`).
+  - `avtest`: in each of three copies, exit 0 and the 33,131 lines that do not start with `#` and are not lines of
+    `vsl`, `vsr` or `vlogefp` (291 lines set aside) equal to `reference/g5.txt`, its `end lines=33422 traps=2`
+    included (the two traps are its self-test).
+  - `avmig -t 6 -n 20000 -D 300`: in each of three copies, exit 0 and the 33 lines but `S` (the time) and
+    `I hw.model` (the machine's name) equal to `avmig/reference/g5-t6-n20000.txt`. **The `I hw.model` line is an
+    amendment against the row's "every line but S": the reference says `PowerMac11,2`, which the Xbox is not.**
+    The reference holds no `S` line; the Xbox's is recorded.
+  - 0 SIGILL (an exit of 132 is named), 0 new or grown crash reports of the three programs, 0 new
+    EXC_BAD_INSTRUCTION in any crash report, 0 new "Illegal instruction" lines in `system.log`, the same boot.
+  - Before the start the script refuses a boot without `hw.vectorunit` 1 and `hw.ncpu` 3, or without the four
+    temperatures (SC-1 could not be watched).
+  - Recorded, not V2's criteria (they are `platform`'s V3): the counters' changes over each step
+    (`EmulatedUser`, `ColdClaimed`, `Mismatch`, `RefusedNoVec`, `RefusedIntsOn`, the `ColdRefused*` sum).
+- **The stop rules** (row 224): a step that fails ends the run, its later programs do not run (then V3 and the way
+  back are `platform`'s and the lead's); SC-1 every 10 s while a step runs (CPU 80.00, GPU 76.00, eDRAM 71.00,
+  chassis 50.00 C, or more than 5.00 C within 60 s) kills the programs and stops; SSH gone for 5 min: nothing more
+  on the Xbox; the owner's word: `stop`.
+- **The time, from records:** about 4 minutes, at most about 19 minutes by the script's limits (150, 150, 330 and
+  390 s for the four steps, plus the reads).
+  - b2b: the re-run of 12-07 on `avcold` (stage, cold, yield, with the state reads) took 20:10 to 20:11:29.
+  - avtest: A6 (12-07, `avemu`, one copy, one processor, 33,191 SIGILLs caught by the program) took 36 s. On `l3v`
+    the 22 are emulated in the kernel instead; not measured.
+  - avmig: one copy on the G5 took 37.0 to 39.8 s, with 12 threads 45.7 s, and 1 thread without the waiting modes
+    0.03 s: the time is the waiting modes (`sched_yield`, `usleep`), not the work. On the Xbox not measured.
+- **The dry run** (`tools/v2dry/run-dry.sh`, a fake Xbox behind a fake ssh): 13 of 13 cases as designed: the
+  pass; no claim (exit 3); no vector unit (exit 2); a b2b line; a SIGILL; a `vsl` line (set aside, PASS); an
+  `avtest` line; an `avmig` CRC; exit 5; a crash report; an "Illegal instruction" line; SC-1 at 81.00 C (killall
+  sent); SSH gone. Nothing ran on the Xbox.
+
 ## Next step
 
 - **2026-12-12, the Leopard count** (the lead, 13:38): done, see "AltiVec
@@ -2288,3 +2333,6 @@ Reference `avmig/reference/g5-t6-n20000.txt` (34 lines, SHA-1 `76ba03c56f98bdcfb
   - `platform` decides on (a) and on composing K1; nothing of it is mine. What `platform` and `firmware` need from
     me (K1 to K4, V1 to V6) is in their notes (09:05). No timing on the G5 before about 10:50 (`gpu`'s raster runs).
   - Nothing on the Xbox for this. The copy job (`altivec/copybench` `26e92a4`) is complete.
+- **2026-12-27 10:47, V2 of row 224** (the lead, about 10:38): `tools/v2-xbox.sh run out/v2/l3v-1` from
+  `altivec/to-default` `30d0d58`, under my claim after `platform`'s V1 and release; about 4 min, at most about 19.
+  The criteria above ("V2 of queue row 224"), the `I hw.model` amendment told to the lead.
