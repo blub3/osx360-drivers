@@ -365,6 +365,29 @@ whether there is anything to propose.**
     6 % slower fails, exactly 1.05 passes, 1.0501 fails, and another `hw.ncpu` or `hw.vectorunit`, a missing
     median or run, a stray line, or a wrong median each fail.
 
+**QD0's look (built 2026-12-27 18:31, not run on the Xbox yet).**
+
+- `tools/qd0-look.sh OUT` is a look, under the desk's rules for a look. It refuses when the holder's claim says
+  quiet=yes, and when another thread holds the desk.
+- It records `desk.sh state` and sends `tools/qd0-remote.sh` to the Xbox (`sudo /bin/sh -s`; reads only). That
+  prints every crash log under `/Library`, `/Users/*` and `/var/root`.
+- The cuts happen on the Xbox before anything is copied: the `Host Name:` line goes; `/Users/<name>`, `/var/root`
+  and every account name found in `/Users` become `U`.
+- `tools/qd0-parse.py` then prints only parsed fields for each EXC_BAD_INSTRUCTION entry: file, date, command,
+  codes, and frame 0 (image, address, symbol). Below them it prints a count by command, image and function, and the
+  totals.
+  - It fails when the transfer is not complete (one `=== END n` for n files).
+  - An entry it cannot read is counted as unread, not dropped.
+- The dry run (`tools/qd0dry/run-dry.sh`, made-up entries and a made-up account on a fake tree, under `sh` and
+  `bash`) gives 16 of 16 as designed.
+- On V2's six real entries (the cut copy in a scratch folder) it reads 6 entries, 3 EXC_BAD_INSTRUCTION, 0 unread.
+  Their codes are Tiger's `Code[0]` and `Code[1]` (0x00000002 and the address), and their frame is `av_self_illegal
+  + 0`.
+- **What it gives QD0:** the programs that ended at an illegal word, with dates to match against the desk log's
+  boots, so only `l3t`'s count. Whether the word was a vector word is read afterwards on the G5. 3,298 of the
+  Xbox's 3,301 files have the G5's MD5 (section 7), so the same library at the same function and offset can be
+  read there.
+
 **What follows from the list.**
 
 - **The sittings, at least [i]:** row 232's (2 starts: Q1 to Q5, which give QD1, QD2, QD3 and QD8 once), then a
