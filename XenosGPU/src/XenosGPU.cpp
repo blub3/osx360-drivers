@@ -10,6 +10,7 @@
 #include "XenosGPUClient.hpp"
 #include "XenosSubmitLimit.h"
 #include "XenosPresentPriority.h"
+#include "XenosStallCheck.h"
 
 OSDefineMetaClassAndStructors(XenosGPU, IOService);
 
@@ -516,15 +517,21 @@ void XenosGPU::present(IOTimerEventSource *sender) {
       declareHang((now - _stillSince) / kTimeBasePerMS);
       return;   // the timer is not armed again: no more GPU presentation in this boot
     }
-    // Log the first stall of each run: ring pointers and status after 10 busy ticks (150 ms).
-    if (++_busyRun == 10 && !_stallLogged) {
+    _busyRun++;   // busy ticks in a row, the ring moving or not: the present priority's count (XenosPresentPriority.h)
+    // Log the first stall of each busy run: the read pointer still for kXenosStallMS (0.0.6d15, XenosStallCheck.h).
+    // Through 0.0.6d14 the 10th busy tick wrote it, also on a moving ring (decision 99).
+    if (xenosStallDue(now, _stillSince, kTimeBasePerMS, _stallLogged)) {
       _stallLogged = true;
+      UInt32 writePtr = readReg(kXenosRegCpRbWritePtr), stillMS = (now - _stillSince) / kTimeBasePerMS;
       dumpRegisters("at a stall");             // roadmap E-05: the second start's stall
+      // The tick's pointers first (decision 99's test reads "rptr=0xR wptr=0xW sw=0xS"), then the ones after the dump.
       IOLog("XenosGPU: stall after %lu frames: rptr=0x%04lx wptr=0x%04lx sw=0x%04lx RBBM_STATUS=0x%08lx "
-            "CP_ME_STATUS=0x%08lx CP_STAT=0x%08lx\n", (unsigned long)_frames,
-            (unsigned long)readReg(kXenosRegCpRbReadPtr), (unsigned long)readReg(kXenosRegCpRbWritePtr),
+            "CP_ME_STATUS=0x%08lx CP_STAT=0x%08lx; still %lu ms, busy run %lu, after the dump rptr=0x%04lx "
+            "wptr=0x%04lx\n", (unsigned long)_frames, (unsigned long)readPtr, (unsigned long)writePtr,
             (unsigned long)_ringWrite, (unsigned long)readReg(kXenosRegRbbmStatus),
-            (unsigned long)readReg(kXenosRegCpMeStatus), (unsigned long)readReg(0x47F * 4));
+            (unsigned long)readReg(kXenosRegCpMeStatus), (unsigned long)readReg(0x47F * 4), (unsigned long)stillMS,
+            (unsigned long)_busyRun, (unsigned long)readReg(kXenosRegCpRbReadPtr),
+            (unsigned long)readReg(kXenosRegCpRbWritePtr));
       // Interrupt registers: XenonPE silences unclaimed GPU vector 0x58 by writing CP/RBBM_INT_CNTL.
       IOLog("XenosGPU: stall interrupts: CP_INT_CNTL=0x%08lx CP_INT_STATUS=0x%08lx RBBM_INT_CNTL=0x%08lx "
             "RBBM_INT_STATUS=0x%08lx MASTER_INT_SIGNAL=0x%08lx\n", (unsigned long)readReg(0x1F2 * 4),
