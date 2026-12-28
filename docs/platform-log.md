@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**11:07 (2026-12-28): o1p (row 242) RUNS: GO 11:06:55, the storm to 18:06:55, under platform's quiet claim** (entry below). Next: at the RESULT line, the release with what still runs, the report to the lead, row 242's result. After a hang nothing on the Xbox until the owner's two photos and power cycle.
+**11:10 (2026-12-28): o1p (row 242) RUNS, VOID as written (O3 failed; the lead's word of 11:07: it runs on unchanged as evidence)**: GO 11:06:55, the storm to 18:06:55, under platform's quiet claim (entry below). Next: at the RESULT line, the release with what still runs, one read of the PIR words owed after END, the report to the lead with the row's report as the lead wrote it; then the corrected O3 and its dry run as a new kit version, host only. After a hang nothing on the Xbox until the owner's two photos and power cycle.
 
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
 
@@ -751,12 +751,26 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - D2 HEALTH PASS;
   - the hang watch's fires 0 to 0;
   - GO 11:06:55, the storm to 18:06:55.
-- **O3 FAIL, recorded only (the script goes on by design):** slots 0, 1, 2 read PIR 0, -, 2 with d +496 +0 +610.
+- **O3 FAIL at 11:06:09: the run is VOID as written.** Row 242's void rule, written before the run, names "a start check fails (O1 to O6, ...)". That the script only records an O3 FAIL is the script's behaviour, not the row's rule (the lead, 11:07; corrected here at 11:10). The run goes on unchanged to its limit or a hang; its outcome is evidence with this caveat, and the owner decides how it counts. Slots 0, 1, 2 read PIR 0, -, 2 with d +496 +0 +610.
   - The observer's slots are logical processors 0 to 2. On o1p logical 1 is PIR 1, the observer's own thread, which Tiger does not run, so slot 1 stays empty.
   - The observer's rows and a hang's photo therefore show PIR 0 and PIR 2, not PIR 3.
   - O3's expectation (PIR 0, 2, 3) was my error, and the dry kit's fake had the same wrong mapping, so the dry run could not find it.
-  - P1 (no hang in 420 min) does not depend on it. A hang's holder is still named by the lock word in row 0.
-  - For ks1 (observer PIR 4, Tiger on PIR 0, 1, 2, 3, 5) the slots logical 0, 1, 2 are PIR 0, 1, 2, as in Kc: next17.sh's O3 is not affected.
+  - What P1 measures (a hang or none in 420 min) does not depend on the observer's slots, but the row is void as written all the same.
+  - For ks1 (observer PIR 4, Tiger on PIR 0, 1, 2, 3, 5) O3 expects PIR 0, 1, 2 (`exp3` from RCPUS "1 2 3 5"), which are the slots logical 0, 1, 2, as in Kc: next17.sh's O3 is not affected.
+- **Evidence, independent of O3, that Tiger's five are PIR 0, 2, 3, 4, 5 and the observer is PIR 1** (records in `session-baseline/2026-12-28-o1p/O1/`):
+  - Logical numbers are dense over the thread mask (`XenonSMPLogicalForPIR`, XenonSMP.cpp:107). hw.ncpu is 6 (`OUT/run.log` [S6] "cpus 6/5"), so the mask holds all six PIRs and logical n is PIR n.
+  - That is measured for logical 0 and 2: each Tiger thread writes its own `mfspr PIR` into `pir_of[cpu_number]` at its decrementers (xenon_hw.c:1139). The observer reads those words: `o3.txt`, ObserverSeen "0: pir 0" and "2: pir 2". Logical 2 = PIR 2 holds only if PIR 1 is in the mask.
+  - Logical 1 never took a decrementer: `o3.txt` "1: pir - d 0" in both reads, and `OUT/rec-live.txt` c1=0/0 from five up on (11:06:00 to 11:09:43), while c2 to c5 rose (1173, 1162, 1129, 1639 at 11:09:43).
+  - The starts were logical 2, 3, 4, 5 (`OUT/run.log` "[start 2]" to "[start 5]", avail 2 to 5, "5 RUNNING at 11:06:02").
+  - The observer: XenonHangWatchObserver "pir 1 armed (0 again)", passes 33 to 1062 (`o1.txt`, `o3.txt`). XenonSMP releases a parked thread by its own PIR's mailbox word (each parked thread reads `mfspr PIR`, XenonSMP.cpp:49). The archive's key is XenonHangWatchObserver 1 (`Info.plist.o1p`).
+  - The device interrupts stayed on PIR 0: `d1-show1.txt` and `d1-show2.txt`, open 1,0,0,0,0,0, handled only in the first place, moves 0.
+  - Owed after END, a read only: nothing publishes `pir_of` for logical 3 to 5. The photo's live row shows them (below).
+- **What a hang's photo can show with only PIR 0 and PIR 2 in the observer's slots:**
+  - The lock word in the observer's row 0 still names the holder by its per_proc page, whichever of the five it is. This boot's PerProcTable (`ppt.txt`): 0x00366 logical 0, 0x0139c logical 2, 0x01200 logical 3, 0x01202 logical 4, 0x0120b logical 5. 0x013c1 (logical 1) cannot hold it. So the row's holder criteria (PIR 0, or PIR 2 to 5) can be read as before.
+  - Row 0's passes and phase show whether the observer ran on after Tiger stopped.
+  - Slots 0 and 2 show PIR 0's and PIR 2's last decrementers: whether those two stopped together, and when, against the observer.
+  - For PIR 3, 4 and 5 the observer shows nothing.
+  - Tiger's own live row shows all five. Each thread draws, every 16th decrementer, at column 25 × its own measured PIR: its PIR, a state cell, k/u, SRR0 and LR. PIR 1's group keeps its first text. So the photo gives each thread's place at its last draw, up to 16 decrementers old, with no time.
 
 ## 2026-12-28: ks1's Tiger checks and its run script (the lead's word of 08:51; written 09:02 by `date`)
 
