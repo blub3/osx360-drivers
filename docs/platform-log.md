@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:39 (2026-12-28): K and Kb NO GO; row 235 ends without a run.** Kb failed D0 (refused 1, left by K's end path). The Xbox is released on one processor. A next K needs a fresh boot and the owner's words (entry below).
+
 **06:32 (2026-12-28): K NO GO at the start** (H1: this boot lost its early kernel lines). K2 is prepared and waits for the lead's word (entry below). Row 202 is judged: B.
 
 **04:2x (2026-12-28): I2 HUNG after 249.7 min** (entry below). Open: the owner's photos (A or B), the 2-minute look after the power cycle, row 235's kit (the runner without the move, dry run) if the lead wants K.
@@ -714,6 +716,19 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: Kb NO GO at D0; row 235 ends without a run (06:37 to 06:39 by `date`)
+
+- **The word:** the lead's desk note of 06:37:05, GO for Kb with `r3-start-k.sh` `b0e149cd` (decision 92), on the owner's words of 06:16:46 and 06:22:44.
+- **The start:** quiet claim, the announcement, 5 s, and Kb started at 06:38:15. O6, O4, O1 (`NO_ARM=1`, passes 4204 to 4220) and O2 passed.
+- **D0 FAILED at 06:38:56:** device PIR 0 and handled 139,508 were fine, but d26 reads moves 0, **refused 1**, where D0 wants a fresh boot's 0. Nothing was started (RESULT NOT STARTED, exit 2), and no end path ran.
+- **The cause, my miss:** K's end path at 06:27 sent `devirq 0` after its refused start. d26 answered "no change: the devices are there already" and counted it as refused, and that count stays for the boot. K's `back.txt` showed "refused 1", and I did not check D0's judge against that state before Kb. H1 from the live watch was never reached.
+- **By the lead's rule** a second NO GO ends it on one processor: no third attempt without the owner.
+- **Left, released at 06:39** (the desk's release names it): the i2 boot of 06:20:35 on one processor, no load, the device interrupts on PIR 0 (refused 1), marks parts 15, the observer armed on PIR 4 (checks 842, fires 0), HEALTH PASS at 06:27. Platform did not touch the stick (default i2).
+- **For a next K (proposal, with the owner's words):**
+  - a fresh i2 boot, by a power cycle and eject start;
+  - `r3-start-k.sh` `b0e149cd` for H1 if the boot lines are lost again (the original H1 if they are there);
+  - `next14.sh` changed so that a start refused before five are up sends `devirq show`, never `devirq 0`. Then a refused start leaves D0's counters as the boot made them.
 
 ## 2026-12-28: Kb, K's second attempt, prepared to the lead's decision 92 (06:33 to 06:36 by `date`; host only)
 
