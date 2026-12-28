@@ -10,6 +10,22 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 15:25 to 15:26: row 247 on `pp2`: P10 HELPS against row 215; the run FAIL by P5 (part 2's line)
+
+- After gpu's release of 15:24 (row 241 part 2 done, 16.7 fps, P 60.0, no harm; the App GLD removed) and my look (0
+  Quake processes). `pp2-run2.sh` `5618ac4e` from the frozen copy, once, 15:25:05 to 15:25:39, under gpusys's claim.
+- `pp2-judge2.sh`: "HELPS, against an older base (row 215)". `pp2-run2.sh`: "pp2 run: FAIL", by P5 only.
+- At 7,680 words: 36.5 frames a second, 36.5 ms, 4.03 s (run 1: 37.8, 36.6 ms, 4.05 s; the control 19.7, 243.9 ms).
+  At 4,096 words: 65.9, 15.2 ms, 1.69 s. 3,000 of 3,000 batches completed.
+- The two new checks did their job:
+  - (a) PASS: gs1-submit exit 0, its last line PASS, no WATCHDOG line.
+  - (b) start lines 0: P1 NOT SHOWN, and the counter rose 62 to 117: PASS.
+- P5 FAIL: "15:22:01 full screen attach refused for pid 1081: XenosGPUFullScreenTest is not true". That is gpu's App GLD
+  in part 2, which its Q2 requires. Part 1's P5 assumed no GLD client had run on the boot; the repetition after part 2
+  could not pass it. Told the lead at 15:25.
+- Seen, judged by no criterion: three "refused a batch of 98 words: reason 9 at word 52" lines (15:11:44, 15:23:40,
+  15:25:30). Each fell during a health suite run; what sends that batch is not known.
+
 ## 2026-12-28, 15:16 to 15:20: decision 100: row 241's part 1 stands as printed; row 247 repeats it with two checks put right
 
 - Decision 100 (the lead 15:16): the row's words do not override the two script lines after the run.
@@ -2150,8 +2166,8 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 247 next, after gpu's part 2 has released and the
-   AppG is removed: `pp2-run2.sh --run` then `pp2-judge2.sh`, from `gpu-work/gpusys-pp2-frozen/`. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 247 ran 15:25: the judge HELPS against row 215, the run FAIL by P5
+   (part 2's refusal line); the lead names the outcome. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
