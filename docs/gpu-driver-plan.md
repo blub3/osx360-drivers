@@ -218,10 +218,17 @@ Newest first.
   second, pictures equal. The diagnostic on the demo's start: 34 NO_CLEAR Apple frames, 33 of them check 2 (the depth test
   without a depth clear in the frame), 1 check 5. The G5's three passes on 69cb7067 run beside it.
 - main 01045e1 merged into gpu/xenos-driver (c50df83a) and gpu/queue-same (376034a0); XenosAccel taken as main has it.
-- Next step (20:49): (1) record one of the demo's NO_CLEAR frames (`record 20`, a demo round) and replay it on this computer
-  with raster-replay naming the check and the drawing: the state behind NO_CLEAR shown on the host before any fix; (2) the
-  owner's next play with r53d, KEEP 1 (frozen dplay1) and a recorded frame from the stuck stretch, on the owner's words;
-  (3) the G5's passes on 69cb7067 into row 256.
+- **Row 257 RAN 20:52:24 to 20:54:16 (row 256 plus `record 21`): E1 to E5 PASS**, 28.1 fps. The replay of frame 21 on the
+  G5 (raster-replay 6a9508fd) gives answer 13 "(the same)": a loading frame of 198 2D quads, all at window depth 0, no clear;
+  16 with the depth test GL_LEQUAL and depth writes off (Quake 3's scripted 2D shaders). LEQUAL at depth 0 passes for every
+  stored depth.
+- **GLD r53e (a42f6522 on gpu/queue-same): conf `depthfree on`, off by default**: where the frame has no depth clear (checks
+  2 and 3), a test with writes off and GL_ALWAYS, or GL_LEQUAL with every vertex at window depth exactly 0, is dropped;
+  everything else refused as before. Host test-raster PASS (three passes, 424,640 / 424,660 / 424,465 checks; 111 random
+  drawings against the GL rule); test-app-conf PASS. G5 build started 21:06.
+- Next step (21:07): (1) r53e's G5 products and passes; (2) row 258, r53e's demo round with `depthfree on` (capture 20 is a
+  loading frame: its picture checks the change); (3) the owner's next play with r53d or r53e, KEEP 1 (frozen dplay1),
+  on the owner's words; (4) the G5's passes on 69cb7067 into row 256.
 
 ### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
 
