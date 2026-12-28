@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
+
 **08:49 (2026-12-28): d28 built for a later night** (entry below; queue row 243, entry `ks1`, proposed): `XKS1.MKE` `2e84c848…`, Tiger's checks prepared, not run (only at a boot, on the lead's word). Next: o1p (row 242) on the owner's own words; then, before `ks1`'s night, its run script from `next15.sh` with the S0 check, and its dry run.
 
 **08:24 (2026-12-28): Kc's look done and o1p's Tiger checks PASS 1 to 4** (entry below); the desk released 08:23:52. Next: o1p (row 242) when the owner gives their own words for five as PIR 0, 2, 3, 4, 5; the lead has the entry prepared (O1P.ELF, stick-o1p.sh, not staged).
@@ -730,6 +732,31 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: ks1's Tiger checks and its run script (the lead's word of 08:51; written 09:02 by `date`)
+
+- **Tiger's checks of `XKS1.MKE`:** `ks1-tiger-check.sh` `3b308463`, PASS 1 to 4 on `mf3` (the boot of 08:15:57; output `session-baseline/2026-12-28-ks1/ks1-tiger-check-2026-12-28.txt`, `eb8221e7`) [measured]:
+  - both archives on the Xbox by MD5;
+  - Tiger's `mkextunpack`: 8 kexts each, 7 identical, XenonPlatform d28 with `Info.plist.ks1` and d26 with `Info.plist.i1`;
+  - `kextload -n -t -z`: exit 0, "appears to be valid";
+  - both links exit 0, no undefined symbol: XKS1's `XenonPlatform.sym` 223,680 bytes (XI2's 219,164), `com.apple.kernel.6.0.sym` 184,532.
+- **The claim:** 08:51 to 08:51:55, not quiet. kextstat's 9 project drivers were the same before and after; nothing was loaded; the logger watch-26 was untouched. New on the disk: `~/osx360-platform/ks1`.
+- **The run script:** `next17.sh` `ce0fe8ef` = `next16.sh` (`cac6df98`) with these changes:
+  - PROFILE `ks1`, G5DIR `.../2026-12-28-ks1`, OBSPIR 4 (Kc's observer);
+  - before anything, `XenonHangWatchStamps` must read "3: ..." (d27 and older have no such property);
+  - S0 right after O4/O1/O2, from two reads 2 s apart: "3: Tiger's threads drawing, the observer armed;" and the observer's stamps rising by at least 50 a second, timed by the stamps' own time base. Else NOT STARTED (S0);
+  - T1's reads of `XenonHangWatchStamps` and `XenonHangWatchLive` every `STAMPEVERY` s (600) into `stamps.txt`;
+  - `s0.txt` and `stamps.txt` go to the G5 with the rest.
+  - The helpers were copied from the o1p folder, identical (30 files). `ks1.MD5SUMS` holds 42 files.
+- **Dry runs:** `session-baseline/2026-12-28-ks1dry`, `run-dry-17.sh` `da1f2d70`, the fake ssh `62291f51`; 8 of 8 as intended, twice (the second after `STAMPEVERY` was made settable):
+  - pass: the storm to its end, 60 bursts, O3 PIRs 0 1 2, D0 PASS, the way back reads PIR 0. With `STAMPEVERY=30` there were five T1 reads 30 s apart, and `stamps.txt` was in the G5 upload;
+  - hang: STOP after 15 bursts;
+  - r3refuse: no storm, the way back, HEALTH PASS;
+  - nostamps (a d27 boot), obs1 (an o1p boot), rcpus4 (RCPUS holds PIR 4): FAIL, nothing done, 2 or 3 ioreg reads only;
+  - slow (20 stamps a second), notarmed: NOT STARTED (S0), after O6's parts and the arm, as the other O checks; no move, no storm, no processor started.
+  - In every case 0 `devirq 0` and 0 `devirq 3` were sent.
+- `s0check` was also unit-checked on four made-up read pairs: pass, too slow, not armed, one read missing.
+- **Row 243** now holds the checks, the script, the start command and the lead's prepared entry (`KS1.ELF` `ae4f7275…`, menu `2ff6315f…`, `stick-ks1.sh`, rehearsed 08:50).
 
 ## 2026-12-28: d28, the stamp row, built for a later night (the lead's word of 08:30; host only; written 08:49 by `date`)
 
