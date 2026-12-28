@@ -328,7 +328,7 @@ static int ready(uint32_t pictureBytes) {
     }
     note("app client", clientState == 1, 0);
     if (clientState == 1 && conf.submitKernel) {      /* r46p (A2): the kernel's XenosGPUSubmitWords, 4,096 without it */
-      partWords = xenos_submit_words(&client);
+      partWords = xenos_app_fs_words_cap(xenos_submit_words(&client), conf.fsDropCap, fsState == 1);   /* r53 */
       if (!conf.count && !conf.splitWords) xenos_raster_strip_limit = partWords;   /* r50f: under `split` C does not refuse */
       note("app submit words", partWords, xenos_raster_strip_limit);
     }
@@ -392,7 +392,7 @@ static int screenCall(void *ctx, uint32_t operation, uint32_t argument, uint32_t
 static void wordsAgain(void) {
   uint32_t now;
   if (!conf.submitKernel || clientState != 1) return;
-  now = xenos_submit_words(&client);
+  now = xenos_app_fs_words_cap(xenos_submit_words(&client), conf.fsDropCap, fsState == 1);   /* r53 */
   if (!xenos_app_fs_words_changed(partWords, now)) return;
   partWords = now;
   if (!conf.count && !conf.splitWords) xenos_raster_strip_limit = partWords;
@@ -410,9 +410,9 @@ static int ended(uint32_t why) {
   uint32_t status = 0;
   note("app fullscreen ended", why, fsFrames);
   xenos_screen(&client, kXenosGPUScreenStatus, 0, &status);   /* r52 (c1): a status of 0 ends libxenos's attached number */
-  wordsAgain();
   fsState = ++fsAgain > kFsAgainMost ? -1 : 0;
   fsSeen = (uint32_t)conf.fullScreen;                /* no second wait for the N-th frame */
+  wordsAgain();                                      /* r53: after the state, so a cap applies again while not attached */
   return 0;
 }
 
@@ -439,6 +439,31 @@ static int failedAnswer(const char *what, uint32_t kr, uint32_t a, uint32_t b) {
   return 0;
 }
 
+/* r46v, as a function since r53: the full screen's buffer and the attach (1 if attached; on a refusal the full screen is
+   given up for the run, as before). Called on the N-th GPU frame, and under `fsdrop` on a frame dropped for its size. */
+static int fsAttach(void) {
+  kern_return_t kr;
+  if (fsBuffer.size == 0 && xenos_alloc(&client, kFsBytes, &fsBuffer) != KERN_SUCCESS) {
+    memset(&fsBuffer, 0, sizeof fsBuffer);
+    fsState = -1;
+    note("app fullscreen no memory", kFsBytes, 0);
+    return 0;
+  }
+  kr = xenos_screen(&client, kXenosGPUScreenAttach, kXenosFullScreenAttach, &fsBack);
+  if ((uint32_t)kr == kFsBusy && fsAgain > 0) return 0;   /* r46w: the way back of the last end is not done: the next frame */
+  if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen attach refused", (uint32_t)kr, fsBack); return 0; }
+  if (!xenos_app_fs_back_ok(fsBack)) {             /* r52 (b1): 0 or not 4 KiB aligned is no back buffer (K10: a fence number) */
+    fsState = -1;
+    note("app fullscreen attach no buffer", fsBack, fsAgain);
+    fsRelease();
+    return 0;
+  }
+  fsState = 1;
+  note("app fullscreen attached", fsBack, fsAgain);
+  wordsAgain();                                      /* r52 (c1) */
+  return 1;
+}
+
 /* r46v: picture (the frame just drawn, tiled ARGB, width x height, rows top) onto the full screen; 1 if presented */
 static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height) {
   Xenos2DSurface src, dst;
@@ -449,26 +474,7 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
   kern_return_t kr;
   if (fsState < 0) return 0;
   if (fsState == 0 && ++fsSeen < (uint32_t)conf.fullScreen) return 0;   /* attach at the N-th GPU frame (after the level load) */
-  if (fsBuffer.size == 0 && xenos_alloc(&client, kFsBytes, &fsBuffer) != KERN_SUCCESS) {
-    memset(&fsBuffer, 0, sizeof fsBuffer);
-    fsState = -1;
-    note("app fullscreen no memory", kFsBytes, 0);
-    return 0;
-  }
-  if (fsState == 0) {
-    kr = xenos_screen(&client, kXenosGPUScreenAttach, kXenosFullScreenAttach, &fsBack);
-    if ((uint32_t)kr == kFsBusy && fsAgain > 0) return 0;   /* r46w: the way back of the last end is not done: the next frame */
-    if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen attach refused", (uint32_t)kr, fsBack); return 0; }
-    if (!xenos_app_fs_back_ok(fsBack)) {           /* r52 (b1): 0 or not 4 KiB aligned is no back buffer (K10: a fence number) */
-      fsState = -1;
-      note("app fullscreen attach no buffer", fsBack, fsAgain);
-      fsRelease();
-      return 0;
-    }
-    fsState = 1;
-    note("app fullscreen attached", fsBack, fsAgain);
-    wordsAgain();                                    /* r52 (c1) */
-  }
+  if (fsState == 0 && !fsAttach()) return 0;
   if (!xenos_2d_surface_init(&src, pictureGpu, width, height) || !xenos_2d_surface_init(&dst, fsBack, kFsWidth, kFsHeight)) return 0;
   dst.format = XENOS_2D_SCANOUT;
   inner = width * kFsHeight / height;                /* the frame's shape at the screen's height */
@@ -670,6 +676,11 @@ static int draw(uint32_t context, XenosRaster *r) {
          first and every 60th: the frames so dropped, the fullest strip's words, its strip */
       static uint32_t over;
       if (over++ % 60 == 0) note("app frame over a submission", over, most | at << 24);
+      /* r53 (`fsdrop`): this frame counts toward `fullscreen N`; when the attach is due it comes now, without a picture, and
+         the next frame is built with the attached client's words (c1). Not with the presenter thread (its own attach). */
+      if (conf.fsDrop && conf.fullScreen && conf.rowsTop && !conf.presentThread && fsState == 0 &&
+          xenos_app_fs_attach_on_drop(1, fsState, ++fsSeen, (uint32_t)conf.fullScreen) && fsAttach())
+        note("app fullscreen attached on a dropped frame", partWords, fsSeen);
       last.valid = 0;                                  /* the drawable keeps the last picture, but no frame of it is known */
       result = 0;
       goto done;

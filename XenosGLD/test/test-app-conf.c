@@ -309,6 +309,16 @@ int main(void) {
          "r46v: fullscreen 300", (long)c.fullScreen, 300);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfullscreen 0\n", P, &c) == XAC_BAD_LINE,
          "r46v: fullscreen 0 refused", (long)c.fullScreen, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.fsDrop == 0 && c.fsDropCap == 0,
+         "r53: fsdrop off by default", (long)c.fsDrop, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop on\n", P, &c) == XAC_OK && c.fsDrop == 1 && c.fsDropCap == 0,
+         "r53: fsdrop on", (long)c.fsDrop, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 4000\n", P, &c) == XAC_OK && c.fsDrop == 1 && c.fsDropCap == 4000,
+         "r53: fsdrop 4000", (long)c.fsDropCap, 4000);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 999\n", P, &c) == XAC_BAD_LINE,
+         "r53: fsdrop 999 refused", (long)c.fsDropCap, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 15361\n", P, &c) == XAC_BAD_LINE,
+         "r53: fsdrop 15361 refused", (long)c.fsDropCap, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nrecord 20\n", P, &c) == XAC_OK && c.record == 20,
          "r46s: record 20", (long)c.record, 20);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nrecord 0\n", P, &c) == XAC_BAD_LINE,

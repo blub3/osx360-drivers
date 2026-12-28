@@ -87,6 +87,9 @@ typedef struct {
   int beginDraw;                     /* r49: "begin draw|clear" (default clear): with background, a frame begins at its first drawing too */
   uint32_t acceleratedBit;           /* r50e: "accelerated 0x2|0x100|0x2000|off" (default off): AGL_ACCELERATED (73) dropped from the
                                         chooser's list and this bit ORed into the renderer's and the formats' flags (the bit search) */
+  int fsDrop;                        /* r53: "fsdrop on|off|N" (default off): dropped frames count toward `fullscreen N` and the attach
+                                        may come on one; N (1000 to 15360) also caps the words at N while not attached (a test aid) */
+  uint32_t fsDropCap;                /* r53: that N, 0 for none */
   uint32_t fsFormatBit;              /* r50i: "fsformat 0xBIT|off" (default off; one bit, 0x1 to 0x80000000): AGL_FULLSCREEN (54) dropped
                                         from the chooser's list (Apple's renderer finds no format with it, row 220) and this bit ORed
                                         into the renderer's and the formats' flags (the full-screen bit search, row 227) */

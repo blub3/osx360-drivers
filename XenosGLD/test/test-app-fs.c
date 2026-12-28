@@ -48,6 +48,18 @@ int main(void) {
   CHECK(xenos_app_fs_words_changed(7680, 15360));
   CHECK(xenos_app_fs_words_changed(15360, 7680));
   CHECK(!xenos_app_fs_words_changed(7680, 7680));
+  /* r53: fsdrop */
+  CHECK(xenos_app_fs_attach_on_drop(1, 0, 30, 30));
+  CHECK(xenos_app_fs_attach_on_drop(1, 0, 31, 30));
+  CHECK(!xenos_app_fs_attach_on_drop(1, 0, 29, 30));
+  CHECK(!xenos_app_fs_attach_on_drop(0, 0, 30, 30));
+  CHECK(!xenos_app_fs_attach_on_drop(1, 1, 30, 30));
+  CHECK(!xenos_app_fs_attach_on_drop(1, -1, 30, 30));
+  CHECK(!xenos_app_fs_attach_on_drop(1, 0, 30, 0));
+  CHECK(xenos_app_fs_words_cap(7680, 4000, 0) == 4000);
+  CHECK(xenos_app_fs_words_cap(15360, 4000, 1) == 15360);
+  CHECK(xenos_app_fs_words_cap(7680, 0, 0) == 7680);
+  CHECK(xenos_app_fs_words_cap(3000, 4000, 0) == 3000);
   CHECK(!xenos_app_fs_words_changed(7680, 0));
   printf("test-app-fs: %s (%d checks, %d failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;

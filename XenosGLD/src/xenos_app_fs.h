@@ -60,4 +60,17 @@ static inline int xenos_app_fs_words_changed(uint32_t inUse, uint32_t now) {
   return now != 0 && now != inUse;
 }
 
+/* r53 (conf `fsdrop`, decision 104): a frame dropped for its size counts toward `fullscreen N` too, and the attach may come on
+   such a frame (before r53 only drawn frames counted, so a map whose frames were all dropped never attached: row 238 (2)).
+   1 when the attach is due: on, not attached yet, and the frames seen (this one counted) at least N. */
+static inline int xenos_app_fs_attach_on_drop(int on, int state, uint32_t seen, uint32_t at) {
+  return on && state == 0 && at != 0 && seen >= at;
+}
+
+/* r53 (`fsdrop N`, a test aid): the words a frame may use while not attached capped at N, so the demo's frames drop before
+   the attach as the map's do at 7,680; attached, the kernel's number as before. A cap of 0 changes nothing. */
+static inline uint32_t xenos_app_fs_words_cap(uint32_t words, uint32_t cap, int attached) {
+  return cap != 0 && !attached && words > cap ? cap : words;
+}
+
 #endif

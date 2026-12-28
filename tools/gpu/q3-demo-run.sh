@@ -47,6 +47,9 @@ if [ "$MENU" != 0 ]; then CONF="$CONF;capture 1400"; fi
 case ${Q3_DEMO_STREAMS:-0} in 0) ;; 1) CONF="$CONF;streams shared";; *) echo "Q3_DEMO_STREAMS 0 or 1"; exit 2;; esac
 # Q3_DEMO_QUEUE=same (App GLD r51a, gpu/queue-same): the conf word `queue same` (a drawing with the last queued drawing's
 # state goes without it; off by default); full: the word `queue full` written out
+# Q3_DEMO_FSDROP=on|N (r53, decision 104's night): the conf word `fsdrop`: dropped frames count toward the attach; N (1000 to
+# 15360) also caps the words at N while not attached, so the demo's frames drop before the attach as the map's do.
+case ${Q3_DEMO_FSDROP:-} in "") ;; on) CONF="$CONF;fsdrop on";; [1-9][0-9][0-9][0-9]|1[0-5][0-9][0-9][0-9]) CONF="$CONF;fsdrop $Q3_DEMO_FSDROP";; *) echo "Q3_DEMO_FSDROP on or 1000 to 15360"; exit 2;; esac
 case ${Q3_DEMO_QUEUE:-} in "") ;; same) CONF="$CONF;queue same";; full) CONF="$CONF;queue full";; *) echo "Q3_DEMO_QUEUE same or full"; exit 2;; esac
 # Q3_DEMO_SPLIT=N (r50f, the lead's order received after 05:55): the conf word `split N` (500 to 7680 words; off by default).
 case ${Q3_DEMO_SPLIT:-0} in 0) ;; [5-9][0-9][0-9]|[1-7][0-9][0-9][0-9]) CONF="$CONF;split $Q3_DEMO_SPLIT";; *) echo "Q3_DEMO_SPLIT 500 to 7999"; exit 2;; esac
