@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:49 (2026-12-28): d28 built for a later night** (entry below; queue row 243, entry `ks1`, proposed): `XKS1.MKE` `2e84c848…`, Tiger's checks prepared, not run (only at a boot, on the lead's word). Next: o1p (row 242) on the owner's own words; then, before `ks1`'s night, its run script from `next15.sh` with the S0 check, and its dry run.
+
 **08:24 (2026-12-28): Kc's look done and o1p's Tiger checks PASS 1 to 4** (entry below); the desk released 08:23:52. Next: o1p (row 242) when the owner gives their own words for five as PIR 0, 2, 3, 4, 5; the lead has the entry prepared (O1P.ELF, stick-o1p.sh, not staged).
 
 **08:21 (2026-12-28): Kc's photo judged: K1 as written, but no holder, and the observer stopped with Tiger within one pass** (entry below). The desk is the lead's (the way back to mf3 on the owner's word of 08:02:58). Next: the read-only look on the mf3 boot under a claim of my own, then ONE report to the lead; o1p (row 242) only with the owner's own words.
@@ -728,6 +730,32 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: d28, the stamp row, built for a later night (the lead's word of 08:30; host only; written 08:49 by `date`)
+
+- **What it is:** XenonPlatform 0.0.5d28, `platform/hw1-hangwatch` `62f8984`, behind the key `XenonHangWatchStamps`: 1 Tiger's threads, 2 the observer, 3 both. Absent or 0 means no row, d27's keep span and one wait piece.
+  - One more text row sits at the keep span's top (`xhw_stamp_top`; `xhw_keep_extra` counts it): at 720p pixel row 592, above the observer's four rows, which stay where they were.
+  - Per PIR p, from column 25p: "<p> s <stamp>", the time base's bits 16 to 47 as 8 hex digits (1.314 ms a unit, wrapping after 65 days). It shows '-' until the first stamp.
+  - Tiger's threads draw it in `xhw_live_pc`, with the PC field, from the decrementer's own time base (the hook's tear-free read, now passed in). Only changed digits are drawn, by `xenonStampGlyph` (`XenonPE_Panic.cpp`). The time counts in `XenonHangWatchLive`.
+  - The observer cuts its wait into pieces of at most 10 ms (`obs_sub_iv`, 498,750 ticks) and draws its stamp between them in its own PIR's group (`obs_stamp`). The block's new words come after `fontcopy`.
+  - `XenonHangWatchStamps` (the property) reads the value, the state of both parts, and the observer's stamp count and latest stamp. The boot line keeps its prefix `Hang watch d24 (`, which the run scripts match, and adds `d28 stamps <n>`.
+- **Host [measured]:**
+  - XHW TEST PASS, 0 failures, with section 14 new. It checks the stamp's bits and digits, the rows at 720p and 1080p, Tiger's draw on the 16th decrementer (changed digits only, in the cost; none while the row is off; d27's PC draws without it), the observer's stamp read back from a 1280x720 scanout (changed digits only, nothing outside its 8 cells), the wait's 17 pieces summing to the pass (one without the stamp), and the layout.
+  - Three mutations each fail it: every digit redrawn in Tiger's draw, the pieces ignoring the stamp interval, every digit redrawn in the observer's draw.
+  - 27 offsets of the observer's block, the state and the mark are the same as d27's.
+- **G5 [measured]:** two clean builds (`d28a`, `d28b`; gpu's `test-raster` ran on the other processor) give `e97d1bd0da2086253d06c9264955f1c4`, 295,172 bytes, 0 warnings.
+  - 502 imports, the list identical to d27's; no 64-bit division.
+  - `xenon_hw_obs.o` has no relocation. `xhw_obs_main` makes no call (0 `bl`, one `bctr`, the stop path's) and holds 2 `mftbu`.
+  - Its copied code is 7,776 bytes (d27: 6,552) of the 8,176 allowed. The arm refuses more.
+- **The archive:** `XKS1.MKE` `2e84c8486d58a5d1376d4d82ecc30ab9`, 510,464 bytes (`session-baseline/2026-12-28-ks1/`, `ks1.MD5SUMS`; `mk-xks1.py` `bad8cad7`).
+  - It is `XI2.MKE` with only XenonPlatform changed: d28, and XI2's plist with `XenonHangWatchStamps` 3 added after `XenonHangWatchProbe` (`Info.plist.ks1` `986f8cb0`). The observer stays PIR 4: Kc's layout.
+  - The other 7 kexts are byte-identical, by the script and by Leopard's `mkextunpack` on the G5 (`ks1-mkext`).
+- **Tiger's checks, prepared:** `ks1-tiger-check.sh` `3b308463` (from o1p's; XI2 as the control). Sandbox dry run (`session-baseline/2026-12-28-ks1tdry`): pass PASS 1 to 4 with 13 contacts; a wrong file STOP with 0; without the desk REFUSED with 0. It runs only at a boot, on the lead's word.
+- **The cost and the rate** (queue row 243, which the lead asked to state them): about 2.25 digits a draw at 676 ticks each [measured per glyph on hw18 R2], so about 30 µs every 16th decrementer: 1.9 µs per decrementer averaged, 0.39 to 0.48 ms a second (28 to 34 % on the live row's 1.4).
+  - That the draw changes the hang's rate cannot be excluded [i]. The live row's own effect was never measured: it has been in every run since `hw18`.
+  - So a stamps run is a picture run, compared on its rate only with stamps runs; not o1p.
+- **Proposed:** queue row 243, entry `ks1` (Kc's layout, five as PIR 0, 1, 2, 3, 5, up to 120 min). The criteria S0, S1 (R1 to R3) and T1 are written there. Owed before its night: a run script from `next15.sh` with an S0 check, its dry run, Tiger's checks, and the lead's `KS1.ELF` and stick script.
+- **Also:** row 242 now has the table's seven columns; it had three.
 
 ## 2026-12-28: a record that tells a common stop from the observer's own (the lead's question of 08:25; proposed, not built; written 08:27 by `date`)
 
