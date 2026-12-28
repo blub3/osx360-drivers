@@ -10,7 +10,42 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-28, 16:00 to 16:15: decision 102: the log on gpusys/log; Tiger's bash and the kill; the old branch's inventory
+## 2026-12-28, 16:07 to 16:11: gpusys/accel-surface-log, a merge proposal for a later day (the lead's order after 16:06)
+
+- **The branch:** gpusys/accel-surface-log from main `f6f902e`, five new commits, pushed (`db78d43`).
+  - `e2f749f`: the per-client log budget (from `62eae80`).
+  - `37ddff9`: the surface log behind `XenosAccelSurfaceLog`, off by default (from `575068e`).
+  - `9bfd083`: `xal-tiger-check.sh` (from `e21113e`).
+  - `10ced19`: `accel-values.c` (from `27a5231`).
+  - `db78d43`: `gs1-part0.sh` (from `30ab9c6`).
+  - The ten files equal gpusys/a1-submit-words `96879c4`'s; nothing else differs from main; the privacy search is 0.
+- **Host:** test-surface 93,430 checks and test-client 6,323 checks, 0 failures (`XenosAccel/test/test-client.sh`).
+  `xal-tiger-check.sh` and `gs1-part0.sh` pass `bash -n`. `gs1-part0.sh --dry` prints its plan; `xal-tiger-check.sh
+  --dry` stops until gpusys holds the desk, as written. 0 real ssh calls.
+- **G5:** a clean build of XenosAccel from `git archive db78d43` in `~/osx360-build/gpusys/xal3-src`, the SDK linked as
+  for `xal-src`. make exit 0, one warning (as on 12-15).
+  - Executable `633a9d6d0deb443a008b0c8fef4f1916`, 86,476 bytes: byte for byte the one built from `575068e` on 12-15.
+  - Built plist `7718d8cb`, equal to that build's.
+- **The hardware test that covers it: queue row 170, PASS**, on `sl1` on 12-15 (16:34 to 17:00).
+  - The archive was `XSL1.MKE` `9ecca299`: XL3S.MKE `e50f827d` with only XenosAccel replaced, by this executable
+    `633a9d6d` and XL3S's plist with CFBundleVersion 0.0.5d1, `XenosAccelSurfaceLog` true and
+    `XenosAccelSurfaceLogLines` 1500.
+  - That run showed the surface log on and the 8-line budget used up (16:53:29). HEALTH PASS twice; no panic or hang.
+- **Not covered:** the same executable with the key OFF (no `XenosAccelSurfaceLog` in the plist), which is what a
+  default archive would carry. It has not run on the Xbox. Against main's XenosAccel (`l3s`'s `2b786aec`) it differs
+  only by the budget: per-client lines stop after 8 (`XenosAccelLogLines`, 8 if absent).
+  - The test archive a new row would need, one kext changed: the default's XL3S.MKE `e50f827d` with only XenosAccel
+    replaced by `633a9d6d` and XL3S's XenosAccel plist with only CFBundleVersion 0.0.5d1. Not built; nothing staged.
+  - Pass criteria to write before such a run: XenosAccel 0.0.5d1 loaded; no "surface log" line; the budget's "8
+    per-client lines written, the rest left out" line after the eighth; the desktop, a level 2 session and HEALTH as on
+    the default.
+- **Times corrected:** the headers of the two entries before this one were estimates (16:00 to 16:15, 15:57 to
+  16:10); now from the commits' times (16:03 to 16:07; 15:57 to 16:02).
+- **Correction to the inventory of 16:03 to 16:07:** main's XenosAccel has NONE of the budget, not only the query half.
+  `62eae80`'s message says gpu/main-r19 put main's XenosAccel back for the tested archives. I told the lead the wrong
+  half in my line after 16:06:38; corrected in the line of 16:11.
+
+## 2026-12-28, 16:03 to 16:07: decision 102: the log on gpusys/log; Tiger's bash and the kill; the old branch's inventory
 
 - **The log moves (decision 102, b).** It is on gpusys/log from main `f6f902e` since `7c58d2c`. That commit carries
   `docs/gpusys-log.md` exactly as at gpusys/a1-submit-words `96879c4`, which holds the log's history commit by commit.
@@ -40,8 +75,8 @@ Newest first. Clock times from `date`.
       with it on `sl1` on 12-15.
     - `e21113e`: its Tiger check, `xal-tiger-check.sh`.
     - `27a5231`: the read-only reader `accel-values.c`.
-    - `62eae80` (12-14): the query client's part of the per-client log budget. Main's `9a0b61b` brought only
-      XenosAccel.cpp/.hpp's part, so main's `XenosAccelQuery.cpp` still logs without `logLine()` (two lines).
+    - `62eae80` (12-14): the per-client log budget (wrongly written here at first as its query part only; main has
+      none of it: the correction of 16:11).
       `62eae80` is also on gpu/xenos-driver and gpu's other branches.
   - docs (4): 3 added by main. 1 is gpu's (`docs/gpu-driver-plan.md`, last `f6b0657`, on gpu's branches).
   - The rest, behind main only: `README.md` and 1 libxenos file, both held by main. Also `XenosGLD/make-gld.sh`, gpu's
@@ -51,7 +86,7 @@ Newest first. Clock times from `date`.
   - So, to propose on a clean branch later: my XenosAccel commits (`575068e` with `e21113e`, `27a5231`, `62eae80`) and
     `30ab9c6`. Everything else is behind main or is gpu's and on gpu's branches.
 
-## 2026-12-28, 15:57 to 16:10: main f6f902e (0.0.6d12 to 0.0.6d14 merged); the pp2 script fixes on gpusys/pp2-scripts
+## 2026-12-28, 15:57 to 16:02: main f6f902e (0.0.6d12 to 0.0.6d14 merged); the pp2 script fixes on gpusys/pp2-scripts
 
 - The owner's "Yes, merge it" (15:57:06, by the lead): gpusys/present-priority `b838541` is in main as `f6f902e`.
 - Main merged into gpusys/submit-free-race: `cefa416`, its tree equal to main's, pushed.
@@ -2265,9 +2300,9 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). The log is on gpusys/log (decision 102). gpusys/pp2-scripts `7477337` (the pp2
-   script fixes, the kill tried on Tiger's bash) waits for the lead. My XenosAccel work not in main (`575068e`, `e21113e`,
-   `27a5231`, `62eae80`) and `30ab9c6` can go on a clean branch from main when the lead asks. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Two branches wait for the lead: gpusys/pp2-scripts `7477337` (the pp2 script
+   fixes) and gpusys/accel-surface-log `db78d43` (row 170 covers its executable with the key on; the key off would need a
+   row with one kext changed). Neither touches tonight's fo11 rows. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
