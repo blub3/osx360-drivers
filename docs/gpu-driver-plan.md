@@ -194,6 +194,14 @@ Newest first.
   xenos_raster.c (stencil 347, depth 389 and 393, background 583, frame end 803); the log does not say which.
   - Host first: name the check in the "app apple frame" line (one more word), and see whether a GLD that misses the end can
     learn it between frames (the screen's status), so a stuck start attaches again.
+  - How "attached in the menu at 5.9 s" fits row 250's "the menu's frames never take the GPU path": row 250's reading
+    holds for its scripted runs (the demo's conf with hide window and the capture words; `+wait 300`): 1 GPU frame of the
+    first 10 s in both steps, Apple's frames after. In the play the first seconds differ: 65 GPU frames of the first 10 s in
+    the first start and 19 in the second, then NO_CLEAR in both. `fullscreen 30` was reached only in the first start (the
+    attach at 5.9 s, frame 30 of the GPU path); after frame 68 the menu went Apple's as in the second start. So the menu
+    is Apple's in all four starts after its first seconds; the first start differs by those early frames (and so by the
+    attach whose end it never saw). Which frames those early ones are (the intro, the first menu screens) is not known.
+  - Decision 107: row 252 is recorded with both starts as they were (the first FAILED M1 to M3, the second PASS).
 - Next step (20:21): (1) row 253 (claimed 20:19, waiting for the console to be free; covered by the lead's reading of the
   owner's words); (2) the first-start fault above, on this computer; (3) decision 105's worst-case row 254 (r53c, q3dm0,
   fsdrop on) after row 253 passes, on the owner's words; (4) merge main f6f902e into gpu/queue-same before any merge request.
