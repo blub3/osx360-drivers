@@ -10,6 +10,26 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 15:57 to 16:10: main f6f902e (0.0.6d12 to 0.0.6d14 merged); the pp2 script fixes on gpusys/pp2-scripts
+
+- The owner's "Yes, merge it" (15:57:06, by the lead): gpusys/present-priority `b838541` is in main as `f6f902e`.
+- Main merged into gpusys/submit-free-race: `cefa416`, its tree equal to main's, pushed.
+- Main into this branch (gpusys/a1-submit-words): NOT merged.
+  - The merge conflicts in gpu's files: `XenosGLD/make-gld.sh`, `XenosGLD/src/xenos_app_conf.c`, `xenos_gld_app.[ch]`
+    and `tools/gpu/q3.sh`. I aborted it and resolve nothing in another thread's files; told the lead.
+- gpusys/interface, gs1 and fullscreen-calls are dormant, not merged: they take main when work on them resumes.
+- **gpusys/pp2-scripts** (new, from main `f6f902e`; worktree drivers-gpusys-fix): `7477337`, pushed.
+  - The three faults fixed in the originals, `pp2-run.sh` and `pp2-control.sh`:
+    - P10/C6 read gs1-submit's own end;
+    - the watchdog is killed and waited for with stderr closed;
+    - P1's NOT SHOWN case.
+  - The rows' frozen pairs (run2/judge2, run3/judge3) are unchanged.
+  - The kill on the G5's bash 3.2.17: the old way printed bash's "Terminated" line, the new way prints nothing. Tiger's
+    bash was not tried (it would need a claim).
+  - Dry runs: every case as designed, 0 real ssh calls.
+  - The control's fixture had shortened gs1-submit's last line to "sizes: PASS". It now holds the real
+    "sizes: gs1-submit: PASS", as the control's record of 14:59 has it.
+
 ## 2026-12-28, 15:52 to 15:54: row 248 passed; gpusys/present-priority brought up to main for the merge question
 
 - The lead at 15:52: row 248 is complete, with gpu's part 2 showing no harm (Q1 to Q6; 17.0 fps, P 59.8).
@@ -2204,8 +2224,8 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 248 passed; gpusys/present-priority `b838541` (0.0.6d12 to 0.0.6d14) waits
-   for the owner's merge answer (the lead asks). After the merge: fix the original pp2 scripts in new commits. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). 0.0.6d12 to 0.0.6d14 are in main (`f6f902e`). gpusys/pp2-scripts `7477337`
+   (the pp2 script fixes) waits for the lead. This log branch takes main only once the lead says how (gpu's conflicts). After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
