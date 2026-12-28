@@ -10,6 +10,38 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 08:05 to 08:13: present priority, XenosGPU 0.0.6d14 behind `XenosGPUPresentPriority` (the lead's word of 07:52, item 3)
+
+- **Why this piece:** the windowed play on main's key set reaches the screen through the desktop's present. Under
+  back-to-back 7,680-word batches that present ran at 19.5 frames a second (row 215), and at 0.1 under 15,360. A
+  windowed limit above 7,680 needs the present's share first (row 234: 781 of 1,978 live-map frames dropped, the
+  fullest strip 8,081 words).
+- **Code** (`gpusys/present-priority` `12be772`, cut from `gpusys/submit-free-race` `e9e679a`):
+  - `XenosPresentPriority.h`: the key's value K (1 to 10; anything else off) and the rule: due when the timer has found
+    the ring busy at K ticks in a row, on the desktop's own path.
+  - The timer's drained branch moved unchanged into `XenosGPU::presentDesktop`. After its drain a submission draws it
+    when due, resets the busy run, waits for that to drain, and only then takes the hold (so the hold's sequence comes
+    after the present's fence).
+  - Not while the full screen is attached or a flip is on. `XenosGPUPriorityPresents` is published with the drain
+    numbers, only with the key. A start line names K.
+- **Host:** test-present-priority 73 checks, 0 failures: the key, the rule, and a model of the timer against one
+  client submitting back to back.
+  - The model's times are the submit call's measured 167 us + 0.39 us a word. The present's GPU time of 1.5 ms is not
+    measured. The client's turnaround (300 to 800 us) is spread pseudo-randomly; without the spread the model locks
+    into one phase.
+  - With K = 2: 28.6 to 38.6 presents a second at 4,096 to 15,360 words (NOP and drawing batches), the longest gap at
+    most 45.8 ms, the client at least 95 % of its batches.
+  - Without the rule: 0.0 to 22.4 presents a second. The commit message says "0.0 to 26" from a first, unspread run
+    of the model; 22.4 is the right number.
+  - test-submit-hold 73, test-full-screen 100, test-submit-limit 51 (it links XenosCommandCheck.c, as its header
+    says): PASS.
+- **G5:** two clean builds (`pp1-src`, `pp1b-src`), the same bytes. Executable `3d6b97e8`, 363,996 bytes, 0
+  warnings; plist `5259bca1`, against 0.0.6d13's only the version. Imports 418, the same set as 0.0.6d13's; no
+  64-bit division, no weak symbol, the same sections.
+- **Queue row 241** proposed: entry `pp2`, XPP2.MKE (XH13 with XenosGPU 0.0.6d14 and the key at 2; not built yet).
+  P10: gs1-submit --sizes 1,4096,7680 1000 with the desktop at 25 frames a second or more and at most 100 ms without
+  a frame. Scripts and archive on the lead's word.
+
 ## 2026-12-28, 07:53 to 08:06: row 237's scripts, P9's k10-attach, XH13's facts for the lead's staging (the lead's word of 07:52)
 
 - **The order:** host only while platform's control Kc holds the Xbox under a quiet claim (no look). Nothing ran on an
@@ -1897,7 +1929,8 @@ queue row 233 proposes one boot of it.
    `docs/gpusys-r64-plan-note.md`. The desktop's due present goes into the ring ahead of a windowed client's next
    batch. Under back-to-back 7,680-word batches the desktop runs at about 19.5 frames a second (row 215), and the
    windowed play reaches the screen through it. A windowed limit above 7,680 (row 234: 781 frames dropped, the
-   fullest strip 8,081 words) needs it first. A branch of its own from `gpusys/submit-free-race`, with a host model
-   before any build.
+   fullest strip 8,081 words) needs it first. Done to a built kext: `gpusys/present-priority` `12be772`, XenosGPU
+   0.0.6d14, host model PASS, G5 `3d6b97e8`; queue row 241 proposed. Next on the lead's word: XPP2.MKE,
+   `pp2-part0.sh` and `pp2-run.sh` dry-run behind fakes.
 
 Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
