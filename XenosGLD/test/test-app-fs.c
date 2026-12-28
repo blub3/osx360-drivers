@@ -61,6 +61,33 @@ int main(void) {
   CHECK(xenos_app_fs_words_cap(7680, 0, 0) == 7680);
   CHECK(xenos_app_fs_words_cap(3000, 4000, 0) == 3000);
   CHECK(!xenos_app_fs_words_changed(7680, 0));
+  /* r53g (decision 109 (c)): an Apple frame while attached asks the status; only a 0 is an end; no call unless attached */
+  { Fake f = {0, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_apple_frame(fake, &f, 1) == 1); CHECK(f.statusCalls == 1 && f.detachCalls == 0 && f.otherCalls == 0); }
+  { Fake f = {1, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_apple_frame(fake, &f, 1) == 0); CHECK(f.statusCalls == 1); }
+  { Fake f = {2, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_apple_frame(fake, &f, 1) == 0); }
+  { Fake f = {3, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_apple_frame(fake, &f, 1) == 0); }   /* on the way back: not yet ended */
+  { Fake f = {0, 1, 0, 0, 0, 0}; CHECK(xenos_app_fs_apple_frame(fake, &f, 1) == 0); CHECK(f.statusCalls == 1); }   /* unreadable */
+  { Fake f = {0, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_apple_frame(fake, &f, 0) == 0); CHECK(f.statusCalls == 0); }
+  { Fake f = {0, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_apple_frame(fake, &f, -1) == 0); CHECK(f.statusCalls == 0); }
+  /* r53g: row 262's sequence, with the glue's state as xenos_gld_app_gpu.c keeps it: attached at GPU frame 30, GPU frames, then
+     Apple's frames (the key prompt), the kernel's watchdog ends the attach under them, the next Apple frame sees it (state 0,
+     as ended() sets it), and the next map's first GPU frame attaches again (fullscreen N not waited for a second time) */
+  {
+    Fake f = {0, 0, 0, 0, 0, 0};
+    int state = 0, seenAt = -1, againAt = -1, frame;
+    uint32_t seen = 0;
+    for (frame = 1; frame <= 400; frame++) {
+      const int gpu = frame < 300 || frame >= 350;     /* 300 to 349: Apple's frames */
+      if (frame == 310) f.status = 0;                  /* the watchdog, 3 s after the last present */
+      if (gpu) {
+        if (state == 0 && (++seen >= 30 || seenAt > 0)) { state = 1; f.status = 1; if (seenAt > 0 && againAt < 0) againAt = frame; }
+      } else if (xenos_app_fs_apple_frame(fake, &f, state)) { state = 0; if (seenAt < 0) seenAt = frame; }
+    }
+    CHECK(seenAt == 310);                              /* the first Apple frame after the end */
+    CHECK(againAt == 350);                             /* the next map's first GPU frame */
+    CHECK(state == 1);
+    CHECK(f.statusCalls == 11);                        /* Apple frames 300 to 310 while attached, none after the end */
+  }
   printf("test-app-fs: %s (%d checks, %d failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

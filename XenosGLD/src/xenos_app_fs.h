@@ -73,4 +73,16 @@ static inline uint32_t xenos_app_fs_words_cap(uint32_t words, uint32_t cap, int 
   return cap != 0 && !attached && words > cap ? cap : words;
 }
 
+/* r53g (decision 109 (c), row 262): a frame of Apple's renderer ended while the GLD holds the full screen (state 1). The GLD
+   learned of an end only from a present's answer, and Apple's frames present nothing: when the kernel's watchdog ended the
+   full screen under them (3 s without a present), the GLD stayed "attached" with the game's windows hidden (row 252's first
+   start, row 262). So at each such frame the screen's status is asked: 1 when it reads 0 (not attached: ended), 0 otherwise
+   (not attached here, the status not readable, or attached or shown or on the way back). No call unless the state is 1. */
+static inline int xenos_app_fs_apple_frame(XenosAppScreenCall call, void *ctx, int state) {
+  uint32_t status = 1;
+  if (state != 1) return 0;
+  if (call(ctx, XAF_STATUS, 0, &status) != 0) return 0;
+  return status == 0;
+}
+
 #endif

@@ -166,6 +166,9 @@ static void appleDrewHook(uint32_t context) { (void)context; appleDrewCalls++; }
 static unsigned captureCalls;
 static uint32_t captureFrames[8];
 static void captureHook(uint32_t context, uint32_t frame) { (void)context; if (captureCalls < 8) captureFrames[captureCalls] = frame; captureCalls++; }
+static int setupAppleEnd;                    /* r53g: the Apple frame's end hook */
+static unsigned appleEndCalls, appleEndSubmits[8];
+static void appleEndHook(uint32_t context) { (void)context; if (appleEndCalls < 8) appleEndSubmits[appleEndCalls] = submits; appleEndCalls++; }
 static int setupBackground;                  /* r36: "background on" */
 static int setupBeginDraw;                   /* r49: "begin draw" */
 static unsigned sums;
@@ -180,6 +183,7 @@ static void setup(int allowDepth) {
   ah.depthGpu = setupDepthGpu;
   ah.capture = setupCapture ? captureHook : NULL;
   ah.appleDrew = setupAppleDrew ? appleDrewHook : NULL;
+  ah.appleEnd = setupAppleEnd ? appleEndHook : NULL;
   ah.pictureSum = setupShadow ? pictureSum : NULL;
   ah.picture = picture; ah.background = setupBackground; ah.rowsTop = 1;
   ah.beginDraw = setupBeginDraw;
@@ -531,6 +535,21 @@ int main(void) {
     captureCalls = 0;
     for (int f = 0; f < 2; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
     expect(captureCalls == 0, "r46: no capture when off", (long)captureCalls, 0);
+  }
+  /* r53g (decision 109 (c)): the Apple frame's end hook: at the end of each frame Apple's renderer drew (enter 2: frames 1
+     and 2), never at a submitted one (frames 3 and 4); off: never */
+  {
+    setupAppleEnd = 1; setup(0);
+    reset(&ctxA);
+    appleEndCalls = 0;
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    expect(appleEndCalls == 2 && appleEndSubmits[0] == 0 && appleEndSubmits[1] == 0 && submits == 2,
+           "r53g: the hook at Apple's frames only", (long)appleEndCalls, (long)submits);
+    setupAppleEnd = 0; setup(0);
+    reset(&ctxA);
+    appleEndCalls = 0;
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    expect(appleEndCalls == 0, "r53g: no hook when off", (long)appleEndCalls, 0);
   }
   /* r46o: census 3: frame 3's calls by slot, the frame's end call counted: clear 1, triangles 2, flush 1; nothing else */
   {

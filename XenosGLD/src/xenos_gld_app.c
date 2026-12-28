@@ -660,7 +660,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
         }
       }
       if (hooks.submit == NULL || hooks.submit(context, x->frame) != 0) fail(x, "app submit failed");
-    }
+    } else if (hooks.appleEnd) hooks.appleEnd(context);   /* r53g: Apple's frame (the full screen's end seen) */
     if (hooks.capture) hooks.capture(context, number);   /* r46 */
     return stock;                                      /* Apple's finish, flush or swap runs in every case */
   }

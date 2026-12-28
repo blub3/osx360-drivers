@@ -87,6 +87,7 @@ static uint32_t fsBack, fsFrames, fsSeen, fsAgain;
    path) or a detach; Present then answers 0xe00002e2 and a frame into the old buffers 0xe00002c2, and the same client may
    attach again once the way back is done (the attach answers busy, 0xe00002d5, until then) */
 enum { kFsEnded = 0xe00002e2u, kFsOldBuffer = 0xe00002c2u, kFsBusy = 0xe00002d5u, kFsAgainMost = 1000 };
+enum { kFsAppleEnd = 0xa };                          /* r53g: ended()'s word when an Apple frame saw the end */
 /* r49b (gpusys, notes 12-26 23:13): a Present that timed out, and a fence wait a signal ended (XenosGPU 0.0.6d7's
    interruptible wait with the full screen attached; the fence stays valid) */
 enum { kFsTimeout = 0xe00002d6u, kWaitAborted = 0xe00002ebu, kGpuLost = 0xe00002edu };
@@ -856,6 +857,22 @@ done:
 static int submitHook(uint32_t context, XenosRaster *frame) { return draw(context, frame); }
 /* r48c: under `raster pipeline` draw runs on the queue's thread: AppKit's windows are ordered on the drawing thread instead */
 static void frameEndHook(uint32_t context) { (void)context; windowsOut(fsState == 1); }
+/* r53g (decision 109 (c)): an Apple frame while attached asks the screen's status; an end (0) is taken as a failed present's
+   answer is (ended: the next GPU frame attaches again), and the game's windows come back at once */
+static uint32_t fsAppleEnds;
+static void appleEndHook(uint32_t context) {
+  (void)context;
+  if (fsState != 1) return;
+  pthread_mutex_lock(&lock);
+  presentIdle();                                     /* the last GPU frame's copy and Present done */
+  if (xenos_app_fs_apple_frame(screenCall, &client, fsState)) {
+    fsAppleEnds++;
+    note("app fullscreen end seen on an apple frame", fsAppleEnds, fsFrames);
+    ended(kFsAppleEnd);
+    windowsOut(0);
+  }
+  pthread_mutex_unlock(&lock);
+}
 /* A move with depth: U2 (Apple's depth buffer) is not read. With depth off the glue redoes depth with Apple's clear and never
    asks for it here; with "depth shadow" (r20) Apple's depth is already its own, so the colour is all a move needs. */
 static int moveHook(uint32_t context, XenosRaster *frame, int depth) {
@@ -922,6 +939,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.capture = conf.captures || conf.backgroundLast ? captureHook : NULL;   /* r46 */
   hooks.appleDrew = conf.backgroundLast ? appleDrewHook : NULL;
   hooks.frameEnd = conf.rasterThread >= 2 && conf.hideWindow ? frameEndHook : NULL;   /* r48c */
+  hooks.appleEnd = conf.fullScreen ? appleEndHook : NULL;   /* r53g */
   hooks.textures = conf.textures;
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_raster_z_scale = 1.0 / conf.zscale;
