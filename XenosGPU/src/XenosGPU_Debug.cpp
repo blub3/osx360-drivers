@@ -141,13 +141,12 @@ IOReturn XenosGPU::waitFence(UInt32 sequence, UInt32 timeoutMS, UInt32 *elapsedU
       aborted = true;                        // 0.0.6d7: a signal ends the wait
       break;
     }
-    if (sleep == kIOReturnSuccess) {         // 0.0.6d7: about 1 ms, interruptible; the limit by the time base
-      __asm__ volatile ("mftb %0" : "=r" (now));
-      slept = (now - start) / 50000;
-    } else {
-      IOSleep(1);                            // 0.0.6d2's sleep: the limit counts the sleeps
-      slept++;
-    }
+    if (sleep != kIOReturnSuccess) {
+      IOSleep(1);                            // 0.0.6d2's sleep, outside the full screen (uninterruptible)
+    }                                        // else 0.0.6d7's: about 1 ms, interruptible
+    __asm__ volatile ("mftb %0" : "=r" (now));
+    slept = xenosTimeBaseMS(start, now);     // 0.0.6d9: the limit by the time base after either sleep (0.0.6d8 counted
+                                             // the IOSleep(1) calls; their real length here is not known)
   }
   __asm__ volatile ("mftb %0" : "=r" (now));
   *elapsedUS = (now - start) / 50;

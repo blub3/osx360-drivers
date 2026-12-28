@@ -61,6 +61,14 @@ static inline int xenosFullScreenMayAttach(int administrator, int consoleUser, i
   return administrator || (consoleUser && userKey);
 }
 
+/* 0.0.6d9: the time base's milliseconds since start (50,000 ticks; the unsigned difference is right across one wrap of the
+   32-bit time base, every 85.9 s). The fence wait's limit counts these in both of its sleeps; 0.0.6d2 to 0.0.6d8 counted
+   the sleeps of IOSleep(1), whose real length on this machine is not known, so their limit could last longer. On l3t's
+   49.875 MHz one such millisecond is 1.0025 ms, so a limit of 10,000 lasts 10.025 s. */
+static inline uint32_t xenosTimeBaseMS(uint32_t start, uint32_t now) {
+  return (now - start) / 50000u;
+}
+
 /* 0.0.6d7: the fence wait's answer (XenosGPU::waitFence). The fence reached wins over everything; then a GPU declared lost
    (that fence will never complete); then a signal during the interruptible sleep of the full screen; else the time limit. */
 enum { kXenosFenceWaitDone, kXenosFenceWaitLost, kXenosFenceWaitAborted, kXenosFenceWaitTimeout };
@@ -72,7 +80,7 @@ static inline int xenosFenceWaitAnswer(int done, int gpuLost, int aborted) {
 /* 0.0.6d8: the submit's wait for a drained ring (XenosGPU_Submit.cpp, step 3), counted for the boot (the registry numbers
    XenosGPUDrain*) and for the attached client's submits of each full-screen attach (the attach's "drain" line at the off).
    waited: the ring was not drained at the first look; busy: still not drained after the 100 ms, answered busy; waitedUS:
-   the wait by the time base (ticks / 50, so 0.25 % long on the 49.875 MHz of l3t). */
+   the wait by the time base (ticks / 50, so 0.25 % short on the 49.875 MHz of l3t: 0.0.6d8 said "long"). */
 typedef struct {
   uint32_t submits, waited, busy, longestUS;
 } XenosDrainCount;
@@ -91,6 +99,12 @@ static inline void xenosDrainNote(XenosDrainCount *count, int waited, int busy, 
    call, the answer and what the answer means here. The answers are IOKit's (IOReturn.h; XenosGPU_FullScreen.cpp checks
    these numbers against the SDK's names at compile time). */
 enum { kXenosFullScreenRefusalLogLimit = 8 };
+/* 0.0.6d9: every logged refusal says whether it came after the attach's end (0.0.6d8 said so only for the lines without a
+   check reason). From 0.0.6d9 a present of that client after the end, refused by the screen surface's own path, is
+   counted and logged too (XenosGPU::screen; before, it was answered not permitted with no line). */
+static inline const char *xenosFullScreenEndMark(int fullScreenOn) {
+  return fullScreenOn ? "" : ", after the full screen's end";
+}
 enum { kXenosCallSubmit = 0, kXenosCallPresent = 1, kXenosCallWait = 2 };
 /* Macros, not an enum: the numbers do not fit C's int, and fs-test.c includes this header as C. */
 #define kXenosAnswerNoMemory      0xe00002bdu
