@@ -55,11 +55,11 @@ bool XenosAccelSurface::start(IOService *provider) {
 
 // Ends this client's claim on the accelerator, from clientClose (also when the process dies) or from stop.
 void XenosAccelSurface::closed() {
-  if (_accel == NULL || !_accel->surfaceClosed(this))
+  if (_accel == NULL || !_accel->surfaceClosed(this) || !_accel->logLine())
     return;
   IOLog("XenosAccel: surface of process %d closed, %lu calls\n", _process, (unsigned long)_calls);
   for (UInt32 i = 0; i <= kXenosSurfaceMethods; i++)
-    if (_perMethod[i] != 0)
+    if (_perMethod[i] != 0 && _accel->logLine())
       IOLog("XenosAccel: surface of process %d, method %s%lu: %lu\n", _process,
             i == kXenosSurfaceMethods ? "above " : "",
             (unsigned long)(i == kXenosSurfaceMethods ? i - 1 : i), (unsigned long)_perMethod[i]);
@@ -108,7 +108,7 @@ IOExternalMethod *XenosAccelSurface::getTargetAndMethodForIndex(IOService **targ
     return index == kXenosSurfaceMethodSetIDMode ? &setID : &shape;
   }
   const UInt32 number = count(index);
-  if (number <= kLoggedCalls)
+  if (number <= kLoggedCalls && _accel->logLine())
     IOLog("XenosAccel: surface call %lu: method %lu refused\n", (unsigned long)number, (unsigned long)index);
   return NULL;                          // the caller gets kIOReturnUnsupported
 }
@@ -132,7 +132,7 @@ IOReturn XenosAccelSurface::setIDMode(void *id, void *mode, void *, void *, void
     _identified = true;
     _accel->unlock();
   }
-  if (number <= kLoggedCalls)
+  if (number <= kLoggedCalls && _accel->logLine())
     IOLog("XenosAccel: surface call %lu: ID 0x%lx, mode 0x%lx: 0x%x\n", (unsigned long)number,
           (unsigned long)theID, (unsigned long)theMode, result);
   return result;
@@ -174,7 +174,7 @@ IOReturn XenosAccelSurface::setShape(void *options, void *index, void *region, v
     result = kIOReturnSuccess;
   }
   _accel->unlock();
-  if (number <= kLoggedCalls)
+  if (number <= kLoggedCalls && _accel->logLine())
     IOLog("XenosAccel: surface call %lu: shape options 0x%lx, index %lu, %lu bytes, check %d, %u rectangles, "
           "(%d, %d) %d x %d: 0x%x\n", (unsigned long)number, (unsigned long)theOptions, (unsigned long)theIndex,
           (unsigned long)theLength, (int)verdict, shape.rects, shape.x, shape.y, shape.w, shape.h, result);
