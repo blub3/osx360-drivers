@@ -10,6 +10,20 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 08:27: row 241's part 2 written (gpu's sampler)
+
+- gpu built the sampler (`gpu/xenos-driver` `5c7e08f`: q3-demo-run.sh `5905b884` with `Q3_DEMO_GPU_SAMPLE=1`,
+  q3-gpu-sample.sh `8b14f1d6`; the MD5s checked on the fetched branch). Once a second "T N S" from my xenos-gpu
+  status and fs-props; the span is "the game drawing", from the first rise of XenosGPUDrainSubmits to the last;
+  P = ΔN/ΔT.
+- Row 241's part 2 is in the queue:
+  - Q1 to Q6 in numbers: fps at least row 236's less 5 %, the attach refused once, pictures 20/50/80 equal to row
+    205's, late refusals at most 2 of reason d, q3config.cfg equal, the login user, the sampler's span at least 30 s.
+  - The rule decides by P against row 236's P: at least 1.10 times is "helps", within ±10 % "no effect", below 0.90
+    times "harm". This holds only if row 236 runs with the option, on the lead's word.
+- A fact corrected in the row: the sampler opens one client a second (xenos-gpu status). fs-props reads the registry
+  only.
+
 ## 2026-12-28, 08:25: row 237's part 0 on the `mf3` boot: PASS, 11 of 11
 
 - On the lead's word of 08:25 (the desk free, the boot still `mf3` of 08:15:57). `h13-part0.sh --run` from the frozen
@@ -1984,6 +1998,6 @@ queue row 233 proposes one boot of it.
    windowed play reaches the screen through it. A windowed limit above 7,680 (row 234: 781 frames dropped, the
    fullest strip 8,081 words) needs it first. Done to a built kext: `gpusys/present-priority` `12be772`, XenosGPU
    0.0.6d14, host model PASS, G5 `3d6b97e8`; queue row 241 proposed. XPP2.MKE `fb8df222` and the two scripts
-   (`9abee90`) done and dry-run, 08:19. Open: part 2's demo line, agreed with gpu, written into row 241.
+   (`9abee90`) done and dry-run, 08:19. Part 2's line and criteria written into row 241 (08:27). Open: row 236 with the sampler (the lead's word, asked by gpu); the h13 boot (row 237's reading), then pp2.
 
 Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
