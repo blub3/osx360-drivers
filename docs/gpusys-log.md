@@ -10,6 +10,18 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 15:39 to 15:40: row 248 part 1 on a fresh `pp2` boot: PASS; the judge HELPS against row 215
+
+- The boot: the owner's shutdown (the go of 15:30:01, by the lead) and eject start, booted 15:37:45, a cache boot as
+  predicted, three processors. Only the desk's look and the lead's logger (15:38:37) ran before part 1.
+- My look found 0 Quake processes and no `GLDriverXenosApp.bundle`. `pp2-run3.sh` `6e7d4961` ran once from the frozen
+  copy, 15:39:19 to 15:39:55: "pp2 run: PASS", 28 PASS, 0 FAIL, and 2 NOT SHOWN as designed (P1's start line, P7's
+  submission line). `pp2-judge3.sh`: "HELPS, against an older base (row 215)".
+- At 7,680 words: 36.4 frames a second, 36.5 ms, 4.04 s (row 247: 36.5, 36.5 ms; the control 19.7, 243.9 ms). At 4,096
+  words: 64.0, 30.8 ms, 1.70 s. 3,000 of 3,000 batches completed.
+- The whole boot's log: 0 full-screen, stall or hang lines. The counter went 0 to 54. HEALTH PASS.
+- Released; gpu told for part 2; one line to the lead at 15:40.
+
 ## 2026-12-28, 15:28 to 15:33: decision 101: row 248 for a fresh `pp2` boot; the refusals named; 0.0.6d13 ready
 
 - Decision 101: row 247 stays FAIL as printed; no third run on that boot. Row 248 runs part 1 first on a fresh `pp2` boot.
@@ -2181,8 +2193,8 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 248 (decision 101) waits for a fresh `pp2` boot: part 1 first,
-   `pp2-run3.sh --run` then `pp2-judge3.sh` from `gpu-work/gpusys-pp2-frozen/`, on the lead's word. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 248 part 1 PASSED 15:39 (HELPS against row 215); gpu's part 2 decides
+   the row (no harm). Then 0.0.6d14 can be proposed for main on the owner's OK; the lead names it. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
