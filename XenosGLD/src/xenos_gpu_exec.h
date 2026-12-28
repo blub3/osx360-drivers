@@ -82,6 +82,11 @@ typedef struct {
   double missPictureBytes, missHeldBytes, missOtherBytes;
   uint32_t missOtherSeen;                 /* r15: of missOther, a texture seen before (its entries gone since) */
   double missOtherSeenBytes;
+  /* r22 (2026-12-13, step A of the resident-texture study): the texels' own hash per source, kept across cache evictions and
+     compared at each use, whatever the cache wrote (changedSame above also counts re-staged misses, so it cannot tell). */
+  uint32_t hashChangedSame, hashChangedNew;   /* texels changed at an unchanged revision (a resident texture would miss these), at a new one */
+  uint32_t hashKeptSame, hashKeptNew;         /* texels equal at an unchanged revision, at a new one */
+  uint32_t hashLastName, hashLastPicture, hashLastRevision;   /* the latest hashChangedSame use */
 } XenosTexLogCounts;
 void xenos_gpu_exec_texlog(int on);
 /* "stagetime" (measurement only): 1 times staging's parts per update into xenos_gpu_exec_pace (hashUS ... arenaUS). */

@@ -16,6 +16,7 @@ DRY=0; [ "${1:-}" = --dry ] && { DRY=1; shift; }
 top=$(cd "$(dirname "$0")/../../.." && pwd); here=$top/osx360-drivers; out=$top/gpu-work/${A1_OUT:-a1}
 # 2026-12-13 (A1b): run alone, not only inside a qNN-run.sh, so it checks gpu's claim itself
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "a1: the desk is not held by gpu; nothing done"; exit 1; }
+[ $DRY = 1 ] || "$(dirname "$0")/one-cpu.sh" || exit 1
 SO="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 APP=${A1_APP:-osx360-build/gpu/gapp3/out/GLDriverXenosApp}; APP_MD5=${A1_APP_MD5:-8a9abebe4c2583bb7b7765a432844914}
 # queue 78 and later: A1_APP / A1_APP_MD5 name another App GLD build, A1_OUT another folder under gpu-work (defaults: run 4's)
@@ -27,6 +28,9 @@ case $EXTRA in *[!a-z0-9\ \;]*) echo "a1: A1_EXTRA is words, numbers, spaces and
 case $CORNER in [0-9]) ;; *) echo "a1: A1_CORNER is one digit"; exit 2;; esac
 # A1_FILTERED: scenes judged by D-01 (e.g. 03,05); A1_TIES=1: scene 2's texel-boundary ties (a1-compare.py says how)
 FILTERED=${A1_FILTERED:-}; TIES=${A1_TIES:-0}
+# A1_WINDOW=1 (r23, 2026-12-14): a1-run.sh's window mode (gl-check's scenes in a window, the App GLD wrapping Apple's generic
+# renderer: A1_APP names a GLDriverXenosAppG build, A1_CHECK a gl-check with GL_CHECK_WINDOW)
+WINDOW_WORD=; [ "${A1_WINDOW:-0}" = 1 ] && WINDOW_WORD=window
 case $FILTERED in *[!0-9,]*) echo "a1: A1_FILTERED is scene numbers and commas"; exit 2;; esac
 CMPX=""; [ -n "$FILTERED" ] && CMPX="filtered=$FILTERED"; [ "$TIES" = 1 ] && CMPX="$CMPX ties"
 EXTRA_LINES=$(printf '%s' "$EXTRA" | tr ';' '\n' | sed 's/$/\\n/' | tr -d '\n')
@@ -87,7 +91,7 @@ say "3) the configuration"
 xbox "printf 'program /private/tmp/a1/gl-check\nrows top\ndepth off\n$EXTRA_LINES' > /tmp/a1/conf && sudo mkdir -p /Library/OSX360 &&
   sudo cp /tmp/a1/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && ls -l $CONF && cat $CONF" | tee -a "$out/steps.txt"
 say "4) a1-run.sh (control first)"
-xbox 'cd /tmp/a1 && ./a1-run.sh' | tee -a "$out/steps.txt"
+xbox "cd /tmp/a1 && ./a1-run.sh $WINDOW_WORD" | tee -a "$out/steps.txt"
 if [ $DRY = 0 ]; then
   timeout 120 ssh $SO -n xbox 'cd /tmp/a1 && tar cf - r-*' | (cd "$out" && tar xf -)
   ls "$out"/r-control | wc -l | sed 's/^/control pictures: /'; ls "$out"/r-app | wc -l | sed 's/^/app pictures: /'

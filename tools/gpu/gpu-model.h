@@ -38,10 +38,23 @@ typedef struct {
      does not run vertex shaders; the test says what the one it loads delivers). A triangle list with 32-byte vertices and
      coordinates then goes through the loaded program. */
   int colorAndUV;
+  /* S1 (2026-12-14): the stencil bits of the D24S8 depth surface, one byte per EDRAM pixel beside the depth word (the model
+     keeps depth as a float word); a test that sets it gives XENOS_EDRAM_TILES * kTilePixels bytes. NULL: stencil is not
+     modelled, as before S1 (the band tests' clears write RB_DEPTHCONTROL 0x8777, stencil on, and never read it back) */
+  uint8_t *stencil;
   /* G-05: textures as GL samples them (sampleGL): tiled 8888, wrap, mirror or clamp, point or bilinear, at any coordinate; a
      program's fetch uses the fetch constant its instruction names. */
   int glTextures;
+  /* r42: clamp mode 4 (Xenia's kClampToHalfway, GL_CLAMP: the coordinate clamped to [0, 1], indices outside the image take
+     the border colour) with the border colour of fetch dword 5 bits 0-1: 0 black, as borderBlack (ARGB after the swizzle;
+     its alpha is not named by Xenia, a test sets it; 0 by default), 1 white (0xFFFFFFFF) */
+  uint32_t borderBlack;
   int drawPending;               /* G-05: a draw since the last wait for idle (with glTextures, texture constants 0 and 1 must not change then) */
+  /* r39: the derivatives of interpolators 1 and 2 (u, v) at the pixel, d/dx then d/dy: (u(x+1) - u, v(x+1) - v, u(y+1) - u,
+     v(y+1) - v), for a fetch from a mip chain; gradKnown 0 outside a textured pixel. chainFetches counts such fetches. */
+  double grad[3][4];
+  int gradKnown;
+  unsigned chainFetches;
 } Model;
 
 static void fail(Model *m, const char *what) {
@@ -74,13 +87,17 @@ static uint32_t *memoryWord(Model *m, uint32_t address, const char *what) {
 }
 
 /* rw: 1/w of the vertex (G-03 perspective; 1 for every other path). */
-typedef struct { double x, y, z, u, v; float color[4]; double rw; } Vertex;
+typedef struct { double x, y, z, u, v; float color[4]; double rw; double u1, v1; } Vertex;   /* r38: u1, v1 the third stream */
+
+/* r38: the interpolators the program hands over (SQ_PROGRAM_CNTL's VS_EXPORT_COUNT, the count less one) */
+static uint32_t interpolatorsOf(const Model *m) { return (m->regs[0x2180] >> 20 & 0xF) + 1; }
 
 /* Vertex pair 60: positions (12 bytes) or position and colour (32 bytes); pair 61: texture coordinates. */
 static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
-  Vertex v = { 0, 0, 0, 0, 0, { 0, 0, 0, 0 }, 1 };
+  Vertex v = { 0, 0, 0, 0, 0, { 0, 0, 0, 0 }, 1, 0, 0 };
   float p[8] = { 0, 0, 0, 1, 0, 0, 0, 0 };
   uint32_t values = stride == 12 ? 3 : 8, bytes = (m->fetch[121] >> 2 & 0xFFFFFF) * 4, base = m->fetch[120] & ~3U;
+  index += m->regs[0x2102];   /* r50d: VGT_INDX_OFFSET added to the auto-generated index [an assumption on Xenos: the r50d row decides] */
   if (index * stride + values * 4 > bytes) {
     fail(m, "vertex fetch outside its buffer");
     return v;
@@ -100,6 +117,18 @@ static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
       uint32_t *w = memoryWord(m, uvBase + index * 8 + 4 * i, "texture coordinates outside the memory");
       if (w == NULL) return v;
       if (i == 0) v.u = asFloat(*w); else v.v = asFloat(*w);
+    }
+    if (m->colorAndUV && interpolatorsOf(m) >= 3) {   /* r38: the third stream, vertex fetch constant 62 */
+      uint32_t uv1Base = m->fetch[124] & ~3U, uv1Bytes = (m->fetch[125] >> 2 & 0xFFFFFF) * 4;
+      if (index * 8 + 8 > uv1Bytes) {
+        fail(m, "the third stream outside its buffer");
+        return v;
+      }
+      for (int i = 0; i < 2; i++) {
+        uint32_t *w = memoryWord(m, uv1Base + index * 8 + 4 * i, "the third stream outside the memory");
+        if (w == NULL) return v;
+        if (i == 0) v.u1 = asFloat(*w); else v.v1 = asFloat(*w);
+      }
     }
   }
   if (p[3] != 1.0f) {
@@ -126,7 +155,12 @@ static Vertex vertexAt(Model *m, uint32_t stride, uint32_t index, int uvs) {
   /* The rasterizer works in 1/16 of a pixel. The hardware cuts down to it (PA_SU_VTX_CNTL round mode TRUNCATE) after its own
      float arithmetic, so a position a hair below the grid loses 1/16 (c3b's second run); with exactPositions only positions
      exactly on the grid are accepted (the product of two floats and the sum are exact in double). */
-  if (m->exactPositions && (v.x * 16 != floor(v.x * 16) || v.y * 16 != floor(v.y * 16))) fail(m, "a vertex position off the 1/16-pixel grid");
+  if (m->exactPositions && (v.x * 16 != floor(v.x * 16) || v.y * 16 != floor(v.y * 16))) {
+    if (getenv("XR_DUMP"))                         /* r50f debugging: the vertex and the viewport */
+      printf("off grid: index %u x %.9g y %.9g p %.9g %.9g %.9g %.9g vport %08x %08x %08x %08x\n", (unsigned)index, v.x, v.y, p[0], p[1],
+             p[2], p[3], m->regs[0x210f], m->regs[0x2110], m->regs[0x2111], m->regs[0x2112]);
+    fail(m, "a vertex position off the 1/16-pixel grid");
+  }
   v.x = floor(v.x * 16 + 0.5) / 16;
   v.y = floor(v.y * 16 + 0.5) / 16;
   v.z = p[2];
@@ -179,7 +213,8 @@ static uint32_t clampTexel(double v, uint32_t size) {
    the texture, mode 1 never; the hardware's bilinear filter has 6-bit weights (c2b), so this is GL's rule, not the hardware's. */
 static uint32_t wrapTexel(double i, uint32_t size, uint32_t mode) {
   const double n = size;
-  if (mode == 2) return i < 0 ? 0 : i > n - 1 ? size - 1 : (uint32_t)i;
+  if (mode == 4 && (i < 0 || i > n - 1)) return 0xFFFFFFFFu;    /* r42: the border (sampleGL) */
+  if (mode == 2 || mode == 4) return i < 0 ? 0 : i > n - 1 ? size - 1 : (uint32_t)i;
   if (mode == 0) return (uint32_t)(i - n * floor(i / n));
   {
     const double k = i - 2 * n * floor(i / (2 * n)) - n;     /* (i mod 2n) - n */
@@ -191,16 +226,25 @@ static uint32_t sampleGL(Model *m, const uint32_t *f, double x, double y) {
   const uint32_t pitch = (f[0] >> 22 & 0x1FF) * 32, width = (f[2] & 0x1FFF) + 1, height = (f[2] >> 13 & 0x1FFF) + 1;
   const uint32_t clampX = f[0] >> 10 & 7, clampY = f[0] >> 13 & 7, mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3;
   if (!(f[0] >> 31) || (f[1] & 0x3F) != 6 || (f[1] >> 6 & 3) != 0) { fail(m, "a GL texture that is not tiled 8888"); return 0; }
-  if (clampX > 2 || clampY > 2 || (f[0] & 0x3FF) || (f[0] >> 16 & 0x3F)) { fail(m, "a clamp mode the model does not know"); return 0; }
+  const uint32_t border = (f[5] & 3) == 1 ? 0xFFFFFFFFu : m->borderBlack;
+  if ((clampX > 2 && clampX != 4) || (clampY > 2 && clampY != 4) || (f[0] & 0x3FF) || (f[0] >> 16 & 0x3F)) { fail(m, "a clamp mode the model does not know"); return 0; }
   if (mag != min || mag > 1) { fail(m, "a filter the model does not know"); return 0; }
-  if (f[3] & ~(0xFFFu << 1 | 3u << 19 | 3u << 21) || f[4] || f[5] != 0x200) { fail(m, "texture settings the model does not know"); return 0; }
+  if (f[3] & ~(0xFFFu << 1 | 3u << 19 | 3u << 21) || f[4] || (f[5] & ~3u) != 0x200 || (f[5] & 3) > 1) { fail(m, "texture settings the model does not know"); return 0; }
   if (pitch < width) { fail(m, "texture pitch smaller than its width"); return 0; }
-  if (!mag) return texelAt(m, f, wrapTexel(floor(x), width, clampX), wrapTexel(floor(y), height, clampY));
+  /* r42: GL_CLAMP (mode 4) clamps the coordinate to [0, size] first; nearest at the far end takes the last texel (GL 2.1 3.23) */
+  if (clampX == 4) x = x < 0 ? 0 : x > width ? width : x;
+  if (clampY == 4) y = y < 0 ? 0 : y > height ? height : y;
+  if (!mag) {
+    const double nx = clampX == 4 && x >= width ? width - 1 : floor(x), ny = clampY == 4 && y >= height ? height - 1 : floor(y);
+    return texelAt(m, f, wrapTexel(nx, width, clampX), wrapTexel(ny, height, clampY));
+  }
   {
     const double a = x - 0.5 - floor(x - 0.5), b = y - 0.5 - floor(y - 0.5);
     const uint32_t i0 = wrapTexel(floor(x - 0.5), width, clampX), i1 = wrapTexel(floor(x - 0.5) + 1, width, clampX);
     const uint32_t j0 = wrapTexel(floor(y - 0.5), height, clampY), j1 = wrapTexel(floor(y - 0.5) + 1, height, clampY);
-    const uint32_t c00 = texelAt(m, f, i0, j0), c10 = texelAt(m, f, i1, j0), c01 = texelAt(m, f, i0, j1), c11 = texelAt(m, f, i1, j1);
+#define XM_AT(i, j) ((i) == 0xFFFFFFFFu || (j) == 0xFFFFFFFFu ? border : texelAt(m, f, i, j))
+    const uint32_t c00 = XM_AT(i0, j0), c10 = XM_AT(i1, j0), c01 = XM_AT(i0, j1), c11 = XM_AT(i1, j1);
+#undef XM_AT
     uint32_t out = 0;
     for (unsigned shift = 0; shift < 32; shift += 8) {
       const double c = (1 - a) * (1 - b) * (c00 >> shift & 255) + a * (1 - b) * (c10 >> shift & 255) + (1 - a) * b * (c01 >> shift & 255) + a * b * (c11 >> shift & 255);
@@ -210,16 +254,58 @@ static uint32_t sampleGL(Model *m, const uint32_t *f, double x, double y) {
   }
 }
 
+/* r39: a fetch from the GPU's mip chain (xenos_texture_fetch_chain's words; Xenia's layout, packed_mips 0): the level and the
+   filter per pixel from the coordinates' derivatives by GL's rule (GL 2.0 3.8.8: rho the larger length of the scaled derivative
+   in x and in y, lambda = log2(rho) + the fetch constant's bias; magnification at lambda <= 0; a level by ceil(lambda + 0.5) - 1
+   past 0.5, at most the top). The hardware's own lambda and rounding are guesses: this is GL's rule, not the hardware's. */
+static uint32_t sampleChain(Model *m, const uint32_t *f, double u, double v, const double *g) {
+  const uint32_t width = (f[2] & 0x1FFF) + 1, height = (f[2] >> 13 & 0x1FFF) + 1, top = f[4] >> 6 & 15;
+  const uint32_t mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3, mipFilter = f[3] >> 23 & 3, mip = f[5] & 0xFFFFF000u;
+  int32_t bias = (int32_t)(f[4] >> 12 & 0x3FF);
+  uint32_t level = 0, filter, g6[6];
+  double lambda, rho;
+  if (bias & 0x200) bias -= 0x400;
+  if (g == NULL) { fail(m, "a mip chain fetch without the coordinates' derivatives"); return 0; }
+  if ((f[4] & ~(15u << 6 | 0x3FFu << 12)) || (f[4] >> 2 & 15) || (f[5] & 0xFFC) != 0x200 || mipFilter != 0 || mag > 1 || min > 1) {
+    fail(m, "mip chain settings the model does not know"); return 0;
+  }
+  if ((width & (width - 1)) || (height & (height - 1)) || mip == 0) { fail(m, "a mip chain the model does not know"); return 0; }
+  rho = fmax(sqrt(g[0] * width * g[0] * width + g[1] * height * g[1] * height), sqrt(g[2] * width * g[2] * width + g[3] * height * g[3] * height));
+  lambda = (rho > 0 ? log2(rho) : -1e30) + bias / 32.0;
+  if (lambda <= 0) filter = mag;
+  else {
+    filter = min;
+    if (lambda > 0.5) level = (uint32_t)fmin(ceil(lambda + 0.5) - 1, (double)top);
+  }
+  memcpy(g6, f, sizeof g6);
+  if (level > 0) {
+    const uint32_t w = width >> level ? width >> level : 1, h = height >> level ? height >> level : 1;
+    uint32_t offset = 0;
+    for (uint32_t i = 1; i < level; i++) {
+      const uint32_t wi = width >> i ? width >> i : 1, hi = height >> i ? height >> i : 1;
+      offset += (((wi + 31) & ~31u) * ((hi + 31) & ~31u) * 4 + 4095) & ~4095u;
+    }
+    g6[0] = (f[0] & ~(0x1FFu << 22)) | (((w + 31) & ~31u) >> 5) << 22;
+    g6[1] = ((mip + offset) & 0xFFFFF000u) | (f[1] & 0xFFF);
+    g6[2] = (h - 1) << 13 | (w - 1);
+  }
+  g6[3] = (f[3] & ~(0x3Fu << 19)) | filter << 19 | filter << 21;
+  g6[4] = 0;
+  g6[5] = 0x200 | (f[5] & 3);                                   /* r42: the border colour */
+  m->chainFetches++;
+  return sampleGL(m, g6, u * ((g6[2] & 0x1FFF) + 1), v * ((g6[2] >> 13 & 0x1FFF) + 1));
+}
+
 /* The texel at (u, v). Without clamping or filtering: point sampled, and a sample must lie well inside a texel of the texture.
    C2: clamp mode 2 (to the last texel) in x and y, with point (0) or bilinear (1) filtering for both magnification and
    minification, by GL's rule (u - 1/2, the four texels around it, each channel rounded); how the hardware does it is c2b's. */
-static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v) {
+static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v, const double *g) {
   uint32_t pitch = (f[0] >> 22 & 0x1FF) * 32, width = (f[2] & 0x1FFF) + 1;
   uint32_t height = (f[2] >> 13 & 0x1FFF) + 1, tiled = f[0] >> 31, format = f[1] & 0x3F;
   uint32_t endian = f[1] >> 6 & 3, clampX = f[0] >> 10 & 7, clampY = f[0] >> 13 & 7;
   uint32_t mag = f[3] >> 19 & 3, min = f[3] >> 21 & 3;
   double x = u * width, y = v * height;
-  if (m->glTextures) return sampleGL(m, f, x, y);
+  if (m->glTextures) return (f[4] || (f[5] & ~3u) != 0x200) ? sampleChain(m, f, u, v, g) : sampleGL(m, f, x, y);
   if (format != 6 && format != 4 && format != 3) fail(m, "texture format the model does not know");
   if (format == 6 && endian != 0) fail(m, "8888 with a byte order other than 0");
   if (format != 6 && endian != 1) fail(m, "a 16-bit format with a byte order other than 1");
@@ -306,19 +392,24 @@ static float modelProduct(float a, float b) {
   return p;
 }
 
-static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v);
+static uint32_t sampleTexture(Model *m, const uint32_t *f, double u, double v, const double *g);
 
 /* C3: runs the program for one pixel with r0 = (u, v, 1, 1); returns the colour export (red, green, blue, alpha, 0 to 1).
    G-04: with colorAndUV, r0 is the interpolated colour and r1 (u, v, 1, 1). */
-static int runProgram(Model *m, double u, double v, const double *vertexColor, float colour[4]) {
+static int runProgram(Model *m, double u, double v, double u1, double v1, const double *vertexColor, float colour[4]) {
   float r[64][4];
   int allocated = 0, exported = 0;
+  uint64_t written = 0;                  /* r39: registers written by the program (their derivatives not known) */
   const uint32_t registers = (m->regs[0x2180] >> 8 & 0x3F) + 1;
   for (int i = 0; i < 64; i++) for (int k = 0; k < 4; k++) r[i][k] = NAN;    /* read before written: NaN reaches the colour */
   if (m->colorAndUV) {
     if (registers < 2 || vertexColor == NULL) { fail(m, "interpolators the program has no registers for"); return 0; }
     for (int k = 0; k < 4; k++) r[0][k] = (float)vertexColor[k];
     r[1][0] = (float)u; r[1][1] = (float)v; r[1][2] = 1; r[1][3] = 1;
+    if (interpolatorsOf(m) >= 3) {                       /* r38: the third interpolator in r2 */
+      if (registers < 3 || interpolatorsOf(m) > 3) { fail(m, "interpolators the program has no registers for"); return 0; }
+      r[2][0] = (float)u1; r[2][1] = (float)v1; r[2][2] = 1; r[2][3] = 1;
+    }
   } else {
     r[0][0] = (float)u; r[0][1] = (float)v; r[0][2] = 1; r[0][3] = 1;
   }
@@ -334,7 +425,10 @@ static int runProgram(Model *m, double u, double v, const double *vertexColor, f
       }
       if (src >= registers || dst >= registers) { fail(m, "a fetch with a register SQ_PROGRAM_CNTL does not give it"); return 0; }
       if (m->glTextures) {
-        const uint32_t texel = sampleTexture(m, m->fetch + 6 * (w[0] >> 20 & 0x1F), r[src][swizzle & 3], r[src][swizzle >> 2 & 3]);
+        const double *g = m->gradKnown && (src == 1 || src == 2) && !(written >> src & 1) && (swizzle & 15) == (0 | 1 << 2) && m->colorAndUV
+                          ? m->grad[src] : NULL;
+        const uint32_t texel = sampleTexture(m, m->fetch + 6 * (w[0] >> 20 & 0x1F), r[src][swizzle & 3], r[src][swizzle >> 2 & 3], g);
+        written |= 1ull << dst;
         r[dst][0] = (float)(texel >> 16 & 255) / 255.0f; r[dst][1] = (float)(texel >> 8 & 255) / 255.0f;
         r[dst][2] = (float)(texel & 255) / 255.0f; r[dst][3] = (float)(texel >> 24) / 255.0f;
         m->fetches++;
@@ -346,7 +440,7 @@ static int runProgram(Model *m, double u, double v, const double *vertexColor, f
       {
         const double x = (double)r[src][swizzle & 3] * width, y = (double)r[src][swizzle >> 2 & 3] * height;
         if (!(fabs(x - floor(x) - 0.5) < 0.25 && fabs(y - floor(y) - 0.5) < 0.25)) { fail(m, "a filter fetch away from a texel centre"); return 0; }
-        const uint32_t texel = sampleTexture(m, m->fetch, x / width, y / height);
+        const uint32_t texel = sampleTexture(m, m->fetch, x / width, y / height, NULL);
         r[dst][0] = (float)(texel >> 16 & 255) / 255.0f; r[dst][1] = (float)(texel >> 8 & 255) / 255.0f;
         r[dst][2] = (float)(texel & 255) / 255.0f; r[dst][3] = (float)(texel >> 24) / 255.0f;
       }
@@ -375,6 +469,7 @@ static int runProgram(Model *m, double u, double v, const double *vertexColor, f
       } else {
         if (dest >= registers) { fail(m, "the shader writes a register SQ_PROGRAM_CNTL does not give it"); return 0; }
         for (int i = 0; i < 4; i++) if (mask >> i & 1) r[dest][i] = out[i];
+        if (mask) written |= 1ull << dest;
       }
     }
   }
@@ -426,6 +521,50 @@ static uint32_t blendPixel(Model *m, uint32_t source, uint32_t destination) {
     result |= blendChannel(s, d, alpha, shift == 24 ? as : cs, shift == 24 ? ad : cd) << shift;
   }
   return result;
+}
+
+/* S1: a stencil operation (XENOS_STENCIL_* order: keep, zero, replace, incr clamp, decr clamp, invert, incr wrap, decr wrap)
+   on the stored byte, through the write mask. */
+static void stencilApply(uint8_t *stored, uint32_t op, uint32_t ref, uint32_t writeMask) {
+  const uint32_t old = *stored;
+  uint32_t next = old;
+  switch (op) {
+    case 1: next = 0; break;
+    case 2: next = ref; break;
+    case 3: next = old == 255 ? 255 : old + 1; break;
+    case 4: next = old == 0 ? 0 : old - 1; break;
+    case 5: next = ~old & 0xff; break;
+    case 6: next = (old + 1) & 0xff; break;
+    case 7: next = (old - 1) & 0xff; break;
+    default: break;
+  }
+  *stored = (uint8_t)((old & ~writeMask) | (next & writeMask));
+}
+
+/* S1: RB_COLOR_MASK's bits 0 to 3 (R, G, B, A, libxenos's xenos_state.h) on an ARGB pixel: the masked channels keep the old
+   value [guess for the hardware: libxenos's order, not seen on hardware]. */
+static uint32_t maskedPixel(uint32_t value, uint32_t old, uint32_t colorMask) {
+  const uint32_t keep = (colorMask & 1 ? 0 : 0x00ff0000u) | (colorMask & 2 ? 0 : 0x0000ff00u) | (colorMask & 4 ? 0 : 0x000000ffu) |
+                        (colorMask & 8 ? 0 : 0xff000000u);
+  return (value & ~keep) | (old & keep);
+}
+
+/* r39: interpolators 1 and 2 (u, v, u1, v1) at any point (cx, cy) of the triangle's plane, perspective-correct as the pixels'. */
+static void coordsAt(const Vertex v[3], double area, double cx, double cy, double out[4]) {
+  double w[3], cw[3];
+  for (int i = 0; i < 3; i++) {
+    const int j = (i + 1) % 3, k = (i + 2) % 3;
+    w[i] = ((v[j].x - cx) * (v[k].y - cy) - (v[k].x - cx) * (v[j].y - cy)) / area;
+    cw[i] = w[i];
+  }
+  if (v[0].rw != 1 || v[1].rw != 1 || v[2].rw != 1) {
+    const double sum = w[0] * v[0].rw + w[1] * v[1].rw + w[2] * v[2].rw;
+    for (int i = 0; i < 3; i++) cw[i] = w[i] * v[i].rw / sum;
+  }
+  out[0] = cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u;
+  out[1] = cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v;
+  out[2] = cw[0] * v[0].u1 + cw[1] * v[1].u1 + cw[2] * v[2].u1;
+  out[3] = cw[0] * v[0].v1 + cw[1] * v[1].v1 + cw[2] * v[2].v1;
 }
 
 static void rasterize(Model *m, const Vertex v[3], int textured) {
@@ -482,18 +621,30 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
       if (textured && m->program && m->glTextures) {     /* G-05: the program's export, as 8 bits, into the depth test and blending */
         float colour[4];
         const double u = cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, t = cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v;
+        const double u1 = cw[0] * v[0].u1 + cw[1] * v[1].u1 + cw[2] * v[2].u1, t1 = cw[0] * v[0].v1 + cw[1] * v[1].v1 + cw[2] * v[2].v1;
         double interpolated[4];
         for (int k = 0; k < 4; k++) interpolated[k] = cw[0] * v[0].color[k] + cw[1] * v[1].color[k] + cw[2] * v[2].color[k];
-        if (!runProgram(m, u, t, interpolated, colour)) return;
+        {                                                /* r39: the derivatives for a mip chain fetch */
+          double here[4], right[4], below[4];
+          coordsAt(v, area, cx, cy, here); coordsAt(v, area, cx + 1, cy, right); coordsAt(v, area, cx, cy + 1, below);
+          for (int k = 0; k < 2; k++) {
+            m->grad[1 + k][0] = right[2 * k] - here[2 * k]; m->grad[1 + k][1] = right[2 * k + 1] - here[2 * k + 1];
+            m->grad[1 + k][2] = below[2 * k] - here[2 * k]; m->grad[1 + k][3] = below[2 * k + 1] - here[2 * k + 1];
+          }
+          m->gradKnown = 1;
+        }
+        if (!runProgram(m, u, t, u1, t1, interpolated, colour)) return;
+        m->gradKnown = 0;
         for (int i = 0; i < 4; i++) source |= (uint32_t)(fmin(fmax((double)colour[i], 0), 1) * 255.0 + 0.5) << (i == 3 ? 24 : 16 - 8 * i);
         alphaF = colour[3];                  /* unclamped: whether the GPU clamps the export before its alpha test is not known */
         fromProgram = 1;
       } else if (textured && m->program) {               /* C3: the colour from the program, alpha tested unrounded */
         float colour[4];
         const double u = cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, t = cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v;
+        const double u1 = cw[0] * v[0].u1 + cw[1] * v[1].u1 + cw[2] * v[2].u1, t1 = cw[0] * v[0].v1 + cw[1] * v[1].v1 + cw[2] * v[2].v1;
         double interpolated[4];
         for (int k = 0; k < 4; k++) interpolated[k] = cw[0] * v[0].color[k] + cw[1] * v[1].color[k] + cw[2] * v[2].color[k];
-        if (!runProgram(m, u, t, interpolated, colour)) return;
+        if (!runProgram(m, u, t, u1, t1, interpolated, colour)) return;
         if (m->regs[0x2202] & 8) {
           if ((m->regs[0x2202] & 7) != 4 || m->regs[0x210e] != 0) { fail(m, "unexpected alpha test"); return; }
           if (!(colour[3] > 0)) continue;
@@ -510,7 +661,7 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         source = solid;
         alphaF = v[0].color[3];
       } else if (textured) {
-        source = sampleTexture(m, m->fetch, cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v);
+        source = sampleTexture(m, m->fetch, cw[0] * v[0].u + cw[1] * v[1].u + cw[2] * v[2].u, cw[0] * v[0].v + cw[1] * v[1].v + cw[2] * v[2].v, NULL);
         alphaF = (source >> 24) / 255.0;
       } else {
         source = 0;
@@ -539,20 +690,42 @@ static void rasterize(Model *m, const Vertex v[3], int textured) {
         float z = (float)(w[0] * v[0].z + w[1] * v[1].z + w[2] * v[2].z);
         uint32_t zBits, func = control >> 4 & 7;
         uint32_t *depth = tilePixel(m, depthBase, pitch, x, y, 2);
+        uint8_t *stencil = NULL;
         memcpy(&zBits, &z, 4);
         if (depth == NULL) return;
+        if ((control & 1) && m->stencil != NULL) {
+          /* S1: RB_DEPTHCONTROL's STENCIL_ENABLE (bit 0), STENCILFUNC (8), STENCILFAIL (11), STENCILZPASS (14), STENCILZFAIL
+             (17) and RB_STENCILREFMASK's ref, mask and write mask (bits 0, 8, 16), as D3D9 and GL define them: (ref & mask)
+             FUNC (stored & mask), before the depth test [guess for the hardware: libxenos's encoding, from XenosController,
+             whose stencil test ran on hardware; the operations on hardware not seen] */
+          const uint32_t refMask = m->regs[0x210d], ref = refMask & 0xff, mask = refMask >> 8 & 0xff;
+          const uint32_t sFunc = control >> 8 & 7, a = ref & mask;
+          uint32_t b;
+          int sPass;
+          stencil = &m->stencil[depth - &m->edram[0][0]];
+          b = *stencil & mask;
+          sPass = sFunc == 7 || (sFunc == 1 && a < b) || (sFunc == 2 && a == b) || (sFunc == 3 && a <= b) || (sFunc == 4 && a > b) ||
+                  (sFunc == 5 && a != b) || (sFunc == 6 && a >= b);
+          if (!sPass) { stencilApply(stencil, control >> 11 & 7, ref, refMask >> 16 & 0xff); continue; }
+        }
         {                                                /* G-03: every function, as GL's (the stored value is the float written) */
           const float stored = asFloat(*depth);
           const int pass = func == 7 || (func == 1 && z < stored) || (func == 2 && z == stored) || (func == 3 && z <= stored) ||
                            (func == 4 && z > stored) || (func == 5 && z != stored) || (func == 6 && z >= stored);
-          if (!pass) continue;
+          if (!pass) {
+            if (stencil) stencilApply(stencil, control >> 17 & 7, m->regs[0x210d] & 0xff, m->regs[0x210d] >> 16 & 0xff);
+            continue;
+          }
         }
+        if (stencil) stencilApply(stencil, control >> 14 & 7, m->regs[0x210d] & 0xff, m->regs[0x210d] >> 16 & 0xff);
         if (control & 4) *depth = zBits;
-      }
+      } else if ((control & 1) && m->stencil != NULL) { fail(m, "stencil without Z_ENABLE"); return; }
       uint32_t *pixel = tilePixel(m, colorBase, pitch, x, y, 1);
       if (pixel == NULL || m->error) return;
-      if (colorMask == 0xF) *pixel = textured && m->faded ? fadedPixel(m, source, *pixel, replace) : replace ? source : blendPixel(m, source, *pixel);
-      else fail(m, "colour mask");
+      {
+        const uint32_t value = textured && m->faded ? fadedPixel(m, source, *pixel, replace) : replace ? source : blendPixel(m, source, *pixel);
+        *pixel = maskedPixel(value, *pixel, colorMask);
+      }
     }
   }
 }
