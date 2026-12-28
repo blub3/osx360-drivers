@@ -10,6 +10,30 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 15:11 to 15:14: row 241's part 1 on `pp2`: the rule acts; FAIL as written by two artefacts
+
+- The `pp2` boot of 15:10:20 (the owner's "Yes, switch to pp2", the eject start; a cache boot, three processors,
+  XenosGPU 0.0.6d14). `pp2-run.sh` `f62296cb` from the frozen copy, 15:11:20 to 15:11:55, under gpusys's claim.
+- **The rule acts** at 7,680 words:
+  - 37.8 frames a second, the longest gap 36.6 ms, 4.05 s.
+  - The control on `h13`: 19.7, 243.9 ms, 4.05 s. Row 215: 19.5, 227.2 ms.
+  - The client was not slowed (4.05 s both).
+- At 4,096 words: 64.1, 30.7 ms, 1.70 s (the control 62.6).
+- All 3,000 batches accepted and completed, none lost. XenosGPUPriorityPresents 0 to 43 over the sizes. No stall line
+  in the window or in the boot. HEALTH PASS.
+- **As written: FAIL, and the frozen judge says HARM, by two artefacts.** By the row's words, P10 PASSES (HELPS against
+  an older base). Asked the lead at 15:13.
+  1. `! grep WATCHDOG` matched bash's "Terminated ( sleep 600; kill $p … echo "WATCHDOG: …" )". Bash prints it when the
+     script kills its idle watchdog. The control's record has it too, so its C6 failed twice over.
+  2. The start line with K was lost from the boot's log, with every other start line (as P7's submission line on rows
+     233 and 237). The key's counter is published, which it is only with the key non-zero.
+- `ioreg -l` fails on the Xbox ("can't obtain properties"): K's value was not read on the Xbox.
+- To fix in a new commit after the row (not in the frozen copies):
+  - the watchdog check to `^sizes: WATCHDOG`, and the watchdog's kill silenced;
+  - P1's start line NOT SHOWN when absent, as P7;
+  - pp2-judge.sh to the lead's decision.
+- Told gpu at 15:13: the desk is free for part 2, and the question is with the lead.
+
 ## 2026-12-28, 15:02 to 15:04: decision 99: the stall line in row 241's P10 (the lead's word of 15:02)
 
 - Decision 99: the control stays NOT VALID; its numbers are reported beside pp2's, not as the base.
