@@ -10,6 +10,28 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 08:15 to 08:20: row 241's host part: XPP2.MKE and its two scripts (the lead's word of 08:15)
+
+- **XPP2.MKE** `fb8df222`, 509,376 bytes (G5 `~/osx360-build/gpusys/pp2/`, host `gpu-work/gpusys-pp2/`):
+  - row 237's XH13.MKE with only XenosGPU replaced: the executable `3d6b97e8` (0.0.6d14) and the plist `c0e3fa1c`;
+  - the plist is XH13's with CFBundleVersion 0.0.6d14 and `XenosGPUPresentPriority` = 2 (an integer);
+  - G5 mkextunpack: 20 files, 10 executables, only XenosGPU's two files differ against XH13;
+  - plist-keys against XH13: the version and the one extra key (2).
+  One kext changed against XH13, so the boot comes only after row 237 has passed (in the row). The windowed limit
+  stays 7,680 (main's keys).
+- **Scripts** (`gpusys/present-priority` `9abee90`; frozen in `gpu-work/gpusys-pp2-frozen/`, pp2-part0.sh
+  `a4d13a68`, pp2-run.sh `f62296cb`):
+  - `pp2-part0.sh` (11 criteria): as h13-part0.sh against XL3S and XH13.
+  - `pp2-run.sh` (29 criteria): as h13-boot.sh without P9, plus the start line naming K = 2, plus P10,
+    gs1-submit --sizes 1,4096,7680 1000. P10 wants every batch done, the desktop at 25 frames a second or more and at
+    most 100 ms without a frame at 4,096 and 7,680 words, and XenosGPUPriorityPresents up. P4 now judges only
+    XenosGPUDrainBusy 0; XenosGPUDrainWaited is recorded, since a submit may now wait for a present.
+  - Dry runs behind a fake ssh and desk, the real ssh replaced by a refusing shim, 0 real ssh calls: 11 of 11 with 5
+    planted faults each FAIL; 29 PASS with 12 planted faults each FAIL.
+- **Part 2, Quake's windowed play,** is gpu's: asked gpu at 08:16 for the demo line (row 236's line as the control on
+  `mf3`, the desktop's frame counter before and after the demo). Not agreed yet.
+- Queue row 241 brought up to this.
+
 ## 2026-12-28, 08:05 to 08:13: present priority, XenosGPU 0.0.6d14 behind `XenosGPUPresentPriority` (the lead's word of 07:52, item 3)
 
 - **Why this piece:** the windowed play on main's key set reaches the screen through the desktop's present. Under
@@ -1930,7 +1952,7 @@ queue row 233 proposes one boot of it.
    batch. Under back-to-back 7,680-word batches the desktop runs at about 19.5 frames a second (row 215), and the
    windowed play reaches the screen through it. A windowed limit above 7,680 (row 234: 781 frames dropped, the
    fullest strip 8,081 words) needs it first. Done to a built kext: `gpusys/present-priority` `12be772`, XenosGPU
-   0.0.6d14, host model PASS, G5 `3d6b97e8`; queue row 241 proposed. Next on the lead's word: XPP2.MKE,
-   `pp2-part0.sh` and `pp2-run.sh` dry-run behind fakes.
+   0.0.6d14, host model PASS, G5 `3d6b97e8`; queue row 241 proposed. XPP2.MKE `fb8df222` and the two scripts
+   (`9abee90`) done and dry-run, 08:19. Open: part 2's demo line, agreed with gpu, written into row 241.
 
 Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
