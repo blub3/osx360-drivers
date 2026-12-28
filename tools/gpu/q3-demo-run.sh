@@ -43,6 +43,11 @@ CFG='$HOME/Library/Application Support/Quake3/baseq3/q3config.cfg'
 CONF="depth gpu;rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep;uploads once;convert tile;copy block;cache 32;margin 8;copiers 3;submit kernel;count on;lod gpu;present thread;raster pair;begin draw;depth part;hide window;fullscreen 30;capture 20;capture 50;capture 80"
 # the menu row: a fourth picture at frame 1400 (the demo ends near frame 1300; the menu draws about 4 frames a second)
 if [ "$MENU" != 0 ]; then CONF="$CONF;capture 1400"; fi
+# Q3_DEMO_CAPTURE=N (2026-12-28, after row 251 (a): its picture 50 was a dropped frame): a fourth picture at frame N (1 to
+# 9999), e.g. the first frame drawn after an attach on dropped frames; not with the menu's capture (the GLD takes four)
+case ${Q3_DEMO_CAPTURE:-} in "") ;; [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
+  [ "$MENU" != 0 ] && { echo "Q3_DEMO_CAPTURE not with the menu's capture"; exit 2; }; CONF="$CONF;capture $Q3_DEMO_CAPTURE";;
+  *) echo "Q3_DEMO_CAPTURE 1 to 9999"; exit 2;; esac
 # Q3_DEMO_STREAMS=1: the conf word `streams shared` (App GLD r50d; off by default). Only this word can be added.
 case ${Q3_DEMO_STREAMS:-0} in 0) ;; 1) CONF="$CONF;streams shared";; *) echo "Q3_DEMO_STREAMS 0 or 1"; exit 2;; esac
 # Q3_DEMO_QUEUE=same (App GLD r51a, gpu/queue-same): the conf word `queue same` (a drawing with the last queued drawing's
