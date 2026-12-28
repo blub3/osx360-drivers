@@ -56,6 +56,9 @@ case ${Q3_DEMO_STREAMS:-0} in 0) ;; 1) CONF="$CONF;streams shared";; *) echo "Q3
 # 15360) also caps the words at N while not attached, so the demo's frames drop before the attach as the map's do.
 case ${Q3_DEMO_FSDROP:-} in "") ;; on) CONF="$CONF;fsdrop on";; [1-9][0-9][0-9][0-9]|1[0-5][0-9][0-9][0-9]) CONF="$CONF;fsdrop $Q3_DEMO_FSDROP";; *) echo "Q3_DEMO_FSDROP on or 1000 to 15360"; exit 2;; esac
 case ${Q3_DEMO_QUEUE:-} in "") ;; same) CONF="$CONF;queue same";; full) CONF="$CONF;queue full";; *) echo "Q3_DEMO_QUEUE same or full"; exit 2;; esac
+# Q3_DEMO_DEPTHFREE=1 (GLD r53e): the conf word `depthfree on`: a depth test no stored depth fails (writes off; GL_ALWAYS, or
+# GL_LEQUAL at window depth 0) is dropped where the frame has no depth clear, instead of refusing the frame
+case ${Q3_DEMO_DEPTHFREE:-0} in 0) ;; 1) CONF="$CONF;depthfree on";; *) echo "Q3_DEMO_DEPTHFREE 0 or 1"; exit 2;; esac
 # Q3_DEMO_SPLIT=N (r50f, the lead's order received after 05:55): the conf word `split N` (500 to 7680 words; off by default).
 case ${Q3_DEMO_SPLIT:-0} in 0) ;; [5-9][0-9][0-9]|[1-7][0-9][0-9][0-9]) CONF="$CONF;split $Q3_DEMO_SPLIT";; *) echo "Q3_DEMO_SPLIT 500 to 7999"; exit 2;; esac
 # Q3_DEMO_TIMES=1 (row 230, decision 81): the conf word `times on` (the GLD's game-thread times a frame) and the game's

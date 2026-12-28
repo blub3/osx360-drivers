@@ -92,6 +92,12 @@ int main(void) {
          c.homogeneous == 1, "r28: homogeneous on", (long)c.homogeneous, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhomogeneous yes\n", P, &c) == XAC_BAD_LINE,
          "r28: homogeneous yes is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.depthFree == 0,
+         "r53e: depthfree off by default", (long)c.depthFree, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepthfree on\n", P, &c) == XAC_OK && c.depthFree == 1,
+         "r53e: depthfree on", (long)c.depthFree, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepthfree yes\n", P, &c) == XAC_BAD_LINE,
+         "r53e: depthfree yes is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.times == 0,
          "r40: times off by default", (long)c.times, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntimes on\n", P, &c) == XAC_OK && c.times == 1,

@@ -144,6 +144,7 @@ typedef struct {
   XenosRasterTexture texture[XR_MAX_TEXTURES];
   XenosTextureReason textureReason;              /* why a texture was refused (XT_OK if none was) */
   uint32_t noClearAt;                /* r53d: which check gave XR_NO_CLEAR (XR_NC_*), 0 if none */
+  uint32_t depthNeed, depthNeedSite; /* r53e: the drawing's depth test dropped (`depthfree on`): XR_DN_*, and its check */
   /* r36 (2026-12-14): a frame whose first drawing comes without a colour clear starts from the drawable's present picture,
      if the caller named it (xenos_raster_picture); the picture is then the frame's first drawing, a rectangle texture */
   uint32_t bgAddress, bgRowBytes;
@@ -258,6 +259,11 @@ extern uint32_t xenos_raster_strip_margin;   /* r46 (conf `convert tile`): xenos
 extern int xenos_raster_rgb_shared;       /* r45 (conf `programs shared`, decision 48 b): RGB batches on the RGBA program (0: off) */
 extern int xenos_raster_lod_gpu;           /* gpulod (decision 61): conf `lod gpu`, default off */
 extern int xenos_raster_mip_gpu;           /* r39: XT_PERSPECTIVE drawings with the GPU's mip chain (conf `mipmaps gpu`) */
+/* r53e: conf `depthfree on`: a depth test that no stored depth can fail is dropped where the frame has no depth clear for it
+   (checks 2 and 3): depth writes off, and GL_ALWAYS, or GL_LEQUAL with every vertex's window depth exactly 0 (a stored depth
+   is never below 0). The drawing is then drawn without the depth test; any other vertex depth refuses it as before. */
+enum { XR_DN_NONE = 0, XR_DN_ZERO = 1, XR_DN_ANY = 2 };
+extern int xenos_raster_depth_free;
 extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */
 /* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);

@@ -10,6 +10,7 @@ enum { kRegIndexOffset = 0x2102 };             /* r50d: VGT_INDX_OFFSET (the com
 float xenos_raster_refused_z, xenos_raster_refused_w;
 static uint32_t noClearSite;                   /* r53d: the site of the last XR_NO_CLEAR returned, for refuse() */
 int xenos_raster_homogeneous;
+int xenos_raster_depth_free;                   /* r53e: conf `depthfree on` */
 int xenos_raster_mip_gpu;
 int xenos_raster_lod_gpu;                    /* gpulod (decision 61): the GPU chooses the level for every mipmapped drawing */
 double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEAREST triangles (0: none) */
@@ -387,14 +388,26 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
     if ((s->alphaFunc == 0x204 && r8 == 255) || (s->alphaFunc == 0x201 && r8 == 0)) { out->alphaFunc = XENOS_FUNC_NEVER; out->alphaRef = 0; }
     if ((s->alphaFunc == 0x203 && r8 == 255) || (s->alphaFunc == 0x206 && r8 == 0)) out->alphaTest = 0, out->alphaFunc = 0, out->alphaRef = 0;
   }
+  r->depthNeed = XR_DN_NONE;
   if (s->depthTest) {
+    uint32_t site = 0;
     if (rs->depthFunc < 0x200 || rs->depthFunc > 0x207) return XR_DEPTH_RANGE;
-    if (!r->clearedDepth) { noClearSite = XR_NC_DEPTH; return XR_NO_CLEAR; }
-    if (r->depthLeft != 0 || r->depthTop != 0 || r->depthRight != r->width || r->depthBottom != r->height) {
+    if (!r->clearedDepth) site = XR_NC_DEPTH;
+    else if (r->depthLeft != 0 || r->depthTop != 0 || r->depthRight != r->width || r->depthBottom != r->height) {
       uint32_t l, t, rt, b;                     /* r49: a part's depth only: the drawing's scissor inside it */
       scissorRect(r, s, &l, &t, &rt, &b);
-      if (l < r->depthLeft || t < r->depthTop || rt > r->depthRight || b > r->depthBottom) { noClearSite = XR_NC_DEPTH_PART; return XR_NO_CLEAR; }
+      if (l < r->depthLeft || t < r->depthTop || rt > r->depthRight || b > r->depthBottom) site = XR_NC_DEPTH_PART;
     }
+    if (site) {                                  /* r53e: a test no stored depth can fail is dropped (`depthfree on`) */
+      if (!xenos_raster_depth_free || rs->depthMask || (rs->depthFunc != 0x203 && rs->depthFunc != 0x207)) {
+        noClearSite = site;
+        return XR_NO_CLEAR;
+      }
+      r->depthNeed = rs->depthFunc == 0x207 ? XR_DN_ANY : XR_DN_ZERO;
+      r->depthNeedSite = site;
+    }
+  }
+  if (s->depthTest && r->depthNeed == XR_DN_NONE) {
     out->depthTest = 1;
     out->depthWrite = rs->depthMask ? 1 : 0;
     out->depthFunc = (uint8_t)(rs->depthFunc - 0x200);
@@ -706,6 +719,11 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       const XenosRasterVertex *in = &v[k[j]];
       const double z = in->z * xenos_raster_z_scale + offset;
       if (z < -1e-6 || z > 1 + 1e-6) { xenos_raster_refused_z = (float)z; return refuse(r, XR_DEPTH_RANGE); }
+      if (r->depthNeed == XR_DN_ZERO && z != 0.0) {   /* r53e: LEQUAL passes everywhere only at depth 0 */
+        xenos_raster_refused_z = (float)z;
+        noClearSite = r->depthNeedSite;
+        return refuse(r, XR_NO_CLEAR);
+      }
       out->x = grid(in->x);
       out->y = grid((double)r->height - in->y);
       out->z = z < 0 ? 0.0f : z > 1 ? 1.0f : (float)z;

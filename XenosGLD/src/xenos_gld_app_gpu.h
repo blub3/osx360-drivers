@@ -23,6 +23,8 @@
  *   nearest N                   N/65536 texel added to s and t of NEAREST triangles (-65536 to 65536; default 0)
  *   census N                    r29: frame N's calls counted by their stencil and depth state (default none)
  *   homogeneous on|off          r28: a textured vertex's q equal to its 1/w divided out of s and t (default off)
+ *   depthfree on|off            r53e: a depth test no stored depth can fail (writes off; ALWAYS, or LEQUAL at window depth 0)
+ *                               dropped where the frame has no depth clear for it, instead of refusing the frame (default off)
  *   times on|off                r40: per frame an "app times" line (wall, glue, calls) and per GPU frame an "app gpu times"
  *                                line (build with the texture conversion, submit and wait, copy back; microseconds)
  *   border cpu|gpu|gpu-opaque   r42: GL_CLAMP with linear filtering on the GPU (the fetch constant's clamp mode 4) when GL's
@@ -53,6 +55,7 @@ typedef struct {
   int32_t nearest;                   /* A1b: "nearest N", N/65536 texel added to NEAREST coordinates (signed; default 0) */
   uint32_t zscale;                   /* r25: "zscale N" (default 1) */
   int homogeneous;                   /* r28: "homogeneous on|off" (default off) */
+  int depthFree;                     /* r53e: "depthfree on|off" (default off) */
   int mipmaps;                       /* r39: "mipmaps gpu|cpu" (default cpu, 0) */
   int lodGpu;                        /* r46y (decision 61): "lod gpu|cpu" (default cpu, 0): the GPU chooses every mipmapped level */
   int border;                        /* r42: "border cpu|gpu|gpu-opaque" (0, 1, 2; default cpu) */

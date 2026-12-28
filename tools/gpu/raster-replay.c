@@ -309,6 +309,10 @@ int main(int argc, char **argv) {
     xenos_texture_border_black = border == 2 ? 0xFF000000u : 0;
   }
   if (version >= 3) xenos_raster_lod_gpu = (int)get32();   /* r46y: conf `lod` */
+  {                                                  /* r53e: RASTER_REPLAY_DEPTHFREE=1 as conf `depthfree on` (not recorded) */
+    const char *d = getenv("RASTER_REPLAY_DEPTHFREE");
+    xenos_raster_depth_free = d != NULL && atoi(d) != 0;
+  }
   {                                                  /* decision 61: RASTER_REPLAY_LOD (0, 1) overrides it */
     const char *l = getenv("RASTER_REPLAY_LOD");
     if (l != NULL) xenos_raster_lod_gpu = atoi(l) != 0;
@@ -350,10 +354,21 @@ int main(int argc, char **argv) {
   {                                                  /* r53d: RASTER_REPLAY_LIST=N: the first N calls as recorded */
     const char *l = getenv("RASTER_REPLAY_LIST");
     const uint32_t n = l != NULL ? (uint32_t)atoi(l) : 0;
-    for (k = 0; k < calls && k < n; k++)
-      printf("call %u: %c slot %u %s %u, depth test %u, scissor %u (%u %u %u %u), recorded answer %u\n", k, (int)call[k].type,
-             call[k].slot, call[k].type == 'C' ? "mask" : "vertices", call[k].arg, call[k].s.depthTest, call[k].s.scissorOn,
+    for (k = 0; k < calls && k < n; k++) {
+      float zLow = 0, zHigh = 0;                     /* a drawing's window z (GLEngine's, before zscale), lowest and highest */
+      uint32_t j;
+      for (j = 0; call[k].type == 'D' && j < call[k].arg; j++) {
+        XenosRasterVertex v;
+        xenos_raster_read_vertex(call[k].list[j], &v);
+        if (j == 0 || v.z < zLow) zLow = v.z;
+        if (j == 0 || v.z > zHigh) zHigh = v.z;
+      }
+      printf("z %g to %g, ", zLow, zHigh);
+      printf("call %u: %c slot %u %s %u, depth test %u func %x mask %u, scissor %u (%u %u %u %u), recorded answer %u\n", k,
+             (int)call[k].type, call[k].slot, call[k].type == 'C' ? "mask" : "vertices", call[k].arg, call[k].s.depthTest,
+             call[k].rs.depthFunc, call[k].rs.depthMask, call[k].s.scissorOn,
              call[k].s.scissorX, call[k].s.scissorY, call[k].s.scissorW, call[k].s.scissorH, call[k].answer);
+    }
   }
   printf("recording: frame %u, %ux%u, %u calls, picture %u; settings mip %d shared %d keep %d blocks %d margin %u limit %u border %d %08x; part %u words\n",
          frame, width, height, calls, pictured, xenos_raster_mip_gpu, xenos_raster_rgb_shared, xenos_raster_keep_constants,
