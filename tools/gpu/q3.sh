@@ -63,6 +63,13 @@ PLAYWAIT=; [ $MODE = play ] && PLAYWAIT=$(cat <<'PLAY'
 [ $t = 20 ] && echo "frontmost at 20 s: $(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' 2>&1)"; [ $t -gt 15 ] && ! ps -axco command | grep -qx Quake3 && { echo 'the game has ended'; break; };
 PLAY
 )
+# a login-user run (Q3_ROOT 0; the lead's decision 91 of 2026-12-28): each round names the game's user once; a Quake3 of root's
+# stops the run at once (a kill of that pid by sudo: a root client's attach on an archive without the full-screen keys gets the
+# screen surface's answer, gpusys's K10) and leaves the wait
+USERWAIT=; [ $ROOT = 0 ] && USERWAIT=$(cat <<'USER'
+u=$(ps -axco user,command | awk '$2 == "Quake3" {print $1; exit}'); [ -n "$u" ] && [ -z "$seen" ] && { seen=$u; echo "Quake3 runs as: $u"; }; [ "$u" = root ] && { echo 'Quake3 runs as root on a login-user run: killed, stopped'; sudo kill $(ps -axco pid,command | awk '$2 == "Quake3" {print $1}'); sleep 2; break; };
+USER
+)
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-260; else timeout $((SEC + 120)) ssh $S -n xbox "$1"; fi; }
 say() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/steps.txt"; }
 [ $DRY = 1 ] && out=$(mktemp -d)
@@ -90,7 +97,7 @@ if [ -n "$APP" ]; then
   xbox "printf 'program \"$PROG\"\\n$LINES\\n' > /tmp/q3/conf && sudo cp /tmp/q3/conf $CONF && sudo chown root:wheel $CONF && sudo chmod 644 $CONF && cat $CONF" | tee -a "$out/steps.txt"
 fi
 say "2) Quake 3 ($MODE) for $SEC s"
-xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/q3/before.txt; open /tmp/q3/Q3Run.app; t=0; while [ \$t -lt $SEC ]; do sleep 5; t=\$((t + 5)); grep -q 'frames, .* seconds' /tmp/q3/console.txt 2>/dev/null && { sleep $AFTER; break; }; $PLAYWAIT done; echo \"waited \$t s\"; screencapture -x /tmp/q3/shot-$MODE.png; ps -axco pid,command | awk '\$2 == \"Quake3\" {print \$1}' > /tmp/q3/pid; echo \"pid \$(cat /tmp/q3/pid)\"; if [ -s /tmp/q3/pid ]; then [ $ROOT = 1 ] || osascript -e 'tell application \"$BUNDLE\" to quit' >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do ps -p \$(cat /tmp/q3/pid) >/dev/null || break; sleep 1; done; ps -p \$(cat /tmp/q3/pid) >/dev/null && { echo 'quit did not end it: kill'; $KILL \$(cat /tmp/q3/pid); sleep 2; }; fi; ps -axco command | grep -cx Quake3 | sed 's/^/still running: /'; [ -f /tmp/q3/swaps.txt ] && echo \"swap helper: \$(cat /tmp/q3/swaps.txt)\"; [ -f /tmp/q3/flushes.txt ] && echo \"flush helper: \$(cat /tmp/q3/flushes.txt)\"; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/q3/before.txt - > /tmp/q3/logs.txt; cat /tmp/q3/logs.txt" | tee -a "$out/steps.txt"
+xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/q3/before.txt; open /tmp/q3/Q3Run.app; t=0; while [ \$t -lt $SEC ]; do sleep 5; t=\$((t + 5)); grep -q 'frames, .* seconds' /tmp/q3/console.txt 2>/dev/null && { sleep $AFTER; break; }; $USERWAIT $PLAYWAIT done; echo \"waited \$t s\"; screencapture -x /tmp/q3/shot-$MODE.png; ps -axco pid,command | awk '\$2 == \"Quake3\" {print \$1}' > /tmp/q3/pid; echo \"pid \$(cat /tmp/q3/pid)\"; if [ -s /tmp/q3/pid ]; then [ $ROOT = 1 ] || osascript -e 'tell application \"$BUNDLE\" to quit' >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do ps -p \$(cat /tmp/q3/pid) >/dev/null || break; sleep 1; done; ps -p \$(cat /tmp/q3/pid) >/dev/null && { echo 'quit did not end it: kill'; $KILL \$(cat /tmp/q3/pid); sleep 2; }; fi; ps -axco command | grep -cx Quake3 | sed 's/^/still running: /'; [ -f /tmp/q3/swaps.txt ] && echo \"swap helper: \$(cat /tmp/q3/swaps.txt)\"; [ -f /tmp/q3/flushes.txt ] && echo \"flush helper: \$(cat /tmp/q3/flushes.txt)\"; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/q3/before.txt - > /tmp/q3/logs.txt; cat /tmp/q3/logs.txt" | tee -a "$out/steps.txt"
 [ -n "$APP" ] && xbox "sudo rm -f $CONF; ls $CONF 2>&1 | grep -c 'No such' | sed 's/^/conf absent: /'" | tee -a "$out/steps.txt"
 if [ $DRY = 0 ]; then
   timeout 60 ssh $S -n xbox "cat /tmp/q3/shot-$MODE.png" > "$out/shot-$MODE.png"
