@@ -57,6 +57,17 @@ case ${Q3_DEMO_SPLIT:-0} in 0) ;; [5-9][0-9][0-9]|[1-7][0-9][0-9][0-9]) CONF="$C
 case ${Q3_DEMO_TIMES:-0} in 0) ;; 1) CONF="$CONF;times on"; EXTRA="$EXTRA +set com_speeds 1";; *) echo "Q3_DEMO_TIMES 0 or 1"; exit 2;; esac
 MODE=timedemo; MAP=${Q3_DEMO_MAP:-}
 case $MAP in "") ;; q3dm[0-9]|q3dm1[0-7]) [ "$MENU" = 0 ] || { echo "Q3_DEMO_MAP and Q3_DEMO_MENU: one of them"; exit 2; }; MODE=menu; EXTRA="+map $MAP${EXTRA#+set nextdemo quit}"; AFTER=3;; *) echo "Q3_DEMO_MAP q3dm0 to q3dm17"; exit 2;; esac
+# Q3_DEMO_MAP_AFTER=N and Q3_DEMO_MAP_QUIT=N (decision 104, 12-28): the map entered after the attach, as a play from the
+# menu enters it: the game's own `wait N` (N of its frames, the menu drawn meanwhile) before `map`, so the GLD's
+# `fullscreen 30` attaches on the menu's frames; and `wait N` after `map`, then the game's own `quit` (no kill). Both 0 = as
+# before. Command-line words only: no file of the game is changed.
+WA=${Q3_DEMO_MAP_AFTER:-0}; WQ=${Q3_DEMO_MAP_QUIT:-0}
+case $WA$WQ in *[!0-9]*) echo "Q3_DEMO_MAP_AFTER and Q3_DEMO_MAP_QUIT: numbers"; exit 2;; esac
+if [ "$WA" != 0 ] || [ "$WQ" != 0 ]; then
+  [ -n "$MAP" ] || { echo "Q3_DEMO_MAP_AFTER and Q3_DEMO_MAP_QUIT need Q3_DEMO_MAP"; exit 2; }
+  [ "$WA" -ge 30 ] && [ "$WA" -le 3000 ] && [ "$WQ" -ge 100 ] && [ "$WQ" -le 20000 ] || { echo "Q3_DEMO_MAP_AFTER 30 to 3000, Q3_DEMO_MAP_QUIT 100 to 20000"; exit 2; }
+  EXTRA="+wait $WA $EXTRA +wait $WQ +quit"
+fi
 # Q3_DEMO_PRIMITIVES=0..3 (the lead's question of 18:2x on 12-27): the game's `+set r_primitives N` for this run, which
 # decides how a surface reaches GL (in id's GPL renderer, R_DrawElements: 1 triangle strips by glArrayElement, 2 one
 # glDrawElements per surface, 0 2 with compiled vertex arrays, else 1). The cvar is archived, so the game writes it into
