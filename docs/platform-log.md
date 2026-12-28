@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:32 (2026-12-28): K NO GO at the start** (H1: this boot lost its early kernel lines). K2 is prepared and waits for the lead's word (entry below). Row 202 is judged: B.
+
 **04:2x (2026-12-28): I2 HUNG after 249.7 min** (entry below). Open: the owner's photos (A or B), the 2-minute look after the power cycle, row 235's kit (the runner without the move, dry run) if the lead wants K.
 
 **20:18 (2026-12-27): I2 RUNS** (row 202, the owner's words 19:49:00 and 19:51:35, the lead's GO of 20:12):
@@ -713,6 +715,43 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-28: K NO GO at the start (06:22 to 06:32 by `date`; under platform's claim)
+
+- **The owner's words:** 06:16:46 "I am awake for a short moment. Yes we can do this" (K as row 235 has it) and 06:22:44 "Xbox is starting". Both are in the desk log. I re-claimed at 06:24, quiet.
+- **SSH at 06:25:03:** booted 06:20:35, one processor.
+- **The look, 06:25:03 to 06:25:24** (`look.sh` `3eea10e1`; read only; its fake-ssh dry run passed 3 of 3 first):
+  - I2's `rec.txt` (18,097 lines, the last at 00:25:27 by the Xbox's clock), `load.txt` (14,587 lines) and `system.log` (2,790 lines) copied to `session-baseline/2026-12-28-k/look/`;
+  - no `panic.log`.
+- **K started 06:26:11:** `next14.sh` `57c7f87a`. O6, O4, O1, O2 and D0 passed (D0: device PIR 0, handled 68,150).
+- **H1 FAILED** at 06:27 in `r3-start.sh`, so no processor was started and no storm ran.
+  - H1 wants the hang watch's boot line in `system.log` within 600 s of the boot. The newest such line is I2's boot's, 36,571 s earlier.
+  - This boot's early kernel lines are lost: its first kernel line, at 06:20:54, is cut off, and `dmesg` (36 lines) no longer has the boot line. This is the overflow rule 12 describes for `l3s` [i]. I2's boot of 20:10 kept the line.
+- **What the end path did** (as `next13.sh` does after a refused start):
+  - it sent `devirq 0`, which answered "no change: the devices are there already" (moves 0). The judge called that BACK FAIL for its exit 1;
+  - it sent `xenon-cpu-start 3 stop` to a PIR 3 that never started;
+  - HEALTH PASS.
+  - My line of 04:28 ("no case sent `devirq 3` or `devirq 0`") holds for the dry cases only. A start refused before five are up does send `devirq 0`.
+- **Left on the Xbox:** one processor, the device interrupts on PIR 0, marks parts 15, the observer armed on PIR 4 (checks 399 at 06:29:26, fires 0). The claim is kept with quiet off.
+- **K2, prepared, not started** (the lead's decision):
+  - `smp6r/r3-start-k.sh` (`5e369973`) is `r3-start.sh` with H1 judged from the live watch. The first HW line's check count, at the night's 1.346 s a check, must put the watch's start 120 s before to 600 s after the boot, with XenonPlatform 0.0.5 as before.
+  - On K's real record it gives PASS (−4 s: 287 checks at 06:26:57). Three broken copies fail: 99,999 checks, no HW line, XenonPlatform 0.0.4.
+  - `NO_ARM=1`, because the observer is armed already.
+  - The command is in `session-baseline/2026-12-28-k/start-k.txt`.
+
+## 2026-12-28: row 202 judged: B, the holder PIR 2 (06:20 to 06:23 by `date`; host only, the photos read by the lead)
+
+- **Sources:**
+  - the lead's reading of the owner's two photos, `session-baseline/2026-12-14-i2/I2/photos-read/screen-2026-12-28.txt`, checked line by line against my page list and this computer's record;
+  - the night's check rate, 1.346 s a check (`fires.log`: 107 checks at 20:13:04, 11,387 at 00:26:02).
+- **The stop:** the lock was first seen held at about check 11390, 00:26:06.0. That agrees with the last lock-word read of 0 (00:26:05.944) and the last ping reply (00:26:06.317).
+- **The lock word:** 0x01200083 is logical 2's per_proc page (phys 0x01200000; no virt address of the boot matches it), place 8, stage 3. It was still held 60 checks later.
+- **The judgment as written:** not void; C's first part met, then **B: H2 refuted, H3 very unlikely, H1 supported**, at 249.7 min. Text in row 202.
+- **A note on place 8:** rule 12 names place 8 `hw_protect_gv`, and so did my photo guide of 04:17. My reading further down in this log calls it the unnamed 64-bit PTE-invalidate subroutine at 0xa2d40, with 11 callers. Both name the same marked place.
+- **The stopped set:** PIR 2, 3 and 5 stood, and PIR 0 and 1 idled on. The holder's core stood whole, and PIR 5 with it. [i] PIR 3 and 5 waited for the lock with interrupts off; not shown.
+- **K stays the next run:** B says nothing on whether the move delays the hang.
+- **Candidate after K (not a row yet):** the device interrupts on PIR 5. Its core's other thread, PIR 4, runs only the observer. With the same five, H1 predicts no hang, because no core has both the device interrupts and a second Tiger thread. A hang naming core 0 or core 1 would refute H1.
+  - d26 permits only the PIR its key names, so this needs an archive with `XenonDeviceInterruptMove` = 5: one key changed, a stick change, and the owner's words.
+
 ## 2026-12-28: K's runner and its dry run (row 235; 04:19 to 04:27 by `date`; host only)
 
 - **The runner:** `session-baseline/2026-12-28-k/next14.sh` (`4cba274e`), `next13.sh` with the move left out. At five up it records `devirq show` (K0), and D1b and D2 judge PIR 0 as the device PIR. D1c is not asked, and the way back reads the state. The frozen copies are beside it.
@@ -721,6 +760,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
   - the fake ssh named I2's folder;
   - the fake's `boot` state never raised PIR 0's count. It now rises 10 a second from the boot, in K's kit only: `sample26.c` and `bin/ssh` there.
 - **The command** is in row 235. K runs only on the owner's own words for the five.
+- **06:24:** two desk texts fixed. The announcement and the GO note would have said the devices are on PIR 3. The runner is now `57c7f87a`, and the dry run passes again: hang, pass, and the refused path on the old fake.
 
 ## 2026-12-28: I2 hung after 249.7 minutes (the reading from this computer's record only; 04:14 to 04:16 by `date`; no look at the Xbox)
 
