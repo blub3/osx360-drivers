@@ -133,6 +133,40 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 06:20 to 10:35: decision 91, row 236 (FAIL as written) and row 244 (PASS), main 9b987d1, r51 queue same, r52
+
+- **Decision 91:** the play installer's default is the login user (Q3_PLAY_ROOT 0); q3.sh says "Quake3 runs as: root" or
+  "the login user (not root)" (never the account's name; the lead's word of 07:25) and kills a root game on a login-user
+  run; q3-demo-run.sh refuses Q3_ROOT=1. On gpu/main-appgld 5b911d1, gpu/main-merged e604817, here a6ddb08.
+- **Row 236 on mf3** (09:36 to 10:00; AppG 33a8b4e8, desktop GLD 88f3b1a6 from the G5's make-gld of d540fad, 42 PASS, 0
+  FAIL): desktop PASS (27 scenes, 0 failed runs, 93.3 % on the GPU, direct checks 0 px over 2); demo 16.7 fps against
+  16.9: FAIL as written; pictures 50 and 80 differ only in rows 0 to 47 (com_speeds' timings), rows 48 to 479 equal to
+  row 205's: my criterion's fault. Decision 93's control with the sampler: 17.2 fps, P = 59.9 presents a second.
+- **Row 244** (decision 95, 10:05 to 10:20): 16.0, 17.5, 17.6 fps, median 17.5: PASS. Merged into main as 9b987d1 on the
+  owner's "Yes and yes." of 10:24:41. main merged here (cc3362e: the plan log's renamed lines taken from main) and into
+  gpu/queue-same through this branch (c75cd04).
+- **Why five runs of one build spread 16.0 to 17.6** (the GLD's times words, frames 21 on): the medians are equal (wall
+  about 20.5 ms, gap about 31.5 ms); the slow runs have long gaps: run 1's screen saver start (a 2.3 s gap at frame 1,215,
+  then gaps to the end; about 3.5 s), and in the judged run and run 1 a cluster at frames 48 to 53 (about 1.2 s) the fast
+  runs lack, plus in the judged run scattered 50 to 250 ms gaps (it began with 15,671 free pages, right after the
+  scenes); the glue's own time also 2 s more in the slow runs. Cause of the cluster: not known (a cold file cache is a
+  guess). q3-demo-run.sh 9944118: its own pointer move when the saver could start during the run (idle 900 s or more),
+  and an idle check that accepts "no input since the script's own move".
+- **r51 (gpu/queue-same cb534a0, conf `queue same`, off by default):** a drawing with the last drawing's state goes into
+  the raster queue without it, and its vertices are packed (64 bytes, not 160). The live map's frame on the G5 replay:
+  bytes queued 11.6 MB to 2.5 MB a play (-79 %), the game thread's queueing 36.9 to 17.7 ms (-52 %), hashes equal, 0
+  answers differ. Queue row 239 (fo11 boot, with the owner's go).
+- **r52 (decision 94, gpusys's review), each its own commit with test-app-fs (xenos_app_fs.h, a fake screen):** b1
+  7c0eb34 (an attach's answer is a back buffer only if not 0 and 4 KiB aligned; a detach whenever the full screen is
+  given up while attached); b2 0f473d9 (`split` only while attached, else such frames dropped; xenos_bands.h says the
+  kernel's presents take no fence); c1 dc09751 (the submission's words asked again after the attach and after the end,
+  so XenosGPUSubmitWordsFullScreenOnly's 15,360 reaches the frame's parts). Host and G5: test-app-fs PASS, the GLD file
+  compiles with no warning. Not run on the Xbox.
+- Next step: (1) main 9b987d1's GLD build on the G5 (started 10:27, about 3 h): its MD5s against the tested AppG
+  33a8b4e8, desktop GLD 88f3b1a6, App dfcc4238 (decision 89's condition 4), then the one report to the lead; (2) the G5
+  build of cb534a0 (row 239's AppG MD5); (3) bring r52 into gpu/queue-same and propose whether row 239 runs r51 + r52
+  (c1 matters on fo11, whose archive has the full-screen number); (4) the frame-48 cluster of the slow runs.
+
 ### 2026-12-28 04:14 to 04:21: why the demo ran at 17.5 fps on mf2, the two late refusals, the next merge test (host only)
 
 - **The cause of 17.8 against 26.7 fps: the full-screen keys, not the code.** mf2's archive leaves out
