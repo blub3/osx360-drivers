@@ -10,6 +10,37 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 19:41 to 19:55: row 249 on the `ak1` boot, FAIL as printed by A6; row 255, its health check, PASSED
+
+- The `ak1` boot of 19:49:19: the owner's eject start, the lead's sitting on the owner's words of 19:39:05 ("ak1 now
+  after that fo11"), with the cache as predicted, three processors. The lead did only `desk.sh state` before my run.
+- **Row 249, step 4:** 19:50:47 to 19:51:04, the frozen `ak1-run.sh` `77a213fd`, `AK1_KIND=cache`. Verdict: **"ak1
+  run: FAIL", by A6 alone.**
+  - A1 to A5 PASS. A4: 0 lines differ. A3: pids 75, 79, 190, 187 the same after.
+  - B1 PASS: 10 of 10 opens refused, code 0xe00002c7.
+  - B2 PASS: 8 refusal lines, N 1 to 8, then the budget line once at window line 9, none after it.
+  - B3 PASS. Per-client lines before the step: 0.
+  - **A6 failed because the health check never ran:** line 151 called `xbox-health.sh` without its OUT_FILE argument,
+    and it stopped at its usage line. My fake health did not need the argument, so the dry runs hid it.
+  - Decision 106: row 249 stays FAILED AS PRINTED; the health check runs as a row of its own.
+- **Row 255** (written 19:53:17, before the run): **PASSED 19:53:38 to 19:53:52**, under my claim.
+  - HEALTH PASS: the suite's 31 runs with 0 failed, the 8 MiB Ethernet round trip, `say` returned 0; the GPU ran
+    17,547 frames; crash logs 22; no panic log.
+  - The nine kexts at XAK1's versions; the four pids as row 249 recorded them.
+  - Nothing loaded; released 19:53:53. Record: gpu-work/gpusys-ak1-health/.
+- **Fixed after the run** (decision 106, point 3), on gpusys/accel-surface-log `0428409c`: `ak1-run.sh` gives the
+  health check its file (`health.txt`). The fake health now requires the argument as the real one does: with it the
+  frozen `77a213fd` fails A6 behind the fakes, as on the Xbox.
+- Lesson: a fake must take its arguments the way the real tool's source does. Mine took none, and the real tool exits
+  without one.
+- **Correction to the entry of 19:36 (ioreg):** Tiger's ioreg is the old kind, seen in the same claim.
+  - Its usage line is `ioreg [-b] [-c class | -l | -n name] [-p plane] [-s] [-w width] [-x]`, as in IOKitTools-56 and
+    -57.1, with no `-r` and no `-k`. My inference that it sat between -57.1 and -76 was wrong.
+  - In it, an entry's properties are fetched with `-l` for every entry, or with `-c` / `-n` for the matching one only.
+  - So the cheapest read is `ioreg -c CLASS -w0 | grep '"KEY"'`: `ioreg -c XenosAccel -w0` gave exit 0, 215 lines, no
+    "can't obtain", `"AccelCaps" = <00000001>`. `ioreg -r -c XenosAccel` gave exit 1 (usage).
+  - The cause (IODTNVRAM without an NVRAM controller) stands as written.
+
 ## 2026-12-28, 19:36 to 19:48: two host-lane analyses: the stall line on a moving ring, and ioreg's "can't obtain properties"
 
 The lead's order of 19:36. No Xbox work: the desk was held by the lead's sitting (fo11 to ak1) when a look came due.
@@ -2427,15 +2458,14 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Main is `f6f902e` (XenosGPU 0.0.6d12 to 0.0.6d14 merged at 15:57). The lead's sitting of 19:39 stages `ak1` (row 249)
-as the default and boots it.
+Main is `f6f902e` (XenosGPU 0.0.6d12 to 0.0.6d14 merged at 15:57). After rows 249 and 255 the lead switches the stick
+back to fo11.
 
-1. **Row 249 (`ak1`):** on the lead's word, FIRST on that boot, under my claim: `AK1_KIND=<next-boot.sh's prediction>
-   bash gpu-work/gpusys-ak1-frozen/XenosAccel/test/ak1-run.sh --run` (`77a213fd`). After it, as a look if the desk
-   allows: Tiger's `ioreg` usage, then `ioreg -r -c XenosGPU -w0` and `ioreg -c XenosGPU -w0`, each checked for
-   "can't obtain".
+1. **Rows 249 and 255 ran** on the `ak1` boot: 249 FAIL as printed (A6: the health check not started), 255 (that
+   health check) PASS. Whether the pair carries a merge question, or a clean `ak1` run comes first, goes to the owner
+   with the merge question (decision 106, point 4). A clean run would use `0428409c`'s `ak1-run.sh`, frozen anew.
 2. **Waiting for the lead:**
-   - gpusys/accel-surface-log `d84bb1c`: a merge proposal only after row 249 has passed.
+   - gpusys/accel-surface-log `0428409c`: the merge proposal, as in point 1.
    - gpusys/pp2-scripts `7477337`: the pp2 script fixes.
    - gpusys/stall-moving-ring `2f7281c`: XenosGPU 0.0.6d15, the stall line only on a standstill. It needs a row with
      one kext changed before any merge question.
