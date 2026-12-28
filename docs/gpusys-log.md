@@ -10,6 +10,85 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 19:36 to 19:48: two host-lane analyses: the stall line on a moving ring, and ioreg's "can't obtain properties"
+
+The lead's order of 19:36. No Xbox work: the desk was held by the lead's sitting (fo11 to ak1) when a look came due.
+
+### 1. The stall line on a moving ring (decision 99's open point): a fix on gpusys/stall-moving-ring `2f7281c`
+
+- **What prints it** (main `f6f902e`, `XenosGPU.cpp`, `present()`): the 10th busy tick in a row (`++_busyRun == 10`,
+  once per busy run). A busy tick is any tick on a ring not drained (`ringDrained()`: rptr and wptr both at `_ringWrite`).
+  - Nothing in that test looks at the read pointer. The hang check beside it does (`_lastReadPtr`, `_stillSince`,
+    2,000 ms).
+  - A client that submits again as soon as its fence is done keeps the ring busy at nearly every tick, so 10 busy
+    ticks come with every batch completing.
+  - The line reads its pointers after `dumpRegisters("at a stall")`. By then the ring has usually drained: hence
+    rptr = wptr = sw in all four lines of decision 99 (frames 14,302 and 14,651 in the records here).
+  - The real stalls in the records (frame 72: rptr 0x081f, wptr 0x082b) show R differing from S.
+- **The fix, XenosGPU 0.0.6d15** (`XenosStallCheck.h`, plain C):
+  - The line needs the read pointer still for 150 ms by the time base while work is queued: the hang's own
+    measurement, 150 ms in.
+  - Once per busy run, as before.
+  - `_busyRun` is unchanged: the present priority counts it.
+  - The line's first pointers are now the tick's own, read before the dump, so decision 99's test of "rptr=0xR
+    wptr=0xW sw=0xS" reads true. It adds "still N ms, busy run N, after the dump rptr=… wptr=…".
+- **Host tests:**
+  - `test-stall-check` 19 checks, 0 failures. It models the timer's busy path with both rules.
+    - On a ring moving at every tick, at every 5th tick, and in 20 short runs, the old rule writes 1, 1 and 20 lines;
+      the new one writes none.
+    - A ring stuck after 5 moving ticks gets one line 150 ms into the standstill, with the hang at the same tick as
+      before.
+    - Slow ticks give the line at 150 ms against 450 ms. The time base's wrap holds.
+  - `test-present-priority` unchanged: 73 checks, 0 failures.
+- **G5 clean build** (`st1b-src`; the first try `st1-src` got no files, as my `< /dev/null` replaced the archive's
+  pipe):
+  - make exit 0, 0 warnings;
+  - executable `af75aaad`, 364,260 bytes, Info.plist 0.0.6d15;
+  - 418 imports, the same as 0.0.6d14's (`3d6b97e8`, pp1b);
+  - no 64-bit division helper.
+- **Not known:** whether the read pointer can stand still for 150 ms while the GPU works through one long packet (a
+  long draw). Such a line would show a long packet, not a stuck ring. The new line's standstill and its pointers
+  after the dump would show which.
+- **Before any merge question:** a hardware row with a test archive that differs from the default's only in XenosGPU.
+  It would repeat row 248's 7,680-word batches (expected: 0 stall lines, against 2 on the base) and show a real stall
+  still logged (a way to make one on purpose is not known to me yet).
+
+### 2. Why `ioreg -l` fails on the Xbox
+
+- **The entry:** `options <class IODTNVRAM>` under XenonPE, every boot since at least 12-13 (gpu 19:26, my gs1 part 1,
+  the lead's looks).
+- **Why, from Apple's source** (xnu-792.24.17, the Xbox's kernel; github.com/apple-oss-distributions/xnu,
+  `iokit/Kernel/IONVRAM.cpp`, `IOPlatformExpert.cpp`, `IOUserClient.cpp`):
+  1. OpenBIOS's device tree has `/options`. `IODTPlatformExpert::processTopLevel`, which XenonPE inherits, makes an
+     IODTNVRAM on it.
+  2. Its OF dictionary `_ofDict` is made only by `initOFVariables()`, which only `registerNVRAMController()` calls.
+  3. No NVRAM controller is registered on this console: `XenonPE.cpp:62-64` publishes the `IONVRAM` resource itself
+     only so that the kernel does not wait 30 s for it.
+  4. So `IODTNVRAM::serializeProperties` returns false (`if (_ofDict == 0) return false;`), and
+     `is_io_registry_entry_get_properties` answers `kIOReturnUnsupported`.
+  5. ioreg asserts on that, "can't obtain properties", and exits.
+- **Not our kexts:**
+  - Every value they set is a number, an ASCII string, data or a boolean.
+  - The only serialize override, XenonPE's (`XenonPE_Patcher.cpp:417`), calls `super`.
+  - Tiger's `OSObject::serialize` writes "… is not serializable" for an object without one, and does not fail.
+- **ioreg's side** (IOKitTools-76 source; Tiger's own ioreg sits between -57.1 and -76 by its options: not read on the
+  Xbox yet):
+  - `show()` fetches an entry's whole dictionary when `-l` is given, or when the entry matches `-c`, `-k` or `-n`.
+  - `-r` starts only at matching entries.
+  - `-k` asks each entry for one key (`IORegistryEntryCreateCFProperty`). IODTNVRAM answers that with "not found"
+    (its `getProperty` returns 0 without `_ofDict`), which is no failure.
+- **The cheapest read of one key, no change needed** (by that source, to be shown on Tiger by a look):
+  - `ioreg -r -c XenosGPU -w0 | grep '"XenosGPUSubmitWords"'`: only XenosGPU's subtree, never options' dictionary.
+    `ioreg -c XenosGPU -w0` without `-l` works the same way but walks the whole tree.
+  - Cheaper still: a one-key read, as gs1-submit `--property` and accel-values already do. A generic `regkey CLASS
+    KEY` is about 30 lines of C.
+- **A root fix is not mine:**
+  - (a) XenonPE registers a RAM-only NVRAM controller whose image holds an empty OF partition (platform's). Then
+    `_ofDict` exists, `ioreg -l` and `nvram` work, and nothing is stored.
+  - (b) The `/options` node is left out of the tree Tiger sees (firmware's or platform's). Then there is no
+    IODTNVRAM at all; what else on Tiger looks for it is not known.
+  - Either needs a row, off by default. Noted to platform.
+
 ## 2026-12-28, 16:22 to 16:26: row 249 step 1 again, with rule 9's no-load link: PASS
 
 - The lead's point of 16:22: rule 9 asks for Tiger's no-load link with the dependencies resolved, and the 16:20 check had
@@ -2348,28 +2427,18 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Main is 9b987d1 (0.0.6d11 merged at 08:26, the App GLD path at 10:24). Row 233 passed on `mf3`; rows 237 and 241
-passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for about seven hours.
+Main is `f6f902e` (XenosGPU 0.0.6d12 to 0.0.6d14 merged at 15:57). The lead's sitting of 19:39 stages `ak1` (row 249)
+as the default and boots it.
 
-1. **Waiting for the boots (this evening at the earliest, the owner's go each):** after the `h13` boot, row 237's
-   reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
-   decides on its numbers). After row 237 has passed and the
-   `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 249: Tiger's check with the no-load link PASSED 16:25; next the lead's staging of `ak1`, the
-   owner's shutdown and eject start, then `ak1-run.sh` first on that boot, on the lead's word. gpusys/pp2-scripts `7477337` waits for the lead. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
-   claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
-2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
-   superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
-   lead's word.
-3. **Present priority** (`gpusys/present-priority` 96cff20, XenosGPU 0.0.6d14, XPP2.MKE `fb8df222`, K = 2): the key is
-   judged by decision 98: part 1's P10 against the control on the `h13` boot (`pp2-control.sh` after row 237's PASS,
-   from `gpu-work/gpusys-pp2-frozen/`), then `pp2-judge.sh` after the pp2 run; part 2 (gpu's) only for harm. The key
-   is a main candidate only on HELPS with part 2's no harm. A windowed limit above 7,680 needs it first.
-4. **The lead's open piece of 18:46 on 12-27:** a queue row for a night on `fo11`'s archive (0.0.6d11 with both keys),
-   with what must hold before the keys can be on in the default's archive. Host and G5 only, stop above 65 % of the
-   5-hour window.
-5. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build. b1 and
-   b2 of the third review (decision 94) are gpu's, after the merge.
-6. Seen, not fixed: the fence number wraps at 2^32.
-
-Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
+1. **Row 249 (`ak1`):** on the lead's word, FIRST on that boot, under my claim: `AK1_KIND=<next-boot.sh's prediction>
+   bash gpu-work/gpusys-ak1-frozen/XenosAccel/test/ak1-run.sh --run` (`77a213fd`). After it, as a look if the desk
+   allows: Tiger's `ioreg` usage, then `ioreg -r -c XenosGPU -w0` and `ioreg -c XenosGPU -w0`, each checked for
+   "can't obtain".
+2. **Waiting for the lead:**
+   - gpusys/accel-surface-log `d84bb1c`: a merge proposal only after row 249 has passed.
+   - gpusys/pp2-scripts `7477337`: the pp2 script fixes.
+   - gpusys/stall-moving-ring `2f7281c`: XenosGPU 0.0.6d15, the stall line only on a standstill. It needs a row with
+     one kext changed before any merge question.
+3. **Open, not started:** K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
+   piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
+   or a larger `XenosAccelLogLines`.
