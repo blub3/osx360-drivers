@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**17:16 (2026-12-28): the owner decided the night at 17:15:03 ("Yes, leave the Xbox on fo11 overnight", desk log; for gpu's demo rounds): no hang run tonight, row 245 not run. o1n (row 246) is ready to stage: Tiger's checks PASS 1 to 5 (15:29), `stick-o1n.sh` rehearsed by the lead (15:29). It is planned for the night of 12-29, with the owner's own words for its five processors asked then. Host lane after the usage window's reset at 19:20, kept lean: the reading list for the hang (the handbook's L2 snoop and NCU parts, the unread part of the Linux Xenon patch, the observer's real-mode stores), written here with what each source says about `tlbie`, `tlbsync` and `ptesync` across a core's two threads.** **14:56 (2026-12-28): the owner's power cycle confirmed ("xbox is up", desk log 14:53:46). The lead cleared platform's quiet claim on the owner's words at 14:53:46 and holds the desk for the evening (h13, pp2, fo11); the stick's default is h13. Next for platform: `o1n-tiger-check.sh` (about 2 min, loads nothing) under a claim when the lead frees the desk in a gap; then the lead's rehearsal of `stick-o1n.sh`. o1n (row 246) is tomorrow's run; tonight's is the owner's choice (row 245 or back to `l3t`).** **14:39 (2026-12-28): o1n built (entry below): `XO1N.MKE` `aa9a6d50`, next20.sh `95aed059`, dry runs 13 of 13, `o1n.MD5SUMS` `f7b1548b`, queue row 246 proposed.** Open: the lead's verification and `stick-o1n.sh`; Tiger's checks of `XO1N.MKE` under a claim on a running boot (`o1n-tiger-check.sh`); the stick sitting; the owner's words. The Xbox still hangs: nothing on it until the owner's photos and power cycle. **12:41 (2026-12-28): the lead's pairs reading checked (entry below): it fits with the marks, but a Tiger-thread count and a core-0 reading fit too; `o1n` (o1p without the observer) proposed as the separating run, after row 242's photo.** **12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
+**19:46 (2026-12-28): the hang reading list is done (entry below): the handbook's L2 and NCU parts, the rest of Linux's Xenon patch and the observer's real-mode stores. Three points for o1n: a PASS does not separate B from the observer's flushes and syncs; the shared NCU queue is a mechanism candidate for A; Linux adds no rule. Next: o1n (row 246) on the night of 12-29, as planned, with the owner's own words for its five processors. After a PASS, a quiet-observer key (reads only, no drawing) for the following run; after a HANG, observer slots for all six threads. Both are host-lane code for later, not built.** **17:16 (2026-12-28): the owner decided the night at 17:15:03 ("Yes, leave the Xbox on fo11 overnight", desk log; for gpu's demo rounds): no hang run tonight, row 245 not run. o1n (row 246) is ready to stage: Tiger's checks PASS 1 to 5 (15:29), `stick-o1n.sh` rehearsed by the lead (15:29). It is planned for the night of 12-29, with the owner's own words for its five processors asked then. Host lane after the usage window's reset at 19:20, kept lean: the reading list for the hang (the handbook's L2 snoop and NCU parts, the unread part of the Linux Xenon patch, the observer's real-mode stores), written here with what each source says about `tlbie`, `tlbsync` and `ptesync` across a core's two threads.** **14:56 (2026-12-28): the owner's power cycle confirmed ("xbox is up", desk log 14:53:46). The lead cleared platform's quiet claim on the owner's words at 14:53:46 and holds the desk for the evening (h13, pp2, fo11); the stick's default is h13. Next for platform: `o1n-tiger-check.sh` (about 2 min, loads nothing) under a claim when the lead frees the desk in a gap; then the lead's rehearsal of `stick-o1n.sh`. o1n (row 246) is tomorrow's run; tonight's is the owner's choice (row 245 or back to `l3t`).** **14:39 (2026-12-28): o1n built (entry below): `XO1N.MKE` `aa9a6d50`, next20.sh `95aed059`, dry runs 13 of 13, `o1n.MD5SUMS` `f7b1548b`, queue row 246 proposed.** Open: the lead's verification and `stick-o1n.sh`; Tiger's checks of `XO1N.MKE` under a claim on a running boot (`o1n-tiger-check.sh`); the stick sitting; the owner's words. The Xbox still hangs: nothing on it until the owner's photos and power cycle. **12:41 (2026-12-28): the lead's pairs reading checked (entry below): it fits with the marks, but a Tiger-thread count and a core-0 reading fit too; `o1n` (o1p without the observer) proposed as the separating run, after row 242's photo.** **12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
 
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
 
@@ -734,6 +734,78 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: the hang reading list: `tlbie`, `tlbsync` and `ptesync` across a core's two threads and across cores (host only; written 19:46 by `date`; the lead's word of 19:36)
+
+Sources, all local, nothing fetched or saved:
+- the CBE Programming Handbook 1.1 as text (`session-baseline/2026-12-11-cbe-handbook-text/handbook.txt`; line numbers below). It documents the Cell PPE, not the Xenon;
+- Linux's Xenon patches `patch-7.3-xenon0.30.diff` and `patch-3.10.7-xbox0.11.1.diff`, with Linux v6.17's `hash_native.c` and `mmu.h` (`session-baseline/2026-12-11-linux-tlbie-src/`);
+- the observer `xenon_hw_obs.c` in d27 (`8ab65a4`, the version o1p ran) and in d28 (`62f8984`).
+
+**1. The handbook**
+- **Shared and per thread** (7400 to 7417) [read]:
+  - a core's two threads share the TLB, the ERATs, the L1 and L2 caches, and the CIU, NCU and L2 store queues;
+  - only the SLB, the branch history, the instruction buffer and the link stack are per thread.
+- **The NCU (noncacheable unit)** takes every access with the I bit set. Its store queue holds 4 entries of 64 bytes (7589 to 7592) [read].
+- **`tlbie`, `sync` and `eieio` pass through the NCU's store queue** (C.3.5, pages 794 to 795, lines 47505 to 47545) [read]. Its debug signals count "tlbie received from CIU" and "sync received from CIU", and they name what an entry at the bottom of the 4-deep queue waits for:
+  - a `sync`: the bus unit's st_done and the L2's sync_done;
+  - an `lwsync`: the L2's sync_done;
+  - an `eieio`: both;
+  - a `tlbie`: the bus unit's st_done.
+  - `tlbsync` is not named there. The bus counts it with `sync` and `eieio` (47978) [read].
+- **Table A-1** (42728 to 42835) [read]:
+  - for `sync`, `lwsync` and `ptesync`: "The IU holds at issue until all queues and pipelines have drained";
+  - `lwsync` and `ptesync` still broadcast a sync transaction onto the bus, without blocking;
+  - `tlbie` is broadcast onto the bus, `tlbiel` is not.
+- **Barriers and threads:** a `sync` (L = 0 or 1) blocks both threads until it completes; `eieio` and `tlbsync` do not stall; `isync` stalls both threads (18964 to 18968). `ptesync` is `sync` with L = 2 (33052 to 33056). Whether `ptesync` also blocks the sibling, and whether it passes through the NCU's queue like `sync`, is not said [unknown].
+- **Across cores** [read]:
+  - `tlbie` is broadcast to every processor element, and only one element per partition may issue one at a time (5250 to 5254);
+  - a snooped `tlbie` from another element invalidates the ERATs by index (4416 to 4419) and ends the prefetch streams of both threads (8319 to 8320).
+  - What a core waits for before it answers a snooped `tlbie`, and when a `tlbsync` completes, the handbook does not say [unknown; that is Book III's and the hardware documents' part].
+- **The L2** (6.1.5, 7905 to 8174) [read]: shared by both threads, with a separate snoop directory and a 4-entry snoop queue. It keeps one reservation per thread, and the snoop compare "is not a thread-based comparison" (8162 to 8166). Nothing on `tlbie`.
+- **What follows** [inferred]:
+  - A core's two threads put their `tlbie`, `sync`, `eieio` and caching-inhibited stores into one FIFO of four.
+  - The holder's `ptesync` (stage 3) cannot issue until the queues have drained, its sibling's entries included. So a sibling's caching-inhibited store, `sync` or `eieio` that waits for the bus delays the holder just as long. A parked sibling puts nothing there (part 3).
+  - That is a mechanism for reading A that needs no core 0: the holder stands behind its own core's shared queue.
+  - Not shown: which entry would wait forever, and for what.
+
+**2. Linux's Xenon patch: the part not read before (everything outside the CPU table)**
+- **No MMU instruction:** neither patch has a `tlbie`, `tlbsync`, `ptesync` or `tlbiel` line [read, by search].
+- **Linux's sequence on the Xenon** (known since 12-11, this log at "The four instructions are the same") [read]:
+  - its MMU features (550 to 551) include `MMU_FTR_TLBIEL` (through `MMU_FTRS_DEFAULT_HPTE_ARCH_V2`, `mmu.h` 126) and not `MMU_FTR_LOCKLESS_TLBIE`;
+  - so a global flush is `ptesync; tlbie; eieio; tlbsync; ptesync` under one global lock;
+  - a flush of a mapping only this processor used is a `tlbiel`, without the lock (`hash_native.c` 215 to 236).
+- **All six threads run:** the device tree (from 104) has three PPE nodes with the interrupt servers <0 1>, <2 3> and <4 5>. The only thread rule is `smp_xenon_cpu_bootable` (`smp.c`, 1521 to 1528), which keeps the odd threads off at boot when SMT is switched off [read].
+- **All device interrupts go to CPU 0:** `iic_unmask` calls `connect_pci_irq(hwirq, 0)` (`interrupt.c`, 895 to 927) [read]. That is our layout (the devices on PIR 0).
+- **No idle hook:** `define_machine(xenon)` sets no `power_save` (`setup.c`, 1452 to 1468) [read]. So an idle Linux thread spins in the generic idle loop at low priority, with interrupts on [inferred: `idle.c` is not in the files].
+- **The rest:** `invalidate_dcache_range` uses `dcbf` in place of `dcbi` (`cacheflush.h`, 489 to 516) [read]. The drivers (SATA, network, GPU, sound, serial, SMC, flash; 1856 to 6703) use no MMU instruction [read, by search].
+- **So:** Linux gives no Xenon rule for `tlbie` across a core's threads beyond what we have already tried (the global lock, and the `ptesync` before the `tlbie`). Whether Linux on six threads survives a long storm is not in the files [unknown].
+
+**3. The observer's real-mode stores**
+- **Its storage attributes:**
+  - HID6 `0001803800000000` (measured on all six threads; this log at "HID6 `0001803800000000` in each") has RMSC = HID6[26:29] = `1110`, a boundary of 2 TB [computed].
+  - Below that boundary, real-mode data accesses are I = 0 and G = 0 (4.2.8.2 and Figure 4-4, 5440 to 5512); LPCR[RMI] applies only above it (19870 to 19876) [read].
+  - So all the observer's and the park loop's accesses to RAM are cacheable. Only MMIO, at 0x200_0000_0000 and up, would take RMI. This confirms, by the measured value, the lead's reading of 5441 to 5510 (this log at "RMI set, so real-mode accesses to RAM are cached").
+- **What the observer does per pass** (d27 `8ab65a4`; d28 is the same plus the stamp's `sync`) [read]:
+  - it stores into its rows of the scanout (RAM, cacheable);
+  - it does a `dcbf` after each row pair of a drawn cell (8 per cell);
+  - it does a `sync` after each phase cell (one per step) and one after the drawing.
+  - That is about five `sync` and at least 40 `dcbf` per pass, about 30 `sync` a second at o1p's 5.73 passes a second [inferred from the code and O3's rate].
+  - It does no `tlbie`, no `lwarx`, no MMIO and no interrupt.
+- **The park loop** (`XenonSMP.cpp` `kReleaseLoop`, 0x60 to 0x7C) is a pure load spin: an `lwzx` of its mailbox, a compare, a branch. It issues no store, no barrier and no bus command until it is released [read].
+- **So the observer is a busy thread, unlike a parked one,** for its core's shared queues and for the bus: every `dcbf` is a bus flush that every L2 snoops. But it never does what a Tiger thread does near the lock: no `lwarx` on 0x5180, no `tlbie`, no caching-inhibited access.
+- **Every run with the marks had the observer** (on PIR 4; on o1p, on PIR 1) [inferred from this log's run entries; not checked run by run]. o1n is the first run with the marks and no observer anywhere.
+
+**What could change the next hang run (o1n, row 246)**
+1. **A PASS of o1n does not separate B from "the observer's flushes and syncs are part of the hang".** o1n removes both core 0's second busy thread and all of the observer's bus traffic.
+   - Row 246 lists "which part of the observer matters" as not separated; the bus side is new. A HANG refutes both at once.
+   - No change to o1n itself. After a PASS, the next run would be o1p with a quiet observer (reads only, no drawing, behind a key in a later d29), before 243.
+2. **The shared NCU queue gives A a candidate mechanism on the holder's own core:** its sibling's caching-inhibited accesses and barriers.
+   - A hang record that names the sibling's last instruction would test it. The observer's slots cover only logical 0 to 2, so PIR 3 to 5 are never named (row 242's `h ?`).
+   - Slots for all six threads are a code change for after o1n, not for o1n, which has no observer.
+3. **Linux runs our device layout** (all interrupts on CPU 0) and the same locked sequence on all six threads. It adds no rule we have not tried. No change.
+
+**Not read** (on the web, by the rule): Book III's text on `tlbsync` and `ptesync`, which would say when a `tlbsync` completes across processors. It is not needed for o1n.
 
 ## 2026-12-28: Tiger's checks of `XO1N.MKE` PASS 1 to 5 (Xbox, under platform's claim 15:28 to 15:29:14; written 15:29 by `date`; the lead's word of 15:28)
 
