@@ -43,6 +43,12 @@ int main(void) {
   CHECK(xenos_app_fs_frame(8081, 7680, 1500) == XAF_FRAME_SPLIT);
   CHECK(xenos_app_fs_frame(8081, 7680, xenos_app_fs_split_words(1500, -1)) == XAF_FRAME_DROP);
   CHECK(xenos_app_fs_frame(8081, 7680, xenos_app_fs_split_words(1500, 1)) == XAF_FRAME_SPLIT);
+  CHECK(xenos_app_fs_frame(8081, 15360, 0) == XAF_FRAME_PARTS);   /* c1: the attached number takes it whole */
+  /* c1: when to take a new number */
+  CHECK(xenos_app_fs_words_changed(7680, 15360));
+  CHECK(xenos_app_fs_words_changed(15360, 7680));
+  CHECK(!xenos_app_fs_words_changed(7680, 7680));
+  CHECK(!xenos_app_fs_words_changed(7680, 0));
   printf("test-app-fs: %s (%d checks, %d failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

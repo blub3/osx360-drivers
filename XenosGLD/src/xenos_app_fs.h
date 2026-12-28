@@ -12,6 +12,9 @@
  *     attached (gpusys's rows 216 and 221); on the desktop the kernel's present draws through EDRAM between submissions
  *     and takes no fence, so the fence-gap count cannot see it. So a frame is split only while attached; otherwise a frame
  *     whose fullest band is over one submission is dropped, as `count on` drops it.
+ * c1: the submission's words are asked again after the attach and after the full screen ends (libxenos's rule in
+ *     xenos_client.h: the attached client's number, 15,360 with XenosGPUSubmitWordsFullScreenOnly, holds only while
+ *     attached). The caller does it with xenos_submit_words; xenos_app_fs_words_changed says whether to note it.
  */
 
 #ifndef xenos_app_fs_h
@@ -50,6 +53,11 @@ enum { XAF_FRAME_PARTS = 0, XAF_FRAME_SPLIT = 1, XAF_FRAME_DROP = 2 };
 static inline int xenos_app_fs_frame(uint32_t most, uint32_t partWords, uint32_t splitNow) {
   if (most <= partWords) return XAF_FRAME_PARTS;
   return splitNow ? XAF_FRAME_SPLIT : XAF_FRAME_DROP;
+}
+
+/* c1: whether a new answer of the submission's words differs from the one in use */
+static inline int xenos_app_fs_words_changed(uint32_t inUse, uint32_t now) {
+  return now != 0 && now != inUse;
 }
 
 #endif

@@ -385,14 +385,31 @@ static int screenCall(void *ctx, uint32_t operation, uint32_t argument, uint32_t
   return (int)xenos_screen((XenosClient *)ctx, operation, argument, value);
 }
 
+/* r52 (c1, gpusys's review of 12-28): the submission's words asked again after the attach and after the full screen ends
+   (xenos_client.h's rule); before r52 they were read once, before any attach, so the attached client's larger number
+   (XenosGPUSubmitWordsFullScreenOnly) never reached the frame's parts. A frame being built keeps the number it began with. */
+static void wordsAgain(void) {
+  uint32_t now;
+  if (!conf.submitKernel || clientState != 1) return;
+  now = xenos_submit_words(&client);
+  if (!xenos_app_fs_words_changed(partWords, now)) return;
+  partWords = now;
+  if (!conf.count && !conf.splitWords) xenos_raster_strip_limit = partWords;
+  note("app submit words again", partWords, xenos_raster_strip_limit);
+}
+
 /* r52 (b1): the full screen given up while the status may say attached: detach (2 detached, 1 not attached, 0 refused) */
 static void fsRelease(void) {
   note("app fullscreen given up, detach", (uint32_t)xenos_app_fs_release(screenCall, &client), fsFrames);
+  wordsAgain();
 }
 
 /* r46w: the attach was ended (the watchdog or a detach): attach again from the next GPU frame on, at most kFsAgainMost times */
 static int ended(uint32_t why) {
+  uint32_t status = 0;
   note("app fullscreen ended", why, fsFrames);
+  xenos_screen(&client, kXenosGPUScreenStatus, 0, &status);   /* r52 (c1): a status of 0 ends libxenos's attached number */
+  wordsAgain();
   fsState = ++fsAgain > kFsAgainMost ? -1 : 0;
   fsSeen = (uint32_t)conf.fullScreen;                /* no second wait for the N-th frame */
   return 0;
@@ -449,6 +466,7 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
     }
     fsState = 1;
     note("app fullscreen attached", fsBack, fsAgain);
+    wordsAgain();                                    /* r52 (c1) */
   }
   if (!xenos_2d_surface_init(&src, pictureGpu, width, height) || !xenos_2d_surface_init(&dst, fsBack, kFsWidth, kFsHeight)) return 0;
   dst.format = XENOS_2D_SCANOUT;
