@@ -735,6 +735,19 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-28: Tiger's checks of `XO1N.MKE` PASS 1 to 5 (Xbox, under platform's claim 15:28 to 15:29:14; written 15:29 by `date`; the lead's word of 15:28)
+
+- The boot: pp2 (15:10:20; three processors, PIR 0, 2, 4; a cache boot; XenosGPU 0.0.6d14 from the archive; the lead's watch-28 logger running, left alone).
+- `o1n-tiger-check.sh` `3ce562a0`, 15:28:44 to 15:29:05:
+  1. both archives on the Xbox by MD5;
+  2. Tiger's `mkextunpack`: 8 kexts each, 7 identical, XenonPlatform d27 in both, `Info.plist.o1n` against `Info.plist.o1p`;
+  3. `kextload -n -t -z`: exit 0, "appears to be valid";
+  4. the no-load link of XO1N's and of XO1P's XenonPlatform: exit 0, no undefined symbol (219,164 bytes of `XenonPlatform.sym` each);
+  5. kextstat's 9 project drivers the same before and after (judged from the record; the script prints no line of its own for it).
+- Record: `session-baseline/2026-12-28-o1n/o1n-tiger-check-2026-12-28.txt`.
+- Nothing loaded; nothing in /System touched. Left on the Xbox: `~/osx360-platform/o1n`.
+- Released 15:29:14. Row 246 is updated; `stick-o1n.sh` and its rehearsal are the lead's.
+
 ## 2026-12-28: row 242's photo: the holder is PIR 4, place 8, stage 3 (host only; written 14:47 by `date`; the lead's reading by eye of the owner's one photo of 14:45)
 
 - **[read, the lead's `O1/photos-read/photo-1-read.md`]** L 01202083/6d8a; n 00006f6f; slot 0 d /6d8d, slot 1 empty, slot 2 d /6d8a; `h ?  8 3 p w`; Tiger's live row: all five `u`.
