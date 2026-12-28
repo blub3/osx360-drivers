@@ -61,6 +61,18 @@ static inline int xenosFullScreenMayAttach(int administrator, int consoleUser, i
   return administrator || (consoleUser && userKey);
 }
 
+/* 0.0.6d13 (K10): where an attach goes in XenosGPUClient::screen. fullScreenBit: its argument has kXenosFullScreenAttach;
+   fullScreenKey: XenosGPUFullScreenTest is true. Without the bit it is the screen surface's attach, as always. With the bit
+   and the key it is the full screen's (who may: xenosFullScreenMayAttach). With the bit and without the key it is refused
+   (kIOReturnNotPermitted): through 0.0.6d12 it went on to the screen surface's attach, which ignores the bit, so on an
+   archive with XenosGPUScreenTest an administrator client asking for the full screen got the screen surface, and its seed
+   fence where it expected a back buffer's address. */
+enum { kXenosAttachScreenSurface = 0, kXenosAttachFullScreen = 1, kXenosAttachRefused = 2 };
+static inline int xenosFullScreenAttachRoute(int fullScreenBit, int fullScreenKey) {
+  if (!fullScreenBit) return kXenosAttachScreenSurface;
+  return fullScreenKey ? kXenosAttachFullScreen : kXenosAttachRefused;
+}
+
 /* 0.0.6d9: the time base's milliseconds since start (50,000 ticks; the unsigned difference is right across one wrap of the
    32-bit time base, every 85.9 s). The fence wait's limit counts these in both of its sleeps; 0.0.6d2 to 0.0.6d8 counted
    the sleeps of IOSleep(1), whose real length on this machine is not known, so their limit could last longer. On l3t's
