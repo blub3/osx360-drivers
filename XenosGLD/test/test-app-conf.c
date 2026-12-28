@@ -112,6 +112,14 @@ int main(void) {
          "r48c: raster pipeline", (long)c.rasterThread, 2);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pair\n", P, &c) == XAC_OK && c.rasterThread == 3,
          "r48f: raster pair", (long)c.rasterThread, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pair\n", P, &c) == XAC_OK && c.queueSame == 0,
+         "r51a: queue same off by default", (long)c.queueSame, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pair\nqueue same\n", P, &c) == XAC_OK && c.queueSame == 1,
+         "r51a: queue same", (long)c.queueSame, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nqueue same\nqueue full\n", P, &c) == XAC_OK && c.queueSame == 0,
+         "r51a: queue full", (long)c.queueSame, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nqueue half\n", P, &c) == XAC_BAD_LINE,
+         "r51a: queue half is a bad line", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.beginDraw == 0 && c.depthPart == 0,
          "r49: begin clear and depth whole by default", (long)c.beginDraw, (long)c.depthPart);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbegin draw\ndepth gpu\ndepth part\n", P, &c) == XAC_OK &&

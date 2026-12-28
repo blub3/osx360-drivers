@@ -96,6 +96,8 @@ typedef struct {
   int sharedStreams;                 /* r50d: "streams shared|own" (default own): one stream group per band, VGT_INDX_OFFSET per batch */
   int depthPart;                     /* r49: "depth part on|off" (default off): a frame's first depth clear may be of a part (xenos_raster_depth_part) */
   int hideWindow;                    /* r47a: "hide window" (default off): the program's windows ordered out while shown on the whole screen */
+  int queueSame;                     /* r51a: "queue same" (1; default off, "queue full"): a drawing with the last queued one's
+                                        state goes without it (xenos_raster_queue_same) */
   int rasterThread;                  /* r48 (decisions 63 (3b), 64): "raster thread" (1; default off): the drawings' raster on a thread
                                         of its own (xenos_raster_queue); a refusal found late skips the frame (counted, logged);
                                         r48c "raster pipeline" (2): the frame's begin, end, build and capture on it too;

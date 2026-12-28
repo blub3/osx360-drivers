@@ -199,6 +199,7 @@ int main(void) {
   uint32_t A;
   setup(0);
   if (getenv("TEST_RASTER_THREAD")) xenos_gld_app_raster_thread = atoi(getenv("TEST_RASTER_THREAD"));   /* r48; r48c: 2 the pipeline */
+  if (getenv("TEST_QUEUE_SAME")) xenos_raster_queue_same = atoi(getenv("TEST_QUEUE_SAME"));   /* r51a: conf `queue same` */
   makeCtx(&ctxA); makeCtx(&ctxB);
   A = addr(ctxA.record);
 

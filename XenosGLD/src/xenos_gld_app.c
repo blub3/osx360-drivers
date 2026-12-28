@@ -545,8 +545,10 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
         XenosRasterQueueCounts q;
         xenos_raster_queue_take(&q);
         {
-          const uint32_t words[9] = {x->policy.frames, lateFrames, q.calls, q.refused, q.drains, q.full, q.waitUs, q.busyUs, q.bytes};
-          hooks.line('D', "app raster thread", words, 9);
+          /* r51a: and the drawings queued without their state, the bytes queued in all */
+          const uint32_t words[11] = {x->policy.frames, lateFrames, q.calls, q.refused, q.drains, q.full, q.waitUs, q.busyUs, q.bytes,
+                                      q.same, q.written};
+          hooks.line('D', "app raster thread", words, 11);
         }
       }
       timesEnd(context, x->policy.frames, 1);
@@ -569,8 +571,9 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
       XenosRasterQueueCounts q;
       xenos_raster_queue_take(&q);
       {
-        const uint32_t words[9] = {x->policy.frames, lateFrames, q.calls, q.refused, q.drains, q.full, q.waitUs, q.busyUs, q.bytes};
-        hooks.line('D', "app raster thread", words, 9);
+        const uint32_t words[11] = {x->policy.frames, lateFrames, q.calls, q.refused, q.drains, q.full, q.waitUs, q.busyUs, q.bytes,
+                                    q.same, q.written};   /* r51a */
+        hooks.line('D', "app raster thread", words, 11);
       }
     }
     if (xenos_gld_app_census_frame && x->policy.frames == xenos_gld_app_census_frame) {

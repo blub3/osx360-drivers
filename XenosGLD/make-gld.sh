@@ -232,6 +232,7 @@ TEST_RECORD="$out/t/record-3.bin" "$out/t/test-gld-app"
 TEST_RASTER_THREAD=1 TEST_RECORD="$out/t/record-3t.bin" "$out/t/test-gld-app"   # r48: the same checks with `raster thread`
 TEST_RASTER_THREAD=2 TEST_RECORD="$out/t/record-3p.bin" "$out/t/test-gld-app"   # r48c: and with `raster pipeline`
 TEST_RASTER_THREAD=3 TEST_RECORD="$out/t/record-3q.bin" "$out/t/test-gld-app"   # r48f: and with `raster pair`
+TEST_RASTER_THREAD=3 TEST_QUEUE_SAME=1 TEST_RECORD="$out/t/record-3s.bin" "$out/t/test-gld-app"   # r51a: and with `queue same`
 # r46s: a recorded frame (test-gld-app's record 3) played again by raster-replay: every answer and the end's counts the same
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/raster-replay" \
   "$1/tools/gpu/raster-replay.c" "$src/src/xenos_raster.c" "$src/src/xenos_raster_queue.c" "$src/src/xenos_texture.c" "$src/src/xenos_texture_place.c" "$src/src/xenos_fragment.c" \
@@ -239,6 +240,10 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/Xeno
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/raster-replay" "$out/t/record-3.bin" 7680 3 > "$out/t/replay-3.txt"; cat "$out/t/replay-3.txt"
 grep -q '^answers that differ: 0 ' "$out/t/replay-3.txt" && grep -q '(the same)' "$out/t/replay-3.txt" && echo "raster-replay: PASS" || echo "raster-replay: FAIL"
+# r51a: the same frame on two players with `queue same`: every answer and the build's hashes as in line
+RASTER_REPLAY_THREAD=3 RASTER_REPLAY_SAME=1 "$out/t/raster-replay" "$out/t/record-3.bin" 7680 3 > "$out/t/replay-3s.txt"; cat "$out/t/replay-3s.txt"
+h1=$(grep '^build:' "$out/t/replay-3.txt" | tail -1 | sed 's/.*hashes: //'); h2=$(grep '^build:' "$out/t/replay-3s.txt" | tail -1 | sed 's/.*hashes: //')
+grep -q '^answers that differ: 0 ' "$out/t/replay-3s.txt" && [ -n "$h1" ] && [ "$h1" = "$h2" ] && echo "raster-replay queue same: PASS" || echo "raster-replay queue same: FAIL"
 # G-07's app variant (GLDriverXenosApp, 2026-12-12): the logging GLD with the app stubs and hooks, for the programs
 # /Library/OSX360/XenosGLDApp.conf names (off without it); and the hooks' pure parts' test
 I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"

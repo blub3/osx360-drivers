@@ -3,6 +3,7 @@
 #include "xenos_gld_app.h"
 #include "xenos_texture.h"
 #include "xenos_texture_place.h"
+#include "xenos_raster_queue.h"   /* r51a: xenos_raster_queue_same */
 #include "xenos_app_engine.h"
 #include "xenos_client.h"
 #include "xenos_cmd.h"
@@ -868,6 +869,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   xenos_raster_mip_gpu = conf.mipmaps;
   xenos_raster_lod_gpu = conf.lodGpu;      /* r46y */
   xenos_gld_app_raster_thread = conf.rasterThread;   /* r48 */
+  xenos_raster_queue_same = conf.queueSame;          /* r51a */
   xenos_texture_border_gpu = conf.border != 0;
   xenos_raster_rgb_shared = conf.rgbShared;      /* r45 */
   xenos_raster_keep_constants = conf.keepConstants;

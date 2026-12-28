@@ -243,12 +243,14 @@ int main(int argc, char **argv) {
   { const char *e = getenv("RASTER_REPLAY_SLOTS"); slotTimes = e != NULL && *e == '1'; }
   Call *call = NULL;
   uint8_t *file;
-  double bestCalls = 1e30, playsStart;
+  double bestCalls = 1e30, bestLoop = 1e30, playsStart;   /* r51a: bestLoop */
   /* r48: RASTER_REPLAY_THREAD=1: the drawings through xenos_raster_queue (copied, played by its thread; clears and the end
      after a drain), the answers compared after the drain; the time of the calls is then this thread's (copies and waits) */
   /* r48c: RASTER_REPLAY_THREAD=2: the whole frame on the player (begin, calls, end and build), this thread one frame ahead at
      most, as the GLD's `raster pipeline`; the answers compared after the last play */
   const int threaded = getenv("RASTER_REPLAY_THREAD") != NULL ? atoi(getenv("RASTER_REPLAY_THREAD")) : 0;
+  /* r51a: RASTER_REPLAY_SAME=1, conf `queue same`: a drawing with the last full drawing's state queued without it */
+  xenos_raster_queue_same = getenv("RASTER_REPLAY_SAME") != NULL && atoi(getenv("RASTER_REPLAY_SAME")) != 0;
   XenosRasterReason *answers = NULL;
   int queuedAny = 0;                                 /* r48b: a drawing of this play was queued */
   XenosRasterQueueCounts qc;
@@ -397,6 +399,7 @@ int main(int argc, char **argv) {
       }
       answers[k] = why;
     }
+    if (seconds() - t0 < bestLoop) bestLoop = seconds() - t0;   /* r51a: this thread's calls (in a queued mode: the queueing) */
     if (threaded >= 2) {                               /* r48c: the end and build queued; at most one frame ahead */
       if (threaded == 3) xenos_raster_queue_call(endBuildTurn, R, (uint32_t)play, 0, 1);   /* r48f: per queue */
       else xenos_raster_queue_call(endBuild, NULL, (uint32_t)play, 0, 1);
@@ -432,6 +435,8 @@ int main(int argc, char **argv) {
     printf("thread: %u drawings played, %u refused, %u callbacks, %u waits, %u wraps, most bytes %u; a play: "
            "player %.2f ms, this thread's wait %.2f ms\n", qc.calls, qc.refused, qc.callbacks, qc.drains, qc.full, qc.bytes,
            qc.busyUs / 1e3 / plays, qc.waitUs / 1e3 / plays);
+    printf("queue (r51a, same %s): %u drawings queued without their state, %.0f bytes queued a play; this thread's calls: best "
+           "%.2f ms a play\n", xenos_raster_queue_same ? "on" : "off", qc.same, (double)qc.written / plays, bestLoop * 1e3);
   }
   printf("time, best of %d plays: calls %.2f ms (%.2f us a call), build %.2f ms\n", plays, bestCalls * 1e3,
          calls ? bestCalls * 1e6 / calls : 0.0, bestBuild < 1e29 ? bestBuild * 1e3 : 0.0);

@@ -30,7 +30,9 @@
 #endif
 
 enum { kVertexSpan = XGS_V_TEX1 + 16, kContainerBytes = 0x200, kAlign = 16 };
-enum { kDraw = 0, kDrawUnit = 1, kClear = 2, kCall = 3, kWrap = 4 };
+enum { kDraw = 0, kDrawUnit = 1, kClear = 2, kCall = 3, kWrap = 4, kDrawSame = 5 };   /* r51a: kDrawSame */
+
+int xenos_raster_queue_same;
 
 typedef struct {
   uint32_t bytes, slot, count, kind;               /* kWrap: only bytes and kind are written */
@@ -58,6 +60,13 @@ typedef struct {
   XenosRasterQueueCounts counts;
   int started;
   pthread_t playerThread;
+  /* r51a: the last drawing queued in full, as the caller queued it (its containers' bytes copied here) and as the player played
+     it (its own copy): a kDrawSame call is drawn with the player's */
+  int lastValid, lastHasUnit, playedValid, playedHasUnit;
+  XenosGLDState lastS, playedS;
+  XenosGLDRaster lastRs, playedRs;
+  XenosRasterUnit lastUnit, playedUnit;
+  uint8_t lastC0[kContainerBytes], lastC1[kContainerBytes], playedC0[kContainerBytes], playedC1[kContainerBytes];
 } Q;
 static Q queues[2] = {{.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER},
                       {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER}};
@@ -69,6 +78,45 @@ static uint32_t microseconds(void) {
   return (uint32_t)tv.tv_sec * 1000000u + (uint32_t)tv.tv_usec;
 }
 static uint32_t up(uint32_t n) { return (n + kAlign - 1) & ~(uint32_t)(kAlign - 1); }
+
+/* r51a: the player keeps the full drawing it has just played (state, raster settings, unit and the containers' bytes): the ring's
+   room of that call may be reused once `played` passes it, so a later kDrawSame never points into the ring */
+static void playedKeep(Q *q, const Head *h) {
+  q->playedS = h->s; q->playedRs = h->rs;
+  q->playedHasUnit = h->kind == kDrawUnit;
+  if (q->playedHasUnit) {
+    q->playedUnit = h->unit;
+    if (h->unit.container) { memcpy(q->playedC0, h->unit.container, kContainerBytes); q->playedUnit.container = q->playedC0; }
+    if (h->unit.container1) { memcpy(q->playedC1, h->unit.container1, kContainerBytes); q->playedUnit.container1 = q->playedC1; }
+  }
+  q->playedValid = 1;
+}
+
+/* r51a: whether a drawing's inputs equal the last drawing queued in full on this queue (bytes compared; a float of another bit
+   pattern, -0 against 0, counts as different: then it is queued in full, which is always right) */
+static int sameAsLast(const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *u) {
+  const XenosRasterUnit *l = &q->lastUnit;
+  if (!xenos_raster_queue_same || !q->lastValid || (u != NULL) != q->lastHasUnit) return 0;
+  if (memcmp(s, &q->lastS, sizeof *s) || memcmp(rs, &q->lastRs, offsetof(XenosGLDRaster, clearDepth)) ||
+      memcmp(&rs->clearDepth, &q->lastRs.clearDepth, sizeof rs->clearDepth)) return 0;
+  if (u == NULL) return 1;
+  if (u->id != l->id || u->id1 != l->id1 || (u->container == NULL) != (l->container == NULL) ||
+      (u->container1 == NULL) != (l->container1 == NULL)) return 0;
+  if (memcmp(&u->unitBias, &l->unitBias, 5 * sizeof(float)) || memcmp(&u->unitBias1, &l->unitBias1, 5 * sizeof(float))) return 0;
+  if (u->container && memcmp(u->container, q->lastC0, kContainerBytes)) return 0;
+  if (u->container1 && memcmp(u->container1, q->lastC1, kContainerBytes)) return 0;
+  return 1;
+}
+static void lastKeep(const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *u) {
+  q->lastS = *s; q->lastRs = *rs;
+  q->lastHasUnit = u != NULL;
+  if (u) {
+    q->lastUnit = *u;
+    if (u->container) { memcpy(q->lastC0, u->container, kContainerBytes); q->lastUnit.container = q->lastC0; }
+    if (u->container1) { memcpy(q->lastC1, u->container1, kContainerBytes); q->lastUnit.container1 = q->lastC1; }
+  }
+  q->lastValid = 1;
+}
 
 static void *player(void *own) {
   Q *const q = (Q *)own;                               /* r48f: this player's queue */
@@ -100,9 +148,17 @@ static void *player(void *own) {
       if (h->kind == kCall) {
         h->fn(h->arg, h->slot, h->count);
         q->counts.callbacks++;
+      } else if (h->kind == kDrawSame) {               /* r51a: the last full drawing's state, the player's own copy */
+        const XenosRasterReason why = q->playedValid ? xenos_raster_draw(h->r, h->slot, h->list, h->count, &q->playedS, &q->playedRs,
+                                                                         q->playedHasUnit ? &q->playedUnit : NULL)
+                                                     : XR_SLOT;   /* cannot happen: the caller queues one only after a full one */
+        if (h->answer) *h->answer = why;
+        q->counts.calls++;
+        if (why != XR_OK) q->counts.refused++;
       } else if (h->kind != kWrap) {
         const XenosRasterReason why = h->kind == kClear ? xenos_raster_clear(h->r, h->count, &h->s, &h->rs)
                                       : xenos_raster_draw(h->r, h->slot, h->list, h->count, &h->s, &h->rs, h->kind == kDrawUnit ? &h->unit : NULL);
+        if (h->kind != kClear) playedKeep(q, h);
         if (h->answer) *h->answer = why;
         q->counts.calls++;
         if (why != XR_OK) q->counts.refused++;
@@ -178,6 +234,7 @@ static void waitFor(int (*ok)(uint32_t), uint32_t n) {
 static void publish(uint32_t need) {
   STORES();                                            /* the call is complete before it is published (r48g: lwsync) */
   q->written += need;
+  q->counts.written += need;                           /* r51a */
   /* r48h: no sync here (row 197: publish 5 % of the game thread): a stale sleep flag only delays the player, whose sleep
      ends after 1 ms at the latest */
   if (q->playerSleeps) {
@@ -210,20 +267,24 @@ static Head *reserve(uint32_t need) {
 int xenos_raster_queue_draw(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
                             const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit,
                             XenosRasterReason *answer) {
-  const uint32_t containers = unit ? (unit->container != NULL) + (unit->container1 != NULL) : 0;
-  const uint32_t need = up(sizeof(Head)) + up(count * sizeof(const uint8_t *)) + containers * kContainerBytes + count * kVertexSpan;
+  const int same = sameAsLast(s, rs, unit);           /* r51a */
+  const uint32_t containers = unit && !same ? (unit->container != NULL) + (unit->container1 != NULL) : 0;
+  const uint32_t head = same ? up(offsetof(Head, s)) : up(sizeof(Head));
+  const uint32_t need = head + up(count * sizeof(const uint8_t *)) + containers * kContainerBytes + count * kVertexSpan;
   Head *h = reserve(need);
   uint8_t *p;
   uint32_t k;
   if (h == NULL) return 0;
   p = (uint8_t *)h;
-  h->bytes = need; h->slot = slot; h->count = count; h->kind = unit != NULL ? kDrawUnit : kDraw;
+  h->bytes = need; h->slot = slot; h->count = count; h->kind = same ? kDrawSame : unit != NULL ? kDrawUnit : kDraw;
   h->r = r; h->answer = answer; h->fn = NULL; h->arg = NULL; h->end = 0;
-  h->s = *s; h->rs = *rs;
-  p += up(sizeof(Head));
+  if (!same) { h->s = *s; h->rs = *rs; }
+  p += head;
   h->list = (const uint8_t **)p;
   p += up(count * sizeof(const uint8_t *));
-  if (unit) {
+  if (same) q->counts.same++;
+  else if (xenos_raster_queue_same) lastKeep(s, rs, unit);
+  if (unit && !same) {
     h->unit = *unit;
     if (unit->container) { memcpy(p, unit->container, kContainerBytes); h->unit.container = p; p += kContainerBytes; }
     if (unit->container1) { memcpy(p, unit->container1, kContainerBytes); h->unit.container1 = p; p += kContainerBytes; }
@@ -289,6 +350,7 @@ void xenos_raster_queue_take(XenosRasterQueueCounts *out) {
   *out = a->counts;
   out->calls += b->counts.calls; out->refused += b->counts.refused; out->drains += b->counts.drains; out->full += b->counts.full;
   out->waitUs += b->counts.waitUs; out->busyUs += b->counts.busyUs; out->callbacks += b->counts.callbacks;
+  out->same += b->counts.same; out->written += b->counts.written;   /* r51a */
   if (b->counts.bytes > out->bytes) out->bytes = b->counts.bytes;
   memset(&a->counts, 0, sizeof a->counts);
   memset(&b->counts, 0, sizeof b->counts);
