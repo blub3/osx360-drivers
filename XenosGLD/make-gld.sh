@@ -198,9 +198,19 @@ gcc $sdk -std=c99 -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1
   "$src/src/xenos_raster.c" "$src/src/xenos_texture.c" "$src/src/xenos_texture_place.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" \
   "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o \
   "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+# Decision 103 (2026-12-28): MAKE_GLD_RASTER=side runs the three passes in the background, two at once (the G5's two CPUs),
+# the third after the first; the rest of the build and the products go on meanwhile; their results are judged at the end.
+if [ "${MAKE_GLD_RASTER:-}" = side ]; then
+  r="$out/t/raster"
+  { "$out/t/test-raster" > "$r-1.txt" 2>&1 && echo 0 > "$r-1.rc" || echo 1 > "$r-1.rc"
+    XR_STREAMS=1 XR_SPLIT=600 "$out/t/test-raster" > "$r-3.txt" 2>&1 && echo 0 > "$r-3.rc" || echo 1 > "$r-3.rc"; } &
+  { XR_STREAMS=1 "$out/t/test-raster" > "$r-2.txt" 2>&1 && echo 0 > "$r-2.rc" || echo 1 > "$r-2.rc"; } &
+  echo "test-raster: three passes started in the background at $(date +%H:%M:%S); their results at the end"
+else
 "$out/t/test-raster"
 XR_STREAMS=1 "$out/t/test-raster"                                                # r50d: with `streams shared`
 XR_STREAMS=1 XR_SPLIT=600 "$out/t/test-raster"                                    # r50f: every band over 600 words split, EDRAM kept
+fi
 # G-04, first form (2026-12-04): GL's texture environment as generated pixel shaders, run by the model
 gcc $sdk -std=c99 -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/test-fragment" "$src/test/test-fragment.c" \
   "$src/src/xenos_fragment.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o "$check"/xenos_state.o \
@@ -397,4 +407,14 @@ if [ -n "$stockfile" ]; then
   defined "$stockfile" | grep '^_gld' > "$out/exports-stock.txt"
   cmp "$out/exports-built.txt" "$out/exports-stock.txt"
   echo "exports: equal to $stockfile"
+fi
+if [ "${MAKE_GLD_RASTER:-}" = side ]; then
+  echo "products at $(date +%H:%M:%S): App $(md5 -q "$out/GLDriverXenosApp"), AppG $(md5 -q "$out/GLDriverXenosAppG"), direct $(md5 -q "$out/GLDriverXenos-direct")"
+  wait
+  bad=0
+  for k in 1 2 3; do
+    tail -1 "$out/t/raster-$k.txt"
+    [ "$(cat "$out/t/raster-$k.rc" 2>/dev/null)" = 0 ] && tail -1 "$out/t/raster-$k.txt" | grep -q "^test-raster: PASS" || bad=1
+  done
+  [ $bad = 0 ] && echo "test-raster: the three passes PASS at $(date +%H:%M:%S)" || { echo "test-raster: FAIL in the background passes"; exit 1; }
 fi
