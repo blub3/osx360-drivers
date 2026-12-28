@@ -133,6 +133,52 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 22:46 to 22:54: the 302 text pixels placed (a coverage tie), row 269, the play candidate (row 270), the merge build
+
+- **What native modules would take (the lead's point (1); the owner's matter, no work before the owner's word).** Each
+  item marked: (1) the source: id's GPL release of Quake III Arena (github.com/id-Software/Quake-III-Arena), its
+  code/cgame, code/game and code/q3_ui (or ui) folders: READ (the repository's vm.c only; the folder names from memory,
+  NOT CHECKED); a copy on this computer or the G5 is a download (the owner's OK). (2) The three modules: cgame (the
+  client's game code: 24.9 % of the demo's game thread now), qagame (the server and the bots: live play only), ui (the
+  menus): the names READ in the game's own log ("Loading dll file ui.", "cgame", "qagame"). (3) The build on the G5
+  as Mach-O bundles for PowerPC, each exporting `dllEntry` and `vmMain` (the binary's own error strings "No dllEntry
+  symbol", "No vmMain symbol": READ); compiler flags, the SDK and whether id's source builds for Mac OS X as it stands:
+  NOT CHECKED. (4) Where they go: `<module>.bundle/Contents/MacOS/<module>` (the binary's string "%s.bundle/Contents/
+  MacOS/%s": READ), relative to a folder the game searches: which one (the app's folder, baseq3, the user's folder):
+  NOT CHECKED. (5) The version: the modules must speak 1.32c's syscall interface; id's release is 1.32: that it matches
+  1.32c: NOT CHECKED. (6) `sv_pure`: in id's code a client on a pure server loads cgame and ui only from qvm files, so live
+  play (a local server, `sv_pure` 1 by default) would need `sv_pure 0`: from memory, NOT CHECKED in the source. (7) The
+  game asks for native modules only when `vm_cgame` / `vm_game` / `vm_ui` select them (it tries the dll first in every
+  round's log, so the owner's settings already do: READ in the log; the values themselves are not printed, by the rule).
+- **The 302 text pixels (the lead's point (2)): a coverage tie, not texture sampling.** Row 268's frame 20 listed with
+  vertices (raster-replay RASTER_REPLAY_LIST_VERTICES=1, 4703d341): the loading text is 178 quads of the proportional font
+  (256x256, GL_CLAMP, GL_LINEAR, scaled 0.75), with edges at fractional x. All 302 differing pixels (glyph-diff.py)
+  lie where a quad's left or right edge passes within 0.005 px of the pixel's centre (edges at x.500 to x.505); none
+  inside a quad. GL on the G5 and Apple's renderer decide those pixels one way, the GPU the other: the GPU's vertex
+  positions are snapped to its sub-pixel grid (PA_SU_VTX_CNTL, which this driver never writes: its precision and
+  rounding are the power-on default, inferred) and the exact tie is then broken by its own rule. **So it is not a fault
+  of linear sampling or of GL_CLAMP:** it is any drawing's edge that passes within about 1/100 px of a pixel centre,
+  textured or not, in the game too; it moves such an edge by one pixel column. Inside 3D geometry shared edges stay
+  watertight (both sides snap alike); it shows only on the outer edges of 2D quads (text and HUD) placed at exact
+  half pixels: here 302 pixels of a 640x480 loading screen, by eye the same picture. Not a fault the owner would see
+  (my judgement, the lead's to confirm). A fix would program PA_SU_VTX_CNTL's quantization (named in freedreno's
+  a2xx registers, read from memory, not checked): a register write, so the owner's word first; not proposed now.
+- **Row 269 (22:50 to 22:52, r53h, `depthfree on`, the G5 reference named before): C1 to C5 PASS.** Picture 20 is row 268's
+  byte for byte; against the reference 302 pixels, all of them the tie above, none on the edge or the ring; 28.9 fps.
+  The standing condition for `depthfree` in a play conf is met; its use stays on the lead's and the owner's word.
+- **The play candidate (the lead's point (3)): row 270, proposed, NOT run.** r53h's AppG b9b94159 with the play conf of row
+  252 plus `fsdrop on` and `depthfree on`, KEEP 1, by the frozen gpu-work/frozen/dplay2 (dry run 0 ssh calls); the play
+  scripts' options Q3_PLAY_FSDROP and Q3_PLAY_DEPTHFREE (4703d341). Criteria in numbers in the row.
+- **The merge build (the lead's point (4)):** r53m = 4703d341 from `git archive` alone, the full make-gld on the G5 from
+  22:51 (its test-raster passes run before its products, in the pass queue after r53e's). Decision 110 on the queue:
+  r53f and r53g build the same test-raster binary as r53e (md5 3b83ff82; their commits change no test-raster input), so
+  their queued passes were dropped as repeats; r53h's were dropped for r53m's (the same sources); r53d's third pass and
+  r53e's run first.
+- Next step (22:54): (1) the Xbox stops for the night (rows 268 and 269 brought nothing new after the reference); (2) the
+  G5: r53d's and r53e's passes into rows 256 and 259, r53m's full make-gld (same AppG md5 b9b94159 expected; three
+  passes) for row 270 and the merge; (3) row 270 only on the owner's words; (4) native modules and a sampled live map on
+  the owner's word.
+
 ### 2026-12-28 22:29 to 22:46: the interpreted VM, the attach again on the hardware (rows 266, 267), r53h (row 268), the G5 reference of picture 20
 
 - **The interpreted VM (the lead's point (1)): no setting of the game can change it.** The game's own start log (every
