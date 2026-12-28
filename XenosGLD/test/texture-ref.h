@@ -74,6 +74,8 @@ static void put32(uint8_t *p, uint32_t v) { put16(p, v >> 16); put16(p + 2, v); 
 static void putReal(uint8_t *p, float v) { uint32_t w; memcpy(&w, &v, 4); put32(p, w); }
 
 /* The container; picture addresses are pictureBase plus the index of the level plus one (the reader keeps them as words). */
+static uint32_t gRevisionBase;   /* r46: added to every level's revision (test-raster raises it per texture made, so a texture
+                                    made again with other texels never repeats a revision, as GLEngine's counters) */
 static void container(const Texture *t, uint8_t c[0x800]) {
   memset(c, 0xEE, 0x800);
   put16(c + 0x44, t->wrapS); put16(c + 0x46, t->wrapT); put16(c + 0x4a, t->minFilter); put16(c + 0x4c, t->magFilter);
@@ -84,7 +86,7 @@ static void container(const Texture *t, uint8_t c[0x800]) {
     uint8_t *l = c + 0xd4 + 0x18 * k;
     memset(l, 0, 0x18);
     if (k >= t->levels) continue;
-    put32(l, 1000 + k);
+    put32(l, 1000 + k + gRevisionBase);
     put16(l + 4, t->width >> k ? t->width >> k : 1); put16(l + 6, t->height >> k ? t->height >> k : 1);
     put32(l + 8, (uint32_t)t->client);
     put16(l + 0xc, t->row[k]); put16(l + 0xe, t->height >> k ? t->height >> k : 1);
@@ -136,6 +138,11 @@ static uint32_t sampleLevel(const Level *l, double u, double v, int linear, uint
   }
 }
 
+/* r39: how close lambda may come to a switch (magnification, a level) before the pixel is not compared: 1e-6 (rounding) as
+   before; a test of the GPU's own level choice (mipmaps gpu) widens it, as the hardware's lambda is not GL's exactly. */
+static double gRefLambdaBand = 1e-6;
+static unsigned gRefBandPixels;              /* pixels inside a wider band */
+
 /* GL's texel for one pixel; returns 0 if GL samples two levels (trilinear: referenceTexel), *edge on a boundary. */
 static int reference(const Texture *t, const Level *levels, uint32_t q, float unitBias, double s, double tc, double dsdx, double dsdy,
                      double dtdx, double dtdy, uint32_t *out, int *edge) {
@@ -148,10 +155,15 @@ static int reference(const Texture *t, const Level *levels, uint32_t q, float un
   const double c = t->magFilter == 0x2601 && (t->minFilter == 0x2700 || t->minFilter == 0x2702) ? 0.5 : 0;
   lambda = lambda > t->maxLod ? t->maxLod : lambda < t->minLod ? t->minLod : lambda;
   if (fabs(lambda - c) < 1e-6) *edge = 1;
+  if (gRefLambdaBand > 1e-6 && (mipNearest || mipLinear) && fabs(lambda - c) < gRefLambdaBand) { *edge = 1; gRefBandPixels++; }
   if (lambda <= c) { level = (int)t->base; linear = t->magFilter == 0x2601; }
   else if (!mipNearest && !mipLinear) { level = (int)t->base; linear = t->minFilter == 0x2601; }
   else if (mipNearest) {
     if (fabs(lambda - 0.5) < 1e-6 || fabs(t->base + lambda + 0.5 - floor(t->base + lambda + 0.5)) < 1e-6) *edge = 1;
+    if (gRefLambdaBand > 1e-6 && lambda > 0.5 - gRefLambdaBand && t->base + lambda < q + 0.5 + gRefLambdaBand) {
+      const double x = t->base + lambda + 0.5;
+      if (fabs(lambda - 0.5) < gRefLambdaBand || fabs(x - floor(x + 0.5)) < gRefLambdaBand) { *edge = 1; gRefBandPixels++; }
+    }
     level = lambda <= 0.5 ? (int)t->base : t->base + lambda <= q + 0.5 ? (int)ceil(t->base + lambda + 0.5) - 1 : (int)q;
     linear = t->minFilter == 0x2701;
   } else {

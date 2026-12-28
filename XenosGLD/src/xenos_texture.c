@@ -15,7 +15,33 @@ enum {
   GL_NEAREST_MIPMAP_LINEAR_ = 0x2702, GL_LINEAR_MIPMAP_LINEAR_ = 0x2703,
   GL_CLAMP_ = 0x2900, GL_REPEAT_ = 0x2901, GL_CLAMP_TO_EDGE_ = 0x812f, GL_MIRRORED_REPEAT_ = 0x8370
 };
-enum { kWrap = 0, kMirror = 1, kClampLastTexel = 2 };      /* the fetch constant's clamp field [guess: a2xx names] */
+enum { kWrap = 0, kMirror = 1, kClampLastTexel = 2, kClampHalfway = 4 };  /* the fetch constant's clamp field [guess: a2xx
+   names; 4 Xenia's kClampToHalfway, by Xenia's D3D12 comment GL_CLAMP: half edge, half border] */
+
+int xenos_texture_border_gpu;
+uint32_t xenos_texture_border_black;
+
+/* r42: GL's border colour (GL 2.1 3.8.8) as the texel word xenos_texture_texel would give for the texture's base: 1, or 0 when a
+   component is not exactly 0 or 1 (the hardware has only black and white) */
+static int borderWord(const XenosTextureInfo *t, uint32_t *word) {
+  uint32_t c[4];
+  int k;
+  for (k = 0; k < 4; k++) {
+    if (t->border[k] == 0.0f) c[k] = 0;
+    else if (t->border[k] == 1.0f) c[k] = 255;
+    else return 0;
+  }
+  switch (xenos_texture_base(t->internal)) {
+    case XT_ALPHA: *word = c[3] << 24; break;
+    case XT_LUMINANCE: *word = 0xFF000000u | c[0] << 16 | c[0] << 8 | c[0]; break;
+    case XT_LUMINANCE_ALPHA: *word = c[3] << 24 | c[0] << 16 | c[0] << 8 | c[0]; break;
+    case XT_INTENSITY: *word = c[0] << 24 | c[0] << 16 | c[0] << 8 | c[0]; break;
+    case XT_RGB: *word = 0xFF000000u | c[0] << 16 | c[1] << 8 | c[2]; break;
+    case XT_RGBA: *word = c[3] << 24 | c[0] << 16 | c[1] << 8 | c[2]; break;
+    default: return 0;
+  }
+  return 1;
+}
 
 static const char *const names[XT_REASONS] = {
   "ok", "not a 2D texture", "format", "size", "levels", "wrap mode", "border colour", "filter", "trilinear", "projective", "LOD range",
@@ -187,11 +213,62 @@ void xenos_texture_convert(const XenosTextureLevel *l, XenosTextureBase base, co
           xenos_texture_texel(l->format, l->type, base, pixels + (y * l->row + x) * bytes);
 }
 
-static XenosTextureReason clampMode(uint32_t wrap, uint32_t filter, uint32_t *out) {
+/* r46: one texel of 8-bit RGBA, BGRA or RGB as RGB or RGBA makes it (xenos_texture_texel's rule), else that function's. */
+static uint32_t texelQuick(uint32_t format, uint32_t type, XenosTextureBase base, const uint8_t *p) {
+  if (type == GL_UNSIGNED_BYTE_ && (base == XT_RGB || base == XT_RGBA)) {
+    const uint32_t a = base == XT_RGB ? 0xFF000000u : 0;
+    switch (format) {
+      case GL_RGBA_: return (a ? a : (uint32_t)p[3] << 24) | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+      case GL_BGRA_: return (a ? a : (uint32_t)p[3] << 24) | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+      case GL_RGB_: return 0xFF000000u | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+      default: break;
+    }
+  }
+  return xenos_texture_texel(format, type, base, p);
+}
+
+uint32_t xenos_texture_convert_blocks(const XenosTextureLevel *l, XenosTextureBase base, const uint8_t *pixels,
+                                      volatile uint32_t *tiled, uint32_t pitch) {
+  static uint16_t where[1024];                 /* the word of (x, y) within a block: xenos_tile_word, made once */
+  static int made;
+  union { double d[512]; uint32_t w[1024]; } block;
+  const uint32_t bytes = xenos_texture_pixel_bytes(l->format, l->type);
+  uint32_t bx, by, x, y, i;
+  if (!made) {
+    for (y = 0; y < 32; y++)
+      for (x = 0; x < 32; x++) where[y * 32 + x] = (uint16_t)xenos_tile_word(x, y);
+    made = 1;
+  }
+  for (by = 0; by < l->height; by += 32)
+    for (bx = 0; bx < l->width; bx += 32) {
+      const uint32_t w = l->width - bx < 32 ? l->width - bx : 32, h = l->height - by < 32 ? l->height - by : 32;
+      volatile double *to = (volatile double *)(tiled + ((by / 32) * (pitch / 32) + bx / 32) * 1024);
+      if (w < 32 || h < 32) memset(block.w, 0, sizeof block.w);
+      for (y = 0; y < h; y++) {
+        const uint8_t *from = pixels + ((by + y) * l->row + bx) * bytes;
+        const uint16_t *at = where + y * 32;
+        for (x = 0; x < w; x++, from += bytes) block.w[at[x]] = texelQuick(l->format, l->type, base, from);
+      }
+      for (i = 0; i < 512; i++) to[i] = block.d[i];
+    }
+  return l->width * l->height;
+}
+
+static XenosTextureReason clampMode(const XenosTextureInfo *t, uint32_t wrap, uint32_t filter, uint32_t *out, uint32_t *border) {
+  /* r43: for an RGB or LUMINANCE base the fragment program takes alpha from the fragment, never from the texel (GL 2.1 table
+     3.20; xenos_fragment.c's stage, rgbBase): the border's alpha is not seen, and GL's black (0, 0, 0, 1) is the hardware's
+     black (alpha 0, queue 150). Quake 3's RGB lightmaps clamp with a black border (queue 151: XT_BORDER). */
+  const int base = xenos_texture_base(t->internal);
+  const uint32_t keep = base == XT_RGB || base == XT_LUMINANCE ? 0xFF000000u : 0;
+  uint32_t word;
   if (wrap == GL_REPEAT_) *out = kWrap;
   else if (wrap == GL_MIRRORED_REPEAT_) *out = kMirror;
   else if (wrap == GL_CLAMP_TO_EDGE_ || (wrap == GL_CLAMP_ && filter == 0)) *out = kClampLastTexel;
-  else return wrap == GL_CLAMP_ ? XT_BORDER : XT_WRAP;
+  else if (wrap == GL_CLAMP_ && xenos_texture_border_gpu && borderWord(t, &word) &&
+           ((word | keep) == 0xFFFFFFFFu || (word | keep) == (xenos_texture_border_black | keep))) {
+    *out = kClampHalfway;                                       /* r42: GL_CLAMP with linear filtering, the border black or white */
+    *border = (word | keep) == 0xFFFFFFFFu;
+  } else return wrap == GL_CLAMP_ ? XT_BORDER : XT_WRAP;
   return XT_OK;
 }
 
@@ -204,18 +281,25 @@ XenosTextureReason xenos_texture_choose(const XenosTextureInfo *t, float unitBia
 /* An upper bound of |(W (S_x - s Q_x), H (T_x - t Q_x))| / Q over the triangle for one direction (gS = S_x, gT = T_x, gQ = Q_x):
    s and t take their extremes at the corners (each a ratio of affine functions with Q > 0), the numerators are linear in s
    and t, and Q is at least its smallest corner value. */
+/* r46u: C99's fmax without the library call (queue 172: fmax 12 samples of 896 on the PowerPC): a NaN gives the other value */
+static inline double maxOf(double a, double b) { return a != a ? b : b != b ? a : a > b ? a : b; }
+
 static double perspectiveScale(double gS, double gT, double gQ, const double sr[2], const double tr[2], double w, double h,
                                double qMin) {
-  const double a = fmax(fabs(gS - sr[0] * gQ), fabs(gS - sr[1] * gQ)), b = fmax(fabs(gT - tr[0] * gQ), fabs(gT - tr[1] * gQ));
+  const double a = maxOf(fabs(gS - sr[0] * gQ), fabs(gS - sr[1] * gQ)), b = maxOf(fabs(gT - tr[0] * gQ), fabs(gT - tr[1] * gQ));
   return sqrt(a * w * a * w + b * h * b * h) / qMin;
 }
 
+static XenosTextureReason fromLambda(const XenosTextureInfo *t, float unitBias, int perspective, double lambda, uint32_t q,
+                                     XenosTextureChoice *out);
+
 XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitBias, const float x[3], const float y[3],
                                           const float s[3], const float tc[3], const float rw[3], XenosTextureChoice *out) {
-  uint32_t q, b = t->base, level, filter;
+  uint32_t q, b = t->base;
   const int perspective = rw[0] != 1.0f || rw[1] != 1.0f || rw[2] != 1.0f;
   XenosTextureReason r = xenos_texture_check(t, &q);
-  double area, lambda = -1e30, c, fraction = 0;
+  double area, lambda = -1e30;
+  memset(out, 0, sizeof *out);                                  /* r39's fields (chain, top, magFilter, bias) 0: no chain */
   if (r != XT_OK) return r;
   area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
   if (area != 0 && perspective) {
@@ -259,6 +343,16 @@ XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitB
     const double rho = ax > ay ? ax : ay;
     if (rho > 0) lambda = log2(rho);
   }
+  return fromLambda(t, unitBias, perspective, lambda, q, out);
+}
+
+/* choose_w's rule from the triangle's lambda (before the bias) on; r46s: also the memo's (xenos_texture_memo_start) */
+static XenosTextureReason fromLambda(const XenosTextureInfo *t, float unitBias, int perspective, double lambda, uint32_t q,
+                                     XenosTextureChoice *out) {
+  const uint32_t b = t->base;
+  uint32_t level, filter;
+  double c, fraction = 0;
+  XenosTextureReason r;
   lambda += (double)t->bias + unitBias;                         /* [guess: no limit on the bias] */
   if (lambda > t->maxLod) lambda = t->maxLod;
   if (lambda < t->minLod) lambda = t->minLod;
@@ -289,8 +383,295 @@ XenosTextureReason xenos_texture_choose_w(const XenosTextureInfo *t, float unitB
   out->fraction = (float)fraction;
   out->filter = filter;
   out->lambda = (float)lambda;
-  if ((r = clampMode(t->wrapS, filter, &out->clampS)) != XT_OK || (r = clampMode(t->wrapT, filter, &out->clampT)) != XT_OK) return r;
+  if ((r = clampMode(t, t->wrapS, filter, &out->clampS, &out->border)) != XT_OK ||
+      (r = clampMode(t, t->wrapT, filter, &out->clampT, &out->border)) != XT_OK) return r;
   return XT_OK;
+}
+
+static int power2(uint32_t n) { return n != 0 && (n & (n - 1)) == 0; }
+
+XenosTextureReason xenos_texture_choose_chain(const XenosTextureInfo *t, float unitBias, XenosTextureChoice *out) {
+  uint32_t q, b = t->base, magLinear, minLinear;
+  double bias;
+  XenosTextureReason r = xenos_texture_check(t, &q);
+  memset(out, 0, sizeof *out);
+  if (r != XT_OK) return r;
+  if (t->minFilter != GL_NEAREST_MIPMAP_NEAREST_ && t->minFilter != GL_LINEAR_MIPMAP_NEAREST_)
+    return t->minFilter == GL_NEAREST_MIPMAP_LINEAR_ || t->minFilter == GL_LINEAR_MIPMAP_LINEAR_ ? XT_TRILINEAR : XT_FILTER;
+  if (t->magFilter == GL_LINEAR_ && t->minFilter == GL_NEAREST_MIPMAP_NEAREST_) return XT_FILTER;   /* GL's switch at 0.5 */
+  if (!power2(t->level[b].width) || !power2(t->level[b].height) || q - b > 13) return XT_SIZE;
+  if (t->minLod > 0 || t->maxLod < (float)(q - b)) return XT_LOD;
+  bias = (double)t->bias + unitBias;
+  if (!(bias >= -16 && bias < 16)) return XT_LOD;
+  magLinear = t->magFilter == GL_LINEAR_;
+  minLinear = t->minFilter == GL_LINEAR_MIPMAP_NEAREST_;
+  if ((r = clampMode(t, t->wrapS, magLinear | minLinear, &out->clampS, &out->border)) != XT_OK ||
+      (r = clampMode(t, t->wrapT, magLinear | minLinear, &out->clampT, &out->border)) != XT_OK) return r;
+  out->chain = 1;
+  out->level = out->level2 = b;
+  out->top = q;
+  out->magFilter = magLinear;
+  out->filter = minLinear;
+  out->bias = (int32_t)floor(bias * 32 + 0.5);
+  if (out->bias > 511) out->bias = 511;
+  return XT_OK;
+}
+
+/* r46s: one drawing's texture chosen for many triangles (queue 171: xenos_texture_choose_w, its check, its square roots and its
+   log2, and choose_chain were 7 % of Quake 3's main thread, for answers that under perspective depend on the triangle only
+   through "lambda <= c"). */
+void xenos_texture_cache_reset(XenosTextureCache *cache) { memset(cache, 0, sizeof *cache); }
+
+/* r46x: exp2(x) through the cache (exactly exp2's value) */
+static double cachedExp2(XenosTextureCache *cache, double x) {
+  uint32_t i;
+  double v;
+  if (cache == NULL) return exp2(x);
+  for (i = 0; i < XT_CACHE_ENTRIES; i++)
+    if (cache->e[i].ready && cache->e[i].x == x) { cache->hits++; return cache->e[i].value; }
+  cache->misses++;
+  v = exp2(x);
+  i = cache->nextE++ % XT_CACHE_ENTRIES;
+  cache->e[i].ready = 1; cache->e[i].x = x; cache->e[i].value = v;
+  return v;
+}
+
+void xenos_texture_memo_start(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias) {
+  xenos_texture_memo_start_cached(m, t, unitBias, NULL, NULL);
+}
+
+void xenos_texture_memo_start_cached(XenosTextureMemo *m, const XenosTextureInfo *t, float unitBias, XenosTextureCache *cache,
+                                     const uint32_t *checkedTop) {
+  uint32_t q = checkedTop != NULL ? *checkedTop : 0;
+  memset(m, 0, sizeof *m);
+  m->t = t;
+  m->unitBias = unitBias;
+  m->cache = cache;
+  m->check = checkedTop != NULL ? XT_OK : xenos_texture_check(t, &q);   /* r46x: the caller's check of the same info */
+  if (m->check != XT_OK) return;
+  m->top = q;
+  /* under perspective the answer for "lambda <= c" and for "lambda > c": neither depends on the value of lambda (only out's
+     lambda, which the caller zeroes and the memo leaves 0) */
+  m->magR = fromLambda(t, unitBias, 1, -1e30, q, &m->mag);
+  m->minR = fromLambda(t, unitBias, 1, 1e30, q, &m->min);
+  m->mag.lambda = m->min.lambda = 0;
+  m->biasSum = (double)t->bias + unitBias;
+  m->c = t->magFilter == GL_LINEAR_ && (t->minFilter == GL_NEAREST_MIPMAP_NEAREST_ || t->minFilter == GL_NEAREST_MIPMAP_LINEAR_) ? 0.5 : 0;
+  /* GL's clamp (lambda to [minLod, maxLod], minLod <= maxLod by the check) then "<= c": never if minLod > c, always if maxLod
+     <= c, else exactly when the unclamped lambda is <= c */
+  m->magNever = !(t->minLod <= m->c);
+  m->magAlways = !m->magNever && t->maxLod <= m->c;
+  /* unclamped lambda = log2(rho) + biasSum <= c exactly when rho squared <= 4^(c - biasSum); a bias beyond 1000 levels takes
+     the full rule */
+  m->bound = fabs(m->biasSum) < 1000 ? cachedExp2(cache, 2 * (m->c - m->biasSum)) : 0;
+  m->fast = m->bound > 1e-300 && m->bound < 1e300;
+}
+
+XenosTextureReason xenos_texture_memo_choose_w(XenosTextureMemo *m, const float x[3], const float y[3], const float s[3],
+                                               const float tc[3], const float rw[3], XenosTextureChoice *out) {
+  const XenosTextureInfo *t = m->t;
+  double area, rho2;
+  int mag, i;
+  if (m->check != XT_OK || (rw[0] == 1.0f && rw[1] == 1.0f && rw[2] == 1.0f))
+    return xenos_texture_choose_w(t, m->unitBias, x, y, s, tc, rw, out);   /* a refusal or no perspective: the full rule */
+  area = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  if (area == 0) mag = !m->magNever;                            /* choose_w's lambda -1e30 */
+  else {
+    const double w = t->level[t->base].width, h = t->level[t->base].height;
+    double S[3], T[3], g[3][2], sr[2] = {s[0], s[0]}, tr[2] = {tc[0], tc[0]}, qMin = rw[0], ax, ay, a, b;
+    for (i = 0; i < 3; i++) {
+      if (!(rw[i] > 0)) { memset(out, 0, sizeof *out); return XT_PERSPECTIVE; }   /* as choose_w */
+      S[i] = (double)s[i] * rw[i];
+      T[i] = (double)tc[i] * rw[i];
+      if (s[i] < sr[0]) sr[0] = s[i];
+      if (s[i] > sr[1]) sr[1] = s[i];
+      if (tc[i] < tr[0]) tr[0] = tc[i];
+      if (tc[i] > tr[1]) tr[1] = tc[i];
+      if (rw[i] < qMin) qMin = rw[i];
+    }
+    if (m->magAlways || m->magNever) mag = m->magAlways;
+    else {
+      if (!m->fast) return xenos_texture_choose_w(t, m->unitBias, x, y, s, tc, rw, out);
+      {
+        const double *v[3] = {S, T, NULL};
+        const double Q[3] = {rw[0], rw[1], rw[2]};
+        v[2] = Q;
+        for (i = 0; i < 3; i++) {
+          g[i][0] = ((v[i][1] - v[i][0]) * ((double)y[2] - y[0]) - (v[i][2] - v[i][0]) * ((double)y[1] - y[0])) / area;
+          g[i][1] = (((double)x[1] - x[0]) * (v[i][2] - v[i][0]) - ((double)x[2] - x[0]) * (v[i][1] - v[i][0])) / area;
+        }
+      }
+      /* perspectiveScale squared, for d/dx and d/dy */
+      a = maxOf(fabs(g[0][0] - sr[0] * g[2][0]), fabs(g[0][0] - sr[1] * g[2][0]));
+      b = maxOf(fabs(g[1][0] - tr[0] * g[2][0]), fabs(g[1][0] - tr[1] * g[2][0]));
+      ax = a * w * a * w + b * h * b * h;
+      a = maxOf(fabs(g[0][1] - sr[0] * g[2][1]), fabs(g[0][1] - sr[1] * g[2][1]));
+      b = maxOf(fabs(g[1][1] - tr[0] * g[2][1]), fabs(g[1][1] - tr[1] * g[2][1]));
+      ay = a * w * a * w + b * h * b * h;
+      rho2 = (ax > ay ? ax : ay) / (qMin * qMin);
+      /* within a relative 1e-9 of the bound (rounding could decide), or not a finite positive number: the full rule */
+      if (!(rho2 > 0 && rho2 < 1e300) || fabs(rho2 - m->bound) <= 1e-9 * m->bound)
+        return xenos_texture_choose_w(t, m->unitBias, x, y, s, tc, rw, out);
+      mag = rho2 < m->bound;
+    }
+  }
+  *out = mag ? m->mag : m->min;
+  return mag ? m->magR : m->minR;
+}
+
+XenosTextureReason xenos_texture_memo_choose_chain(XenosTextureMemo *m, XenosTextureChoice *out) {
+  if (!m->chainDone) {
+    m->chainR = xenos_texture_choose_chain(m->t, m->unitBias, &m->chain);
+    m->chainDone = 1;
+  }
+  *out = m->chain;
+  return m->chainR;
+}
+
+/* GL's lambda at barycentric b (with the choice's bias) is within band of a switch: 1, else 0. r46r: lambda = log2(rho) +
+   bias / 32 is within band of a centre c exactly when rho squared lies strictly between 2^(2 (c - band - bias / 32)) and
+   2^(2 (c + band - bias / 32)), so the caller gives those squared bounds once per triangle (centre 0, then k + 0.5 for each
+   switch) and no square root or logarithm is taken per point (queue 171: sqrt and log2 here were 7 % of Quake 3's main
+   thread). rho squared is the larger of the two squared lengths; 0, an infinity or a NaN is inside no bound. */
+enum { kBandBounds = 16 };
+static int bandAt(const double b[3], const double S[3], const double T[3], const float rw[3], double g[3][2], double w, double h,
+                  const double lo[], const double hi[], uint32_t bounds) {
+  const double q = b[0] * rw[0] + b[1] * rw[1] + b[2] * rw[2];
+  const double ss = (b[0] * S[0] + b[1] * S[1] + b[2] * S[2]) / q, tt = (b[0] * T[0] + b[1] * T[1] + b[2] * T[2]) / q;
+  const double dsdx = (g[0][0] - ss * g[2][0]) / q * w, dsdy = (g[0][1] - ss * g[2][1]) / q * w;
+  const double dtdx = (g[1][0] - tt * g[2][0]) / q * h, dtdy = (g[1][1] - tt * g[2][1]) / q * h;
+  const double rho2 = maxOf(dsdx * dsdx + dtdx * dtdx, dsdy * dsdy + dtdy * dtdy);
+  uint32_t k;
+  for (k = 0; k < bounds; k++)
+    if (rho2 > lo[k] && rho2 < hi[k]) return 1;
+  return 0;
+}
+
+/* r46u: the squared bounds of a choice and a band (r46r's, made per triangle there: queue 172, exp2 38 samples of 896) */
+static uint32_t bandBounds(const XenosTextureChoice *c, double band, double lo[], double hi[]) {
+  const uint32_t switches = c->top - c->level;
+  uint32_t bounds = 0, k;
+  for (k = 0; k <= switches && bounds < kBandBounds; k++) {   /* r46r: centre 0, then k - 0.5 for k = 1 .. switches */
+    const double centre = k == 0 ? 0 : k - 0.5, b0 = c->bias / 32.0;
+    lo[bounds] = exp2(2 * (centre - band - b0));
+    hi[bounds] = exp2(2 * (centre + band - b0));
+    bounds++;
+  }
+  return bounds;
+}
+
+static double bandShare(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                        const float s[3], const float tc[3], const float rw[3], const double lo[], const double hi[],
+                        uint32_t bounds, double *area);
+
+double xenos_texture_band_share(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                const float s[3], const float tc[3], const float rw[3], double band, double *area) {
+  double lo[kBandBounds], hi[kBandBounds];
+  const double a = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  if (a == 0) { *area = 0; return 0; }
+  return bandShare(t, c, x, y, s, tc, rw, lo, hi, bandBounds(c, band, lo, hi), area);
+}
+
+/* r46u: the same with the bounds made once for the memo's chain choice and the band */
+double xenos_texture_memo_band_share(XenosTextureMemo *m, const XenosTextureChoice *c, const float x[3], const float y[3],
+                                     const float s[3], const float tc[3], const float rw[3], double band, double *area) {
+  if (!m->boundsReady || m->boundsBand != band || m->boundsLevel != c->level || m->boundsTop != c->top || m->boundsBias != c->bias) {
+    XenosTextureCache *k = m->cache;
+    const uint32_t switches = c->top - c->level;
+    uint32_t i = XT_CACHE_ENTRIES;
+    if (k != NULL) {                                 /* r46x: bandBounds depends on the band, top - level and the bias only */
+      for (i = 0; i < XT_CACHE_ENTRIES; i++)
+        if (k->b[i].ready && k->b[i].band == band && k->b[i].switches == switches && k->b[i].bias == c->bias) break;
+    }
+    if (i < XT_CACHE_ENTRIES) {
+      k->hits++;
+      m->bounds = k->b[i].bounds;
+      memcpy(m->lo, k->b[i].lo, sizeof m->lo);
+      memcpy(m->hi, k->b[i].hi, sizeof m->hi);
+    } else {
+      m->bounds = bandBounds(c, band, m->lo, m->hi);
+      if (k != NULL) {
+        k->misses++;
+        i = k->nextB++ % XT_CACHE_ENTRIES;
+        k->b[i].ready = 1; k->b[i].band = band; k->b[i].switches = switches; k->b[i].bias = c->bias; k->b[i].bounds = m->bounds;
+        memcpy(k->b[i].lo, m->lo, sizeof m->lo);
+        memcpy(k->b[i].hi, m->hi, sizeof m->hi);
+      }
+    }
+    m->boundsBand = band;
+    m->boundsLevel = c->level;
+    m->boundsTop = c->top;
+    m->boundsBias = c->bias;
+    m->boundsReady = 1;
+  }
+  return bandShare(m->t, c, x, y, s, tc, rw, m->lo, m->hi, m->bounds, area);
+}
+
+static double bandShare(const XenosTextureInfo *t, const XenosTextureChoice *c, const float x[3], const float y[3],
+                        const float s[3], const float tc[3], const float rw[3], const double lo[], const double hi[],
+                        uint32_t bounds, double *area) {
+  const double w = t->level[c->level].width, h = t->level[c->level].height;
+  const double a = ((double)x[1] - x[0]) * ((double)y[2] - y[0]) - ((double)x[2] - x[0]) * ((double)y[1] - y[0]);
+  double S[3], T[3], Q[3], g[3][2], inside = 0;
+  const double *v[3];
+  int i, j, n;
+  *area = fabs(a) / 2;
+  if (a == 0) return 0;
+  for (i = 0; i < 3; i++) { S[i] = (double)s[i] * rw[i]; T[i] = (double)tc[i] * rw[i]; Q[i] = rw[i]; }
+  v[0] = S; v[1] = T; v[2] = Q;
+  for (i = 0; i < 3; i++) {
+    g[i][0] = ((v[i][1] - v[i][0]) * ((double)y[2] - y[0]) - (v[i][2] - v[i][0]) * ((double)y[1] - y[0])) / a;
+    g[i][1] = (((double)x[1] - x[0]) * (v[i][2] - v[i][0]) - ((double)x[2] - x[0]) * (v[i][1] - v[i][0])) / a;
+  }
+  /* the centroids of the n x n equal sub-triangles of the triangle's lattice of order n, n from 2 to 8 by area (one point
+     per 100 pixels or so) */
+  n = (int)ceil(sqrt(*area / 100));
+  if (n < 2) n = 2;
+  if (n > 8) n = 8;
+  for (i = 0; i < n; i++)
+    for (j = 0; i + j < n; j++) {
+      const double up[3] = {(i + 1 / 3.0) / n, (j + 1 / 3.0) / n, (n - 1 - i - j + 1 / 3.0) / n};
+      inside += bandAt(up, S, T, rw, g, w, h, lo, hi, bounds);
+      if (i + j < n - 1) {
+        const double down[3] = {(i + 2 / 3.0) / n, (j + 2 / 3.0) / n, (n - 2 - i - j + 2 / 3.0) / n};
+        inside += bandAt(down, S, T, rw, g, w, h, lo, hi, bounds);
+      }
+    }
+  return inside / ((double)n * n);
+}
+
+uint32_t xenos_texture_chain_offset(uint32_t width, uint32_t height, uint32_t k) {
+  uint32_t offset = 0, i;
+  for (i = 1; i < k; i++) {
+    const uint32_t w = width >> i ? width >> i : 1, h = height >> i ? height >> i : 1;
+    offset += (xenos_texture_bytes(w, h) + 4095) & ~4095u;
+  }
+  return offset;
+}
+
+uint32_t xenos_texture_chain_bytes(uint32_t width, uint32_t height) {
+  /* the checker's bound: every level 1 to 13 of whole 32 x 32 tiles, its rows at least the base pitch >> level */
+  const uint32_t pitch = xenos_texture_pitch(width);
+  uint32_t bytes = 0, i;
+  for (i = 1; i < 14; i++) {
+    uint32_t w = width >> i ? width >> i : 1, row = (w + 31) & ~31u;
+    const uint32_t h = height >> i ? height >> i : 1;
+    if ((pitch >> i) > row) row = pitch >> i;
+    bytes += row * ((h + 31) & ~31u) * 4;
+  }
+  return (bytes + 4095) & ~4095u;
+}
+
+void xenos_texture_fetch_chain(uint32_t gpu, uint32_t mip, uint32_t width, uint32_t height, const XenosTextureChoice *c, uint32_t out[6]) {
+  /* As xenos_texture_fetch, with the magnification and minification filters apart, the mip filter point (0), the levels 0 to
+     top - base (dword 4, bits 2-5 and 6-9), the LOD bias (dword 4, bits 12-21, 5 fractional bits), the mip address (dword 5,
+     bits 12-31), packed_mips 0 (Xenia's xenos.h; guesses) */
+  out[0] = 1u << 31 | (xenos_texture_pitch(width) >> 5) << 22 | (c->clampT & 7) << 13 | (c->clampS & 7) << 10;
+  out[1] = (gpu & 0xFFFFF000u) | 6;
+  out[2] = (height - 1) << 13 | (width - 1);
+  out[3] = 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10 | (c->magFilter & 1) << 19 | (c->filter & 1) << 21;
+  out[4] = ((c->top - c->level) & 15) << 6 | ((uint32_t)c->bias & 0x3FF) << 12;
+  out[5] = (mip & 0xFFFFF000u) | 0x00000200 | (c->border & 1);   /* r42: the border colour (Xenia: dword 5 bits 0-1) */
 }
 
 void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const XenosTextureChoice *c, uint32_t out[6]) {
@@ -301,5 +682,5 @@ void xenos_texture_fetch(uint32_t gpu, uint32_t width, uint32_t height, const Xe
   out[2] = (height - 1) << 13 | (width - 1);
   out[3] = 1u << 1 | 2u << 4 | 3u << 7 | 0u << 10 | (c->filter & 1) << 19 | (c->filter & 1) << 21;
   out[4] = 0;
-  out[5] = 0x00000200;
+  out[5] = 0x00000200 | (c->border & 1);                        /* r42: the border colour (Xenia: dword 5 bits 0-1) */
 }
