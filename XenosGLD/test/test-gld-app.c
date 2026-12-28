@@ -572,13 +572,15 @@ int main(void) {
       const uint32_t sw = RW(12), rw = RW(16), stateBytes = 4 * (sw + rw + 2);
       long at = 76;                                    /* r46x: version 2, the border settings after the strip limit; r46y: 3, the lod */
       char order[16];
-      uint32_t k = 0, counts[2] = {0, 0}, d = 0;
-      expect(RW(0) == 0x58524331 && RW(4) == 3 && RW(8) == 3, "r46s: the recording's header", (long)RW(0), (long)RW(8));
+      uint32_t k = 0, counts[2] = {0, 0}, d = 0, pBlocks = 0;
+      expect(RW(0) == 0x58524331 && RW(4) == 4 && RW(8) == 3, "r46s: the recording's header", (long)RW(0), (long)RW(8));
       expect(sw == sizeof(XenosGLDState) / 4 && rw == offsetof(XenosGLDRaster, clearDepth) / 4, "r46s: the state's words", (long)sw, (long)rw);
       while (at + 4 <= n && k < 15) {
         const uint32_t t = RW(at);
         order[k++] = (char)t;
         if (t == 'B') at += 28;
+        else if (t == 'P') { pBlocks++; at += 8 + ((RW(at + 4) + 3) & ~3u); }   /* r53f: the picture, padded */
+        else if (t == 'T') { k--; at += 16 + ((RW(at + 12) + 3) & ~3u); }        /* r53f: a texture level, not in the order */
         else if (t == 'C') at += 12 + stateBytes + 4;
         else if (t == 'D') {
           const uint32_t count = RW(at + 8), unit = RW(at + 12 + stateBytes);
@@ -588,6 +590,8 @@ int main(void) {
         else break;
       }
       order[k] = 0;
+      if (pBlocks) { memmove(order + 1, order + 2, strlen(order + 1)); }   /* r53f: 'P' after 'B' is not in the order */
+      expect(pBlocks <= 1, "r53f: at most one picture block", (long)pBlocks, 0);
       expect(!strcmp(order, "BCDDE") && at == n && counts[0] == 6 && counts[1] == 3, "r46s: begin, clear, two drawings, end, nothing more",
              (long)k, (long)(n - at));
 #undef RW

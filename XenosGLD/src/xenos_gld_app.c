@@ -64,6 +64,12 @@ static uint32_t lateFrames, threadFrames;
    'D'     slot, count, state, raster, unit (0/1) [id, unitBias, envColor[4], id1, unitBias1, envColor1[4], container 0x200 bytes,
            container1 given (0/1) [0x200 bytes]], count vertices of XR_RECORD_VERTEX bytes, the answer
    'E'     the end's answer, batches, vertices, textures, texture bytes
+   version 4 (r53f, for tools/gpu/gl-replay.c, the G5's GL as the reference picture):
+   'P'     after 'B' where a picture is given: its byte count (row bytes times height) and the bytes as they are in memory at
+           the frame's begin (the drawing thread's view), padded to whole words
+   'T'     before a 'D' whose unit names a texture: per level with a picture (both units), once per picture address and
+           revision in the recording: the address, the revision, the byte count (row times height times the pixel's bytes)
+           and GLEngine's bytes as they are, padded to whole words
    Recording costs that frame's time; nothing else changes. */
 uint32_t xenos_gld_app_record_frame;
 enum { XR_RECORD_VERTEX = XGS_V_TEX1 + 16, XR_RECORD_CONTAINER = 0x200 };
@@ -86,6 +92,38 @@ static void recState(const XenosGLDState *s, const XenosGLDRaster *rs) {
   rec32((uint32_t)(q >> 32));
   rec32((uint32_t)q);
 }
+/* r53f: a block of bytes, its count first, padded to whole words */
+static void recBytes(const uint8_t *p, uint32_t bytes) {
+  static const uint8_t pad[4];
+  rec32(bytes);
+  fwrite(p, 1, bytes, recordFile);
+  if (bytes & 3) fwrite(pad, 1, 4 - (bytes & 3), recordFile);
+}
+enum { kRecordTexels = 512, kRecordTexelMax = 16u << 20 };
+static uint32_t recordTexelAt[kRecordTexels], recordTexelRevision[kRecordTexels], recordTexels;
+/* r53f: a container's level pictures ('T'), each picture and revision once in the recording */
+static void recTexels(const uint8_t *container) {
+  XenosTextureInfo info;
+  uint32_t k, i;
+  if (container == NULL) return;
+  xenos_texture_read(container, &info);
+  for (k = 0; k < XT_MAX_LEVELS; k++) {
+    const XenosTextureLevel *l = &info.level[k];
+    const uint32_t pixel = xenos_texture_pixel_bytes(l->format, l->type);
+    uint32_t bytes;
+    const uint8_t *p;
+    if (l->picture == 0 || l->width == 0 || l->height == 0 || l->width > 4096 || l->height > 4096 || pixel == 0 ||
+        l->row < l->width) continue;
+    bytes = l->row * l->height * pixel;
+    if (bytes > kRecordTexelMax) continue;
+    for (i = 0; i < recordTexels; i++)
+      if (recordTexelAt[i] == l->picture && recordTexelRevision[i] == l->revision) break;
+    if (i < recordTexels) continue;
+    if ((p = hooks.memory(l->picture, bytes)) == NULL) continue;
+    if (recordTexels < kRecordTexels) { recordTexelAt[recordTexels] = l->picture; recordTexelRevision[recordTexels++] = l->revision; }
+    rec32('T'); rec32(l->picture); rec32(l->revision); recBytes(p, bytes);
+  }
+}
 static void recordOpen(uint32_t context, const XenosRaster *r, int pictured) {
   char path[96];
   uint64_t q;
@@ -93,7 +131,8 @@ static void recordOpen(uint32_t context, const XenosRaster *r, int pictured) {
   snprintf(path, sizeof path, "/var/tmp/xenos-record.%d.%u.bin", (int)getpid(), xenos_gld_app_record_frame);
   if ((recordFile = fopen(path, "wb")) == NULL) return;
   recordContext = context;
-  rec32(0x58524331); rec32(3); rec32(xenos_gld_app_record_frame);   /* r46x: version 2 adds the border settings; r46y: 3 the lod */
+  recordTexels = 0;
+  rec32(0x58524331); rec32(4); rec32(xenos_gld_app_record_frame);   /* r46x: version 2 adds the border settings; r46y: 3 the lod; r53f: 4 'P' and 'T' */
   rec32((uint32_t)(sizeof(XenosGLDState) / 4)); rec32((uint32_t)(offsetof(XenosGLDRaster, clearDepth) / 4));
   memcpy(&q, &xenos_raster_nearest_offset, 8); rec32((uint32_t)(q >> 32)); rec32((uint32_t)q);
   memcpy(&q, &xenos_raster_z_scale, 8); rec32((uint32_t)(q >> 32)); rec32((uint32_t)q);
@@ -104,6 +143,10 @@ static void recordOpen(uint32_t context, const XenosRaster *r, int pictured) {
   rec32((uint32_t)xenos_raster_lod_gpu);   /* version 3: conf `lod` */
   rec32('B'); rec32(r->width); rec32(r->height); rec32((uint32_t)pictured); rec32(r->bgAddress); rec32(r->bgRowBytes);
   rec32((uint32_t)r->bgRowsTop);
+  if (pictured && r->bgAddress && r->bgRowBytes && r->height) {   /* r53f: the picture as it is now */
+    const uint8_t *p = hooks.memory(r->bgAddress, r->bgRowBytes * r->height);
+    if (p != NULL) { rec32('P'); recBytes(p, r->bgRowBytes * r->height); }
+  }
 }
 enum { kCensusClasses = 24 };
 typedef struct { uint32_t key[14], calls, vertices, first; } CensusClass;
@@ -725,6 +768,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
         refused = drew != XR_OK || stateRefused;
         if (recordFile && recordContext == context) {   /* r46s */
           uint32_t k;
+          if (u) { recTexels(u->container); recTexels(u->container1); }   /* r53f */
           rec32('D'); rec32(slot); rec32(count); recState(&s, &rs); rec32(u != NULL);
           if (u) {
             rec32(u->id); recF(u->unitBias); for (k = 0; k < 4; k++) recF(u->envColor[k]);

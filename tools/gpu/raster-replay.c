@@ -6,7 +6,8 @@
  *   - the frame built (xenos_raster_build_part, more bands as the GLD does) into memory of fixed GPU addresses: its parts, its
  *     words, and hashes of the command words, the vertex memory and the texture memory, to compare two versions of the code;
  *   - the time of the calls and of the build, the best of R plays.
- * The texture pictures and the drawable's picture are not recorded: they read as zeros (the command words do not depend on
+ * Versions 1 to 3 hold no texture pictures and no drawable's picture: they read as zeros. Version 4 (r53f) holds both ('T' and
+ * 'P' blocks): the texture pictures are then read from it (the hashes change with them), the drawable's picture is skipped (the command words do not depend on
  * texels; the texture hash does, and compares versions only). Settings (mipmaps gpu, programs shared, ...) come from the
  * recording; the submission size from the second argument (default 7680, the gs1 boot's).
  *
@@ -100,11 +101,17 @@ static const uint8_t *stable(uint32_t id, const uint8_t *bytes) {
   if (stables < kMaxContainers) { stableId[stables] = id; stableAt[stables++] = bytes; }
   return bytes;
 }
+/* r53f: version 4's texture pictures by address, the last recorded of each */
+enum { kMaxTexels = 4096 };
+static uint32_t texelId[kMaxTexels], texels;
+static const uint8_t *texelAt[kMaxTexels];
 static const uint8_t *memoryAt(void *context, uint32_t address) {
   uint32_t i;
   (void)context;
   for (i = 0; i < containers; i++)
     if (containerId[i] == address) return containerAt[i];
+  for (i = texels; i-- > 0;)
+    if (texelId[i] == address) return texelAt[i];
   return zeros;
 }
 
@@ -279,7 +286,7 @@ int main(int argc, char **argv) {
   if (fread(file, 1, size, f) != size) { fprintf(stderr, "replay: short read\n"); return 2; }
   fclose(f);
   data = file;
-  if (get32() != 0x58524331 || ((version = get32()) < 1 || version > 3)) { fprintf(stderr, "replay: not a recording (XRC1, 1 to 3)\n"); return 2; }
+  if (get32() != 0x58524331 || ((version = get32()) < 1 || version > 4)) { fprintf(stderr, "replay: not a recording (XRC1, 1 to 4)\n"); return 2; }
   frame = get32();
   stateWords = get32();
   rasterWords = get32();
@@ -327,6 +334,13 @@ int main(int argc, char **argv) {
     if (type == 'E') {
       endAnswer = get32(); endBatches = get32(); endVertices = get32(); endTextures = get32(); endTextureBytes = get32();
       break;
+    }
+    if (type == 'P' || type == 'T') {                 /* r53f: version 4's pictures */
+      const uint32_t at = type == 'T' ? get32() : 0, revision = type == 'T' ? get32() : 0, bytes = get32();
+      const uint8_t *p = getBytes((bytes + 3) & ~3u);
+      (void)revision;
+      if (type == 'T' && texels < kMaxTexels) { texelId[texels] = at; texelAt[texels++] = p; }
+      continue;
     }
     if (type != 'C' && type != 'D') { fprintf(stderr, "replay: unknown record 0x%x after %u calls\n", type, calls); return 2; }
     if (calls == room) { room = room ? room * 2 : 1024; call = realloc(call, room * sizeof *call); }
