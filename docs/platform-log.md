@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:21 (2026-12-28): Kc's photo judged: K1 as written, but no holder, and the observer stopped with Tiger within one pass** (entry below). The desk is the lead's (the way back to mf3 on the owner's word of 08:02:58). Next: the read-only look on the mf3 boot under a claim of my own, then ONE report to the lead; o1p (row 242) only with the owner's own words.
+
 **08:16 (2026-12-28): o1p built and dry-run, proposed as row 242** (five as PIR 0, 2, 3, 4, 5, the observer on PIR 1; entry below). Kc's hang: waiting for the owner's photos and power cycle, nothing on the Xbox until then. Next: Tiger's checks of `XO1P.MKE` under a short claim on the boot after the power cycle; o1p's run only with the owner's own words.
 
 **07:57 (2026-12-28): Kc HUNG after 58.1 min with five: K1** (entry below). Waiting for the owner's photos and power cycle; nothing on the Xbox until then.
@@ -724,6 +726,26 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: Kc's photo: no holder, and the observer stopped with Tiger (written 08:21 by `date`; host only)
+
+- **The desk:** the owner restarted the Xbox ("I restart the Xbox", 08:01:11, with ONE photo) and said at 08:02:58 "Yes, make mf3 the default and shut it down". The lead cleared platform's claim at 08:11:58 and took the desk for the way back. Nothing of platform's went to the Xbox after Kc's watchers stopped (07:55:27 to 07:55:32). The look moves to the mf3 boot.
+- **The photo** (the lead's reading, `session-baseline/2026-12-28-k/Kc/photos-read/screen-2026-12-28-kc.txt`):
+  - The screen saver's picture stands, with no record page.
+  - The observer's row reads o4, n 0x73c6, t 50ce18f3, L 00000000/71cb, holder '-'. The d of logical 0, 1 and 2 changed in that pass (green, `/73c6`), and the phase is w.
+  - The status row reads alive c4210 r0, with all five taking decrementers in its last period.
+- **The observer's last pass [measured from the records, i]:**
+  - Its time base against O3's two reads (pass 10467 tb de903ebd, pass 10483 tb e713bcd3, stamped by `date +%s` just before the read) gives 07:54:55.2 to 07:54:56.7, at 5.50 passes a second. The last ping reply came at 07:54:56.23.
+  - The wraps 86.1 s either side are excluded:
+    - 07:56:21: the counts still changed in the last pass, and Tiger stood from about 07:54:56.
+    - 07:53:29: logical 1's and 2's counts would have been about 21,000 lower. They are 708,106 and 709,999, and the recorder's per_proc+0x824 read 708,078 and 709,973 at the Xbox's 07:54:42 (this computer's 07:54:56.2; the Xbox's clock 14.2 s behind, from the KW log: 07:54:56.177 here, 07:54:42.019 there).
+  - Logical 0's 1,414,911 is 186 below the recorder's 1,415,097: the counters differ, or PIR 0 stood about 1 s first. Not decided.
+- **The judgment:**
+  - K1 as written: a hang within 120 min.
+  - Unlike I2, hw20 and hw21 (the observer ran on 60 to 77 s, a holder at place 8, stage 3), everything stopped within one observer pass, including PIR 4, which runs no Tiger code and takes no lock. The lock word read 0 at that pass, so no holder is named, and H1's photo prediction is neither met nor broken.
+  - Whether this is the base's hang is not shown [i]. K1 counts it as a hang of five with PIR 1, with that caveat.
+  - For row 242 the comparison without Kc (4.6 and 33.7 min) gives 0.70 % for a 420-min night without a hang, against 0.65 % with it.
+- **Owed:** the look on the mf3 boot (Kc's rec.txt, load.txt, system.log, panic.log), under a claim of platform's own once the lead frees the desk.
 
 ## 2026-12-28: o1p, five as PIR 0, 2, 3, 4, 5 with the observer on PIR 1, built and dry-run (the lead's questions of 07:52; host only; written 08:16 by `date`)
 
