@@ -148,7 +148,10 @@ EOT
 }
 reading first >> "$R" 2>&1
 reading refuse >> "$R" 2>&1
-"$HEALTH" > "$OUT/health.out" 2>&1; echo "health exit: $?" >> "$R"; grep -h 'HEALTH' "$OUT/health.out" | tail -1 | sed 's/^/health: /' >> "$R"
+# The health check writes its record to its OUT_FILE argument (health.txt) and its verdict also to stdout (row 249 ran
+# on 12-28 19:50 without the argument: the check stopped at its usage line and A6 failed).
+bash "$HEALTH" "$OUT/health.txt" > "$OUT/health.out" 2>&1; echo "health exit: $?" >> "$R"
+grep -h '^HEALTH' "$OUT/health.out" | tail -1 | sed 's/^/health: /' >> "$R"
 reading again >> "$R" 2>&1
 
 fail=0
