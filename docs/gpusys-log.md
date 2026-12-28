@@ -10,6 +10,36 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 04:36 to 04:41: K10's fix (0.0.6d13) beside the race fix, XH13.MKE, row 237 for both (decision 90)
+
+- **Decision 90 (04:36):** the candidate `2a816ca` stays as it is. K10's fix is a commit of its own on
+  `gpusys/submit-free-race`, with a host test if the path can be reached on the host, a clean G5 build and the imports
+  compared, and row 237 brought up to it: one boot, one kext changed, both fixes.
+- **`fb77fd1` (0.0.6d13, pushed):** `XenosGPUClient::screen` now asks `xenosFullScreenAttachRoute` (`XenosFullScreen.h`).
+  - Without the bit: the screen surface's attach, as always.
+  - The bit with `XenosGPUFullScreenTest`: the full screen's.
+  - The bit without the key: refused with kIOReturnNotPermitted and the line "full screen attach refused for pid N:
+    XenosGPUFullScreenTest is not true" (at most 20 a boot, with the other refusals).
+  - Every attach without the bit passes 0 (WindowServer's, the desktop GLD's at `xenos_gpu_exec.c:728`, xenos-test's
+    at `:1106`); only libxenos' `xenos_fullscreen_attach` and the App GLD set it.
+- **Host:** test-full-screen 100 checks, 0 failed (3 new). test-submit-hold 73 and test-fs-frame 21 (C, includes the
+  header): PASS.
+- **G5:** two clean builds (`k10-src`, `k10b-src`, KEXT_VERSION 0.0.6d13): exit 0, 0 warnings, the same bytes.
+  - Executable `52d245d9a523cf6b4b2f84760fd1e250`, 362,368 bytes. Plist `b4afa961`, which differs from 0.0.6d11's only
+    in the version.
+  - Imports 418, the same set as 0.0.6d11 and 0.0.6d12. No 64-bit division, no weak symbol, the same sections.
+- **XH13.MKE** `5cf6d9f69d9cab4a0f67a3edf2ee8d93`, 508,544 bytes, at G5 `~/osx360-build/gpusys/h13/`:
+  - XL3S.MKE with XenosGPU's executable and its plist replaced; the plist is XMF3's with 0.0.6d13 (`fe92916b`). The other
+    9 kexts are byte-identical.
+  - The G5's mkextunpack gives 20 files and 10 executables. Against XL3S and against XMF3, only XenosGPU's two files
+    differ.
+  - The inputs are in `gpu-work/gpusys-h13/`. **XH12.MKE (0.0.6d12 alone) is superseded: not to be staged.**
+- **Row 237** (04:40): the entry is now `h13`, with both fixes. P9 is new: a full-screen attach as root is refused,
+  and the screen surface stays unattached. The step that asks it needs a small tool (fs-test refuses before attaching
+  when the key is absent), written with the scripts `h13-part0.sh` and `h13-boot.sh`.
+- The names H13 and XH13 were free at 04:40: on the stick's list of 12-27 (490 files), in the queue, the desk log,
+  the decisions and the lead's log.
+
 ## 2026-12-28, 04:14 to 04:35: the race K3 fixed on `gpusys/submit-free-race` (0.0.6d12), XH12.MKE, queue row 237 (the lead's word of 04:15)
 
 - **The lead's word (04:15):** fix the race of K3 on a branch of its own, cut from `gpusys/main-d11`'s tip (the merge
@@ -1817,9 +1847,9 @@ queue row 233 proposes one boot of it.
    `fo11`'s archive (0.0.6d11 with both keys), with what must hold before the keys can be on in the default's archive.
 4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build
    (still absent at `bfc31ce`: the note of 12-28 04:31 in `coordination/notes/gpu.md`).
-5. **The race fix K3** (`gpusys/submit-free-race` `32eb3b6`, XenosGPU 0.0.6d12, XH12.MKE `451ead20`): queue row 237,
-   proposed for a boot after row 233. When the lead orders it: write `h12-part0.sh` and `h12-boot.sh` from mf3's and
-   dry-run them behind fakes. It goes to main after 0.0.6d11, as a merge of its own. K9 (the zeroing window) waits
-   for the lead's word.
+5. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` `fb77fd1`, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`;
+   XH12 superseded): queue row 237, proposed for a boot after row 233. When the lead orders it: write
+   `h13-part0.sh`, `h13-boot.sh` and P9's attach step from mf3's, and dry-run them behind fakes. It goes to main after
+   0.0.6d11, as a merge of its own. K9 (the zeroing window) waits for the lead's word.
 
 Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
