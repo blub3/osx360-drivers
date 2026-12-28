@@ -10,6 +10,31 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 14:22 to 14:29: decision 98: row 241's control and verdict written (the lead's word of 12:43, after the reset)
+
+- Decision 98 (the lead, 12:43): the rule is judged by part 1's P10, and part 2 decides only harm. The control is the
+  same sizes reading on the `h13` boot, as a recorded step after row 237 is judged.
+- `gpusys/present-priority` `1fd41e0`, pushed: `XenosGPU/test/pp2-control.sh` (`c3b9cb9b`) and `pp2-judge.sh`
+  (`0bd3d730`), frozen in `gpu-work/gpusys-pp2-frozen/`.
+  - The control runs only if `gpu-work/gpusys-h13-boot/boot.txt` ends "h13 boot: PASS", and stops before the sizes
+    if that record's boot is not this boot.
+  - Its sizes block and its log reading are pp2-run.sh's, byte for byte (`diff` of the two blocks empty).
+  - 13 criteria (C0 to C8) decide whether the control is VALID. The commit message says 16 criteria: there are 13; 16
+    is the number of planted faults.
+- The numbers, in row 241 at 14:28, use r (the desktop's frames a second), g (the longest gap) and t (the size's time):
+  - HARM: a batch not whole on pp2; or at 4,096 or 7,680 words r_p < 0.90 r_c, or t_p > 1.20 t_c.
+  - HELPS: no harm, every P10 PASS, and at 7,680 words r_p >= 1.20 r_c, r_p >= r_c + 5.0 and g_p < g_c.
+  - NO EFFECT: everything else.
+  - The margin is above the spread of two earlier readings without the rule (7,680 words: 19.5 and 21.8 a second).
+  - Without a VALID control: the written line alone, "against an older base (row 215)".
+- Dry runs (0 real ssh calls): the control 13 of 13 PASS. Each of 16 planted faults stops or FAILs where expected:
+  - row 237 not PASS, or its verdict absent;
+  - a quiet desk, a held desk, another boot;
+  - two processors, 0.0.6d14, a tool's MD5, the key or its line;
+  - a lost batch, the watchdog, a stall in the sizes, health, a new Dock, a hang.
+- The judge: ten made-up pairs, each the designed verdict. The same cases run again from the frozen copies.
+- Row 237 got a pointer only: the control comes after it and cannot change its result.
+
 ## 2026-12-28, 12:39 to 12:44: the kits of rows 237 and 241 checked again (the lead's ask of 12:39; the Xbox hangs on `o1p`, no look)
 
 - Host and G5 only. On the host and on the G5 the MD5s match the rows' lists: XH13.MKE `5cf6d9f6`, XL3S `e50f827d`,
@@ -2039,15 +2064,16 @@ Main is 9b987d1 (0.0.6d11 merged at 08:26, the App GLD path at 10:24). Row 233 p
 passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for about seven hours.
 
 1. **Waiting for the boots (this evening at the earliest, the owner's go each):** after the `h13` boot, row 237's
-   reading: `h13-boot.sh --run` from `gpu-work/gpusys-h13-frozen/` (`aea62097`). After row 237 has passed and the
+   reading: `h13-boot.sh --run` from `gpu-work/gpusys-h13-frozen/` (`aea62097`); after its PASS, on the same boot,
+   `pp2-control.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`c3b9cb9b`). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`); gpu runs part 2.
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
    lead's word.
 3. **Present priority** (`gpusys/present-priority` 96cff20, XenosGPU 0.0.6d14, XPP2.MKE `fb8df222`, K = 2): the key is
-   a main candidate only if row 241's part 2 says "helps" (P at least 1.10 times the control's); as written that cannot
-   be reached (the entry of 12:39): the proposal in row 241 waits for gpu and the lead. If they agree, write the sizes
-   reading for the `h13` boot (after the window's reset). A windowed limit above 7,680 needs it first.
+   judged by decision 98: part 1's P10 against the control on the `h13` boot (`pp2-control.sh` after row 237's PASS,
+   from `gpu-work/gpusys-pp2-frozen/`), then `pp2-judge.sh` after the pp2 run; part 2 (gpu's) only for harm. The key
+   is a main candidate only on HELPS with part 2's no harm. A windowed limit above 7,680 needs it first.
 4. **The lead's open piece of 18:46 on 12-27:** a queue row for a night on `fo11`'s archive (0.0.6d11 with both keys),
    with what must hold before the keys can be on in the default's archive. Host and G5 only, stop above 65 % of the
    5-hour window.
