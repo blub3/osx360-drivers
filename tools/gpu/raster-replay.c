@@ -364,6 +364,17 @@ int main(int argc, char **argv) {
         if (j == 0 || v.z > zHigh) zHigh = v.z;
       }
       printf("z %g to %g, ", zLow, zHigh);
+      if (call[k].type == 'D' && call[k].hasUnit && call[k].unit.container) {   /* unit 0's texture: size, wrap, filters */
+        const uint8_t *t = call[k].unit.container;
+        float xl = 1e9f, xh = -1e9f, yl = 1e9f, yh = -1e9f;
+        for (j = 0; j < call[k].arg; j++) {
+          XenosRasterVertex v;
+          xenos_raster_read_vertex(call[k].list[j], &v);
+          if (v.x < xl) xl = v.x; if (v.x > xh) xh = v.x; if (v.y < yl) yl = v.y; if (v.y > yh) yh = v.y;
+        }
+        printf("texture %ux%u wrap %x %x min %x mag %x, x %g to %g y %g to %g, ", xgs16(t + XGS_T_WIDTH), xgs16(t + XGS_T_HEIGHT),
+               xgs16(t + XGS_T_WRAP_S), xgs16(t + XGS_T_WRAP_T), xgs16(t + XGS_T_MIN), xgs16(t + XGS_T_MAG), xl, xh, yl, yh);
+      }
       printf("call %u: %c slot %u %s %u, depth test %u func %x mask %u, scissor %u (%u %u %u %u), recorded answer %u\n", k,
              (int)call[k].type, call[k].slot, call[k].type == 'C' ? "mask" : "vertices", call[k].arg, call[k].s.depthTest,
              call[k].rs.depthFunc, call[k].rs.depthMask, call[k].s.scissorOn,
