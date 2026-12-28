@@ -10,6 +10,21 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 15:02 to 15:04: decision 99: the stall line in row 241's P10 (the lead's word of 15:02)
+
+- Decision 99: the control stays NOT VALID; its numbers are reported beside pp2's, not as the base.
+- In P10's log window, "stall after N frames: rptr=0xR wptr=0xW sw=0xS" is counted and reported. It fails P10 only
+  when it shows the ring NOT moving, which is when R differs from S or W differs from S.
+- Why: the line is written in the timer's callback after its register dump. The timer and every submission run under
+  the same work loop's gate (`XenosGPU.cpp:200` and `:235`, `XenosGPU_Submit.cpp:325`), so no batch is written in
+  between. All four lines seen had R = W = S.
+- Not known: how long the dump takes against the command processor's read of a 7,680-word batch.
+- A hang line, a refusal, a lost batch, or sizes that do not end by themselves fail P10 as written.
+- pp2-run.sh runs from its frozen copy unchanged; pp2-judge.sh is brought into line after the run.
+- Told the lead: pp2-run.sh keeps only the count of stall lines in the sizes window. If any is counted, read them from
+  system.log right after the release, before gpu's claim. Asked whether point 2 covers P5 too: P5 counts the same line
+  over the whole boot.
+
 ## 2026-12-28, 14:59 to 15:01: row 237 PASSED on `h13`; the control of row 241 ran and is NOT VALID as written
 
 - The `h13` boot of 14:58:04 (the owner's eject start after the owner's "works for me" of 14:51:55, a cache boot, three
@@ -2093,7 +2108,8 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`. After part 1 has released the desk, tell gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh` (brought into line with decision 99 after the run; any stall line's pointers read from
+   system.log right after the release). After part 1 has released the desk, tell gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
