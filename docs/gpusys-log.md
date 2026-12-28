@@ -10,6 +10,26 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 16:22 to 16:26: row 249 step 1 again, with rule 9's no-load link: PASS
+
+- The lead's point of 16:22: rule 9 asks for Tiger's no-load link with the dependencies resolved, and the 16:20 check had
+  only `kextload -n -t`.
+- `xak1-tiger-check.sh` now has that step, as gs1-part0.sh has it (commit d84bb1c, frozen `b372380f`; the 16:20 version
+  kept beside it as `.e9488a61-ran-1620`):
+  - `kextload -n -t -z`;
+  - `kextload -n -z` with every loaded kext's address (the loaded XenosAccel left out) and the new one at 0x5a000000,
+    symbols written;
+  - a verdict T1 to T7;
+  - the MD5 line kept in a variable instead of `tee /dev/stderr`.
+- Dry runs: 14 cases, each the designed verdict, 0 real ssh calls. The text sent to the Xbox equals the script's block.
+- **The run,** 16:25:41 to 16:25:57 on the pp2 boot of 15:37:45, under my claim: T1 to T7 PASS.
+  - The copies' MD5s are in the record this time.
+  - The link check is valid.
+  - The no-load link against the 34 loaded kexts: exit 0, no error or undefined symbol, nine symbol files (XenosAccel's
+    own and eight of its dependencies).
+  - The nine project kexts at the same versions after; nothing loaded; the folder removed; released 16:26:16.
+  - Record: gpu-work/gpusys-xak1/tiger-check2.txt.
+
 ## 2026-12-28, 16:20 to 16:21: row 249 step 1: Tiger's check of XAK1.MKE, PASS
 
 - On the lead's word of 16:20, under my claim, 16:20:06 to 16:20:26, on the pp2 boot of 15:37:45.
@@ -2335,7 +2355,7 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 249: Tiger's check PASSED 16:20; next the lead's staging of `ak1`, the
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 249: Tiger's check with the no-load link PASSED 16:25; next the lead's staging of `ak1`, the
    owner's shutdown and eject start, then `ak1-run.sh` first on that boot, on the lead's word. gpusys/pp2-scripts `7477337` waits for the lead. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
