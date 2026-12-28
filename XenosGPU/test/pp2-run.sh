@@ -1,5 +1,10 @@
 #!/bin/bash
 # pp2-run.sh --dry | --run   (2026-12-28, gpusys; queue row 241, from h13-boot.sh): the run after one boot of XPP2.MKE
+# Fixed after decision 101 (new commits; rows 241, 247 and 248 ran the frozen copies): the three faults row 241's part 1
+# showed, as pp2-run2.sh and pp2-run3.sh have the first two: (a) "the sizes ended by themselves" reads gs1-submit's own
+# end (exit 0, its last line "gs1-submit: PASS", no line beginning "sizes: WATCHDOG:"); (b) P1's start line is NOT SHOWN,
+# not a failure, when the boot's log holds none of XenosGPU's start lines, and XenosGPUPriorityPresents must then rise
+# over the sizes; (c) the watchdog is killed and waited for with stderr closed, so bash prints no "Terminated" line.
 # (row 237's XH13.MKE with only XenosGPU 0.0.6d14: present priority, the key XenosGPUPresentPriority = 2), its queue
 # row's criteria in numbers. --run only when the desk is free, after the boot (the lead's restart, the owner's eject start).
 # Looks, two small read-only tools (fs-props reads the registry, fs-test reads the keys and refuses), and P10: gs1-submit
@@ -116,6 +121,7 @@ if [ "$WHAT" = first ]; then
   echo "key lines: $(grep -c -e XenosGPURing64K -e XenosGPUSubmitWordsFullScreenOnly boot-lines.txt)"
   grep -m1 'command submission: up to' boot-lines.txt | sed 's/^.*kernel\[0\]: /submission line: /'
   grep -m1 'present priority: a submission draws' boot-lines.txt | sed 's/^.*kernel\[0\]: /priority line: /'
+  echo "start lines: $(grep -cE 'XenosGPU: (\[again at frame 50\] )?(CPU framebuffer refresh stopped|interrupts at start:|GPU memory manager:|framebuffer for the pointer watch:|ring: |command processor (PASS|FAIL) attempt|command submission: up to|present priority:|marker )' boot-lines.txt)"
   ./fs-props XenosGPUSubmitWords XenosGPUSubmitWordsFullScreen XenosGPURing64K XenosGPUSubmitWordsFullScreenOnly | sed 's/^/keys /'
 fi
 if [ "$WHAT" = sizes ]; then
@@ -127,7 +133,7 @@ if [ "$WHAT" = sizes ]; then
   ( sleep 600; kill $p 2>/dev/null && echo "WATCHDOG: sizes killed after 600 s" >> sizes.out ) > /dev/null 2>&1 &
   w=$!
   wait $p; e=$?
-  kill $w 2>/dev/null
+  { kill $w; wait $w; } 2>/dev/null   # no "Terminated" line from bash for the killed watchdog
   sleep 3
   now=$(wc -c < $L | tr -d ' ')
   if [ $now -ge $off ]; then tail -c +$((off + 1)) $L | grep 'XenosGPU' | sed 's/^.*kernel\[0\]: //' > sizes.log; else echo "LOG ROTATED" > sizes.log; fi
@@ -185,8 +191,18 @@ else echo "NOT SHOWN P7 the submission line: not in this boot's log (the registr
 crit "P6 health" "grep -q 'HEALTH PASS' $R"
 crit "P8 no batch refused for a freed or closed allocation in this boot's log, read after the health suite" \
      "grep -q '^again this boot.s XenosGPU lines: [1-9][0-9]*, freed or closed 0, ' $R"
-crit "P1 the start line names K = 2 (in this boot's log, or again at frame 50)" \
-     "grep -qE '^priority line: XenosGPU: (\\[again at frame 50\\] )?present priority: a submission draws the desktop.s present first when the timer is 2 busy ticks behind \\(XenosGPUPresentPriority\\)\$' $R"
+# (b), decision 100: PASS when the start line is in this boot's log; NOT SHOWN when the log holds none of XenosGPU's start
+# lines, and then the rule's being on is shown by XenosGPUPriorityPresents published before the sizes and higher after.
+if grep -q '^priority line: ' "$R" || [ "$(sed -n 's/^start lines: \([0-9][0-9]*\)$/\1/p' "$R" | head -1)" != 0 ]; then
+  crit "P1 the start line names K = 2 (in this boot's log, or again at frame 50)" \
+       "grep -qE '^priority line: XenosGPU: (\\[again at frame 50\\] )?present priority: a submission draws the desktop.s present first when the timer is 2 busy ticks behind \\(XenosGPUPresentPriority\\)\$' $R"
+else
+  echo "NOT SHOWN P1 the start line: this boot's log holds none of XenosGPU's start lines (start lines: 0); the key's value was not read on the Xbox" | tee -a "$R"
+  p1b=$(sed -n 's/^before sizes counter: XenosGPUPriorityPresents \([0-9][0-9]*\)$/\1/p' "$R" | head -1)
+  p1a=$(sed -n 's/^after sizes counter: XenosGPUPriorityPresents \([0-9][0-9]*\)$/\1/p' "$R" | head -1)
+  crit "P1 the rule is on: XenosGPUPriorityPresents published before the sizes and higher after them (${p1b:-absent} -> ${p1a:-absent})" \
+       "[ -n '${p1b:-}' ] && [ -n '${p1a:-}' ] && [ ${p1a:-0} -gt ${p1b:-0} ]"
+fi
 sz() { sed -n "s/^sizes: *$1 words: \([0-9]*\) of \([0-9]*\) accepted, \([0-9]*\) completed within [0-9]* ms, lost \([0-9]*\)\$/\1 \2 \3 \4/p" "$R" | head -1; }
 fr() { awk -v w="$1" '$1 == "sizes:" && $2 == w && $3 == "words:" {on = 1; next} on && $1 == "sizes:" && $2 == "frames" {print $7, $(NF - 1); exit} on && $1 == "sizes:" && $3 == "words:" {exit}' "$R" | tr -d '('; }
 for w in $(echo $SIZES | tr ',' ' '); do
@@ -204,7 +220,7 @@ pb=$(sed -n 's/^before sizes counter: XenosGPUPriorityPresents \([0-9][0-9]*\)$/
 pa=$(sed -n 's/^after sizes counter: XenosGPUPriorityPresents \([0-9][0-9]*\)$/\1/p' "$R" | head -1)
 crit "P10 XenosGPUPriorityPresents higher after the sizes (${pb:-none} -> ${pa:-none})" "[ -n '${pa:-}' ] && [ -n '${pb:-}' ] && [ ${pa:-0} -gt ${pb:-0} ]"
 crit "P10 the sizes ended by themselves, their log window: no refusal, stall or hang" \
-     "grep -q '^sizes exit: 0\$' $R && ! grep -q 'WATCHDOG' $R && grep -qE '^sizes log: [0-9]+ lines, rotated 0, refused 0, stall 0, hang 0\$' $R"
+     "grep -q '^sizes exit: 0\$' $R && [ \"\$(grep '^sizes: ' $R | tail -1)\" = 'sizes: gs1-submit: PASS' ] && ! grep -q '^sizes: WATCHDOG:' $R && grep -qE '^sizes log: [0-9]+ lines, rotated 0, refused 0, stall 0, hang 0\$' $R"
 crit "P8 the health suite's 31 runs through the hold (HEALTH PASS) and its submits counted" \
      "grep -q 'HEALTH PASS' $R && [ -n '$(num again XenosGPUDrainSubmits)' ] && [ '$(num again XenosGPUDrainSubmits)' -gt '$(num first XenosGPUDrainSubmits)' ]"
 echo "numbers (recorded): first $(sed -n 's/^first counter: //p' "$R" | tr '\n' ',' | sed 's/,$//; s/,/, /g'); again $(sed -n 's/^again counter: //p' "$R" | tr '\n' ',' | sed 's/,$//; s/,/, /g')" | tee -a "$R"

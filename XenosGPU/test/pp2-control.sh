@@ -1,5 +1,8 @@
 #!/bin/bash
 # pp2-control.sh --dry | --run   (2026-12-28, gpusys; queue row 241, decision 98): the control of row 241's P10 on the h13
+# Fixed after decision 101 (a new commit; row 241's control ran the frozen copy): C6 reads gs1-submit's own end (exit 0,
+# its last line "gs1-submit: PASS", no line beginning "sizes: WATCHDOG:"), and the watchdog is killed and waited for with
+# stderr closed, as in pp2-run.sh. The stall diagnostic in C6 and C8 is unchanged (decision 99 is applied by reading).
 # boot (row 237's XH13.MKE: XenosGPU 0.0.6d13, the same code as 0.0.6d14 without the present priority rule). A RECORDED
 # step: it runs only after h13-boot.sh has judged row 237 PASS on this same boot, so it cannot touch row 237's result.
 # The same sizes reading as pp2-run.sh's P10, word for word: gs1-submit --sizes 1,4096,7680 1000 as the login user (NOP
@@ -119,7 +122,7 @@ if [ "$WHAT" = sizes ]; then
   ( sleep 600; kill $p 2>/dev/null && echo "WATCHDOG: sizes killed after 600 s" >> sizes.out ) > /dev/null 2>&1 &
   w=$!
   wait $p; e=$?
-  kill $w 2>/dev/null
+  { kill $w; wait $w; } 2>/dev/null   # no "Terminated" line from bash for the killed watchdog
   sleep 3
   now=$(wc -c < $L | tr -d ' ')
   if [ $now -ge $off ]; then tail -c +$((off + 1)) $L | grep 'XenosGPU' | sed 's/^.*kernel\[0\]: //' > sizes.log; else echo "LOG ROTATED" > sizes.log; fi
@@ -168,7 +171,7 @@ for w in $(echo $SIZES | tr ',' ' '); do
   echo "CONTROL $w words: rate ${rate:-none} a second, gap ${gap:-none} ms, time ${tim:-none} s" | tee -a "$R"
 done
 crit "C6 the sizes ended by themselves, their log window: no refusal, stall or hang" \
-     "grep -q '^sizes exit: 0\$' $R && ! grep -q 'WATCHDOG' $R && grep -qE '^sizes log: [0-9]+ lines, rotated 0, refused 0, stall 0, hang 0\$' $R"
+     "grep -q '^sizes exit: 0\$' $R && [ \"\$(grep '^sizes: ' $R | tail -1)\" = 'sizes: gs1-submit: PASS' ] && ! grep -q '^sizes: WATCHDOG:' $R && grep -qE '^sizes log: [0-9]+ lines, rotated 0, refused 0, stall 0, hang 0\$' $R"
 crit "C7 health" "grep -q 'HEALTH PASS' $R"
 crit "C8 the same desktop after (by pid), no stall or hang line in this boot's log" \
      "( for p in WindowServer loginwindow Finder Dock; do a=\$(sed -n \"s/^process \$p: //p\" $R); b=\$(sed -n \"s/^again process \$p: //p\" $R); [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] || exit 1; done ) && grep -qE '^again this boot.s XenosGPU lines: [1-9][0-9]*, stall 0, hang 0\$' $R"
