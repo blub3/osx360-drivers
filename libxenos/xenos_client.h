@@ -15,16 +15,31 @@ typedef struct {
   io_connect_t connection;
   volatile uint32_t *fence;          /* fence page, read-only: word 0 = last completed sequence */
   uint32_t submitWords;              /* A1: the most words one submit may have; read it with xenos_submit_words */
+  uint32_t submitWordsFullScreen;    /* 0.0.6d11: the most while this client is attached full screen (0: as submitWords) */
+  uint32_t fullScreenAttached;       /* 0.0.6d11: 1 from this client's full-screen attach until it ends (xenos_screen) */
 } XenosClient;
 
 
 /* Also reads the kernel's XenosGPUSubmitWords (A1, decision 50): its value, at most kXenosCheckLimitWords; absent or below
    kXenosCheckMaxWords (a kernel without A1): kXenosCheckMaxWords, 4,096, which every XenosGPU takes. */
 kern_return_t xenos_open(XenosClient *client);
-/* The most words one xenos_submit may have on this kernel: 4,096 to 7,680. A client not opened by xenos_open: 4,096. */
+/* The most words one xenos_submit may have on this kernel: 4,096 to 15,360. A client not opened by xenos_open: 4,096.
+   0.0.6d11: a kernel with XenosGPUSubmitWordsFullScreenOnly publishes two numbers, XenosGPUSubmitWords for every client
+   (7,680) and XenosGPUSubmitWordsFullScreen for the attached full-screen client (15,360). xenos_open reads both; while this
+   client is attached full screen (from its attach by xenos_screen or xenos_fullscreen_attach until a detach, a status of 0,
+   a present answering kIOReturnNotPermitted, or a submit above the first number refused while the status says 0) the
+   answer is the second. Read it again after the attach and after the full screen ends: a client that keeps the attached number after the
+   end has its larger submits refused (kIOReturnBadArgument, reason 0). Without the second property both are the first. */
 uint32_t xenos_submit_words(const XenosClient *client);
 /* The rule above, for a property found (1) or not (0) with its value; for tests. */
 uint32_t xenos_submit_words_for(int found, long long value);
+/* 0.0.6d11: the attached full-screen client's number by the same rule, never below plain (xenos_submit_words_for's
+   answer for XenosGPUSubmitWords); not found: plain. For tests. */
+uint32_t xenos_submit_words_fullscreen_for(int found, long long value, uint32_t plain);
+/* 0.0.6d11: whether the client counts as attached full screen after a xenos_screen call (operation, argument, its answer
+   and its value), from attached before it. For tests. */
+uint32_t xenos_fullscreen_attached_after(uint32_t attached, uint32_t operation, uint32_t argument, kern_return_t kr,
+                                         uint32_t value);
 void xenos_close(XenosClient *client);
 kern_return_t xenos_alloc(XenosClient *client, uint32_t bytes, XenosBuffer *buffer);
 /* Decision 21 (measurement only): with a clock set, every allocation adds the seconds of its kernel call (the heap, zeroing)

@@ -10,9 +10,14 @@
 #include <stdint.h>
 
 /* A vertex (256 bytes): window position (y from the bottom), colour and the texture coordinates of unit 0. */
-enum { XGS_VERTEX_BYTES = 256, XGS_V_WINDOW = 0x00, XGS_V_COLOR = 0x30, XGS_V_TEX0 = 0x80 };
+enum { XGS_VERTEX_BYTES = 256, XGS_V_WINDOW = 0x00, XGS_V_COLOR = 0x30, XGS_V_TEX0 = 0x80, XGS_V_TEX1 = 0x90 };   /* TEX1: g1a */
 /* The renderer's context. */
 enum { XGS_C_TEXTURE0 = 0x00, XGS_C_TEXTURE1 = 0x04, XGS_C_STATE = 0xd8 };
+/* r24 (2026-12-14): where the wrapped renderer's context keeps the GL state pointer, per build: GLRendererFloat +0xd8 (the
+   default), GLDriver (the generic renderer, GLDriverXenosAppG) +0x0c (g1a; queue 110 refused every window with +0xd8) */
+#ifndef XENOS_GLD_STATE_AT
+#define XENOS_GLD_STATE_AT XGS_C_STATE
+#endif
 /* GLEngine's state (0x8000 bytes are known to be readable). */
 enum {
   XGS_S_SCISSOR_X = 0x3180, XGS_S_SCISSOR_Y = 0x3184, XGS_S_SCISSOR_W = 0x3188, XGS_S_SCISSOR_H = 0x318c, XGS_S_SCISSOR_ON = 0x3190,
@@ -61,6 +66,7 @@ typedef struct {
   uint32_t scissorX, scissorY, scissorW, scissorH, scissorOn;
   uint32_t blendOn, srcRGB, dstRGB, srcA, dstA, colorMask, alphaTest, depthTest, stencilTest, logicOp, fog, shade, polygonFront, polygonBack;
   uint32_t targets[3], env[XGS_S_ENV_WORDS];       /* env: the ten words from 31d8 on of unit 0 */
+  uint32_t env1;                                   /* r38: unit 1's first environment word (31d8 + 0x7c; mode in the high half) */
   uint32_t alphaFunc;
   float alphaRef, envAlpha;
 } XenosGLDState;
@@ -79,7 +85,12 @@ typedef struct {
 } XenosGLDRaster;
 
 static inline uint32_t xgs16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
+#if defined(__BIG_ENDIAN__)
+/* r46t: GLEngine's order is the PowerPC's own: one load (queue 171: the vertex reader 17 samples of 892, byte by byte) */
+static inline uint32_t xgs32(const uint8_t *p) { uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
+#else
 static inline uint32_t xgs32(const uint8_t *p) { return xgs16(p) << 16 | xgs16(p + 2); }
+#endif
 
 void xenos_gld_read_vertex(const uint8_t *vertex, XenosGLDVertex *out);
 void xenos_gld_read_state(const uint8_t *state, XenosGLDState *out);

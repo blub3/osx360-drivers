@@ -7,6 +7,9 @@
  *   sudo gs1-submit --fences [ROUNDS]  the ring test (the lead's condition 3; default 5 rounds), below
  *   gs1-submit --sizes LIST COUNT      part 1b (decision 52): COUNT NOP batches at each size of LIST, the times split
  *                                      (the submit call, the kernel's wait) and the longest time without a new frame
+ *   gs1-submit --over                  (row 215, 2026-12-27) only criterion 5: the limit + 1 words straight to the kernel
+ *                                      (kIOReturnBadArgument, no check, LastRefusal 0/0/0), then one NOP completes and
+ *                                      Status lost 0 (criterion 5c). Any limit from 4,096 to kXenosCheckLimitWords.
  *
  * It refuses to run (exit 2, nothing submitted) unless XenosGPU publishes XenosGPUSubmitWords between 4,096 and 7,680:
  * on a kernel without A1 (the default l3s) the property is absent. Then, through the GPU client (libxenos):
@@ -322,7 +325,7 @@ int main(int argc, char **argv) {
     if (found != 1 || limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords || rounds == 0 || rounds > 100 ||
         geteuid() != 0) {
       printf("gs1-submit --fences: REFUSED, nothing submitted: %s\n", found != 1 ? "XenosGPUSubmitWords absent" :
-             limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords ? "XenosGPUSubmitWords outside 4096..7680" :
+             limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords ? "XenosGPUSubmitWords outside 4096..kXenosCheckLimitWords" :
              rounds == 0 || rounds > 100 ? "rounds outside 1..100" : "needs root (the debug client)");
       return 2;
     }
@@ -337,11 +340,43 @@ int main(int argc, char **argv) {
     printf("gs1-submit: %s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
   }
+  if (argc > 1 && strcmp(argv[1], "--over") == 0) {
+    if (found != 1 || limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords || argc != 2) {
+      printf("gs1-submit --over: REFUSED, nothing submitted: %s\n", found != 1 ? "XenosGPUSubmitWords absent" :
+             argc != 2 ? "usage: gs1-submit --over" : "XenosGPUSubmitWords outside 4096..kXenosCheckLimitWords");
+      return 2;
+    }
+    if (xenos_open(&client) != KERN_SUCCESS || xenos_alloc(&client, (limit + 1) * 4, &buffer) != KERN_SUCCESS) {
+      printf("FAIL open or allocation\ngs1-submit: FAIL\n");
+      return 1;
+    }
+    for (i = 0; i <= limit; i++) buffer.cpu[i] = kNop;
+    __asm__ volatile("sync" ::: "memory");
+    printf("XenosGPUSubmitWords = %u\n", limit);
+    sequence = reason = word = detail = 0;
+    kr = IOConnectMethodScalarIScalarO(client.connection, kXenosGPUSubmit, 3, 3, buffer.handle, 0, limit + 1, &sequence,
+                                       &reason, &word);
+    xenos_last_refusal(&client, &reason, &word, &detail);
+    snprintf(line, sizeof(line), "%u words: 0x%08x (kIOReturnBadArgument 0x%08x), LastRefusal %u/%u/0x%08x (0/0/0)",
+             limit + 1, kr, kIOReturnBadArgument, reason, word, detail);
+    criterion(kr == kIOReturnBadArgument && reason == 0 && word == 0 && detail == 0, "5", line);
+    kr = xenos_submit(&client, &buffer, 0, 1, &sequence, &reason, &word);
+    completed = 0;
+    if (kr == KERN_SUCCESS) xenos_wait(&client, sequence, kWaitMS, &completed, &elapsed);
+    xenos_status(&client, &lost, &frames1, &completed);
+    snprintf(line, sizeof(line), "one NOP afterwards: 0x%08x, completed %s; Status lost %u", kr,
+             kr == KERN_SUCCESS && (int32_t)(completed - sequence) >= 0 ? "yes" : "no", lost);
+    criterion(kr == KERN_SUCCESS && (int32_t)(completed - sequence) >= 0 && lost == 0, "5c", line);
+    xenos_free(&client, &buffer);
+    xenos_close(&client);
+    printf("gs1-submit: %s\n", failures ? "FAIL" : "PASS");
+    return failures ? 1 : 0;
+  }
   if (argc > 1 && strcmp(argv[1], "--sizes") == 0) {
     uint32_t n = argc > 3 ? (uint32_t)strtoul(argv[3], NULL, 10) : 0;
     if (found != 1 || limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords || argc != 4 || n == 0 || n > 100000) {
       printf("gs1-submit --sizes: REFUSED, nothing submitted: %s\n", found != 1 ? "XenosGPUSubmitWords absent" :
-             limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords ? "XenosGPUSubmitWords outside 4096..7680" :
+             limit < kXenosCheckMaxWords || limit > kXenosCheckLimitWords ? "XenosGPUSubmitWords outside 4096..kXenosCheckLimitWords" :
              "usage: gs1-submit --sizes LIST COUNT (COUNT 1..100000)");
       return 2;
     }
