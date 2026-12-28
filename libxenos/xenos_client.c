@@ -18,21 +18,62 @@ uint32_t xenos_submit_words_for(int found, long long value) {
   return value > kXenosCheckLimitWords ? kXenosCheckLimitWords : (uint32_t)value;
 }
 
-uint32_t xenos_submit_words(const XenosClient *client) {
-  return xenos_submit_words_for(client->submitWords != 0, client->submitWords);
+uint32_t xenos_submit_words_fullscreen_for(int found, long long value, uint32_t plain) {
+  uint32_t words;
+  if (!found) {
+    return plain;
+  }
+  words = xenos_submit_words_for(found, value);
+  return words < plain ? plain : words;
 }
 
-/* XenosGPUSubmitWords, as xenos_submit_words_for takes it. */
-static uint32_t readSubmitWords(io_service_t service) {
-  CFTypeRef property = IORegistryEntryCreateCFProperty(service, CFSTR("XenosGPUSubmitWords"), kCFAllocatorDefault, 0);
-  long long value = 0;
+uint32_t xenos_submit_words(const XenosClient *client) {
+  const uint32_t plain = xenos_submit_words_for(client->submitWords != 0, client->submitWords);
+  if (client->fullScreenAttached && client->submitWordsFullScreen > plain) {
+    return xenos_submit_words_for(1, client->submitWordsFullScreen);
+  }
+  return plain;
+}
+
+/* 0.0.6d11: the attach of the full screen (its argument's bit 0) sets it; a detach, a status of 0 (the desktop: nobody
+   attached) and a present answering kIOReturnNotPermitted (the full screen has ended, the watchdog) clear it. */
+uint32_t xenos_fullscreen_attached_after(uint32_t attached, uint32_t operation, uint32_t argument, kern_return_t kr,
+                                         uint32_t value) {
+  if (operation == kXenosGPUScreenAttach) {
+    return (argument & XENOS_FULLSCREEN_ATTACH) != 0 && kr == KERN_SUCCESS ? 1 : attached;
+  }
+  if (operation == kXenosGPUScreenDetach) {
+    return 0;
+  }
+  if (operation == kXenosGPUScreenStatus && kr == KERN_SUCCESS && value == 0) {
+    return 0;
+  }
+  if (operation == kXenosGPUScreenPresent && kr == kIOReturnNotPermitted) {
+    return 0;
+  }
+  return attached;
+}
+
+/* A number property of XenosGPU, as xenos_submit_words_for takes it. */
+static int readNumber(io_service_t service, CFStringRef key, long long *value) {
+  CFTypeRef property = IORegistryEntryCreateCFProperty(service, key, kCFAllocatorDefault, 0);
   int found = 0;
+  *value = 0;
   if (property != NULL) {
     found = CFGetTypeID(property) == CFNumberGetTypeID() &&
-            CFNumberGetValue((CFNumberRef)property, kCFNumberLongLongType, &value);
+            CFNumberGetValue((CFNumberRef)property, kCFNumberLongLongType, value);
     CFRelease(property);
   }
-  return xenos_submit_words_for(found, value);
+  return found;
+}
+
+/* XenosGPUSubmitWords and (0.0.6d11) XenosGPUSubmitWordsFullScreen, by the rules above. */
+static void readSubmitWords(io_service_t service, XenosClient *client) {
+  long long value = 0;
+  int found = readNumber(service, CFSTR("XenosGPUSubmitWords"), &value);
+  client->submitWords = xenos_submit_words_for(found, value);
+  found = readNumber(service, CFSTR("XenosGPUSubmitWordsFullScreen"), &value);
+  client->submitWordsFullScreen = xenos_submit_words_fullscreen_for(found, value, client->submitWords);
 }
 
 kern_return_t xenos_open(XenosClient *client) {
@@ -43,7 +84,7 @@ kern_return_t xenos_open(XenosClient *client) {
   }
   kern_return_t kr = IOServiceOpen(service, mach_task_self(), kXenosGPUClientType, &client->connection);
   if (kr == KERN_SUCCESS) {
-    client->submitWords = readSubmitWords(service);
+    readSubmitWords(service, client);
   }
   IOObjectRelease(service);
   if (kr != KERN_SUCCESS) {
@@ -115,6 +156,7 @@ kern_return_t xenos_screen(XenosClient *client, uint32_t operation, uint32_t arg
   uint32_t out = 0;
   kern_return_t kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUScreen, 2, 1, operation, argument, &out);
   if (value != NULL) *value = out;
+  client->fullScreenAttached = xenos_fullscreen_attached_after(client->fullScreenAttached, operation, argument, kr, out);
   return kr;
 }
 
@@ -164,8 +206,17 @@ kern_return_t xenos_submit(XenosClient *client, const XenosBuffer *buffer, uint3
   if (words > xenos_submit_words(client)) {
     return kIOReturnBadArgument;     /* A1: refused before the kernel, as the kernel would refuse it (reason 0) */
   }
-  return IOConnectMethodScalarIScalarO(client->connection, kXenosGPUSubmit, 3, 3, buffer->handle, offset, words,
-                                       sequence, reason, word);
+  kern_return_t kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUSubmit, 3, 3, buffer->handle, offset,
+                                                  words, sequence, reason, word);
+  /* 0.0.6d11: refused above everyone's number while this client counted as attached. The check refuses with the same
+     answer, so ask the status: 0 (nobody attached) means the full screen ended without a call of this client's, and
+     xenos_screen clears the mark; from then on the plain number. */
+  if (kr == kIOReturnBadArgument && client->fullScreenAttached &&
+      words > xenos_submit_words_for(client->submitWords != 0, client->submitWords)) {
+    uint32_t status = 9;
+    xenos_screen(client, kXenosGPUScreenStatus, 0, &status);
+  }
+  return kr;
 }
 
 kern_return_t xenos_last_refusal(XenosClient *client, uint32_t *reason, uint32_t *word, uint32_t *detail) {

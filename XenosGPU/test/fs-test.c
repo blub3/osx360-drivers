@@ -23,6 +23,17 @@
  *                             same client attaches again, draws FRAMES frames and detaches (a game's long load)
  *   fs-test user [FRAMES]     (fs4) as short, but as the login user, not root: needs XenosGPU 0.0.6d6's key
  *                             XenosGPUFullScreenUser (a console user's process may attach)
+ *   fs-test span [FRAMES]     (row 216) whether EDRAM keeps its contents between two submissions of the full-screen client:
+ *                             each frame filled into EDRAM by one submission and resolved by the next (fs-span.h), FRAMES
+ *                             frames (600) between two controls, each frame read back by the CPU from the client's own
+ *                             surface and by the kernel's compare; see spanMode
+ *   fs-test depth [FRAMES]    (row 221) the same for depth (fs-depth.h): the near box's depth written by one submission,
+ *                             the far shape drawn with the depth test by the next, FRAMES frames (600) between two
+ *                             controls; see depthMode
+ *
+ *   fs-test wide [FRAMES]     (0.0.6d11) the attached full-screen client's limit under XenosGPUSubmitWordsFullScreenOnly:
+ *                             FRAMES frames (300) each padded with NOPs to XenosGPUSubmitWordsFullScreen, and the limits
+ *                             of this client before and after its attach and of a second client; see wideMode
  *
  * The screen calls are libxenos' named full-screen calls (xenos_fullscreen_*, from fs4).
  *
@@ -36,7 +47,7 @@
  *   gcc -arch ppc -mlong-double-64 -static-libgcc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk \
  *       -std=gnu99 -Wall -Wextra -O2 -I libxenos -I XenosGPU/src -I XenosGPU/test -o fs-test XenosGPU/test/fs-test.c \
  *       XenosGPU/src/XenosCommandCheck.c libxenos/xenos_client.c libxenos/xenos_2d.c libxenos/xenos_2d_probe.c libxenos/xenos_cmd.c libxenos/xenos_state.c \
- *       libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c -framework IOKit -framework CoreFoundation
+ *       libxenos/xenos_shader.c libxenos/xenos_vertex_tests.c libxenos/xenos_bands.c -framework IOKit -framework CoreFoundation
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +65,8 @@
 #include "XenosGPUProtocol.h"
 #include "XenosFullScreen.h"
 #include "fs-frame.h"
+#include "fs-span.h"
+#include "fs-depth.h"
 
 /* The limits (the queue row's criteria). */
 #define kDetachLimitMS   50.0    /* short and long: the desktop back after the detach */
@@ -127,6 +140,10 @@ typedef struct {
   double seconds;
 } Run;
 
+/* wide (0.0.6d11): every frame's batch is filled up with type-2 NOPs to this many words (0: not). */
+static uint32_t gPadTo;
+enum { kNop = 0x80000000u };
+
 /* The drawing loop: attach, then frames until maxFrames or maxSeconds or a failure. At frame reportAt (if > 0) one byte
    is written to reportFd. Returns 1 if attached; *back is the next buffer to draw into, *sequence the last fence. */
 static int draw(XenosClient *client, XenosBuffer *buffer, int compare, uint32_t maxFrames, double maxSeconds, uint32_t reportAt,
@@ -164,6 +181,12 @@ static int draw(XenosClient *client, XenosBuffer *buffer, int compare, uint32_t 
     }
     if (!fits) {
       printf("frame %u: does not fit\n", run->frames);
+      run->refused++;
+      break;
+    }
+    while (gPadTo != 0 && cmd.count < gPadTo && cmd.count < cmd.capacity) cmd.words[cmd.count++] = kNop;
+    if (gPadTo != 0 && cmd.count != gPadTo) {
+      printf("frame %u: %u words, not %u\n", run->frames, cmd.count, gPadTo);
       run->refused++;
       break;
     }
@@ -507,6 +530,465 @@ static int againMode(uint32_t frames) {
                           toDesktop2 * 1e3 <= kDetachLimitMS);
 }
 
+/*
+ * span (row 216, decision 73 (3)). One attach with the kernel's compare: c1 100 frames, each drawn and resolved in one
+ * submission (the control: fs_span_one), then FRAMES frames each split over two submissions (fs_span_draw, then
+ * fs_span_resolve: the kernel's words after the first and before the second lie between). Every frame is resolved twice,
+ * into the buffer not shown and into the client's own read-back surface; after its Present (the frame shown, so its fence
+ * done) the CPU reads 1,372 points of the read-back (fs_span_x, fs_span_y). The control's first frame tells the byte order
+ * a colour reads back in (fs_span_order); every frame of both parts must then read fs_color(n) in that order at every
+ * point. Then a detach, and a second attach (the kernel's compare on too): c2 100 frames, each filled into EDRAM by one
+ * submission, its left half filled again in fs_span_other(n) by a second, resolved by a third: the read-back must show
+ * the overwrite in the left half and the frame's colour in the right (the read-back sees what EDRAM holds). The fences
+ * of each frame's submissions tell whether another client's submission came between (a gap in the sequence).
+ */
+typedef struct {
+  uint32_t frames, exact, samplesBad, gapFrames, gapBad, gapMost, firstFrame, firstX, firstY, firstWord, firstWant;
+  uint32_t leftOld, rightBad;        /* c2: frames whose left half reads the frame's own colour; whose right half is wrong */
+  int haveFirst;
+} SpanCount;
+
+static void spanFirst(SpanCount *c, uint32_t n, uint32_t x, uint32_t y, uint32_t word, uint32_t want) {
+  if (c->haveFirst) return;
+  c->haveFirst = 1;
+  c->firstFrame = n;
+  c->firstX = x;
+  c->firstY = y;
+  c->firstWord = word;
+  c->firstWant = want;
+}
+
+static void spanPrint(const char *part, const SpanCount *c) {
+  printf("%s: %u frames, %u exact, %u mismatched samples; frames with another submission between: %u (the most %u), "
+         "of them mismatched %u", part, c->frames, c->exact, c->samplesBad, c->gapFrames, c->gapMost, c->gapBad);
+  if (c->haveFirst)
+    printf("; the first mismatch: frame %u at (%u, %u) 0x%08x for 0x%08x", c->firstFrame, c->firstX, c->firstY,
+           c->firstWord, c->firstWant);
+  printf("\n");
+}
+
+static int spanMode(uint32_t frames) {
+  enum { kControl = 100, kSub1 = 0, kSub3 = 16 << 10, kSub2 = 32 << 10 };
+  XenosClient client;
+  XenosBuffer buffer, rb;
+  Xenos2DSurface readback;
+  SpanCount c1, split, c2;
+  Run run;
+  double *present;
+  uint32_t back = 0, n = 0, order = 99, orderWord = 0, tries = 0, total, attach2 = 0, status = 9;
+  double back1 = -1, back2 = -1, t0, p[5];
+  kern_return_t kr, detach1 = KERN_FAILURE, detach2 = KERN_FAILURE;
+  const uint32_t rbBytes = xenos_2d_surface_init(&readback, 0, kFsWidth, kFsHeight);
+  memset(&c1, 0, sizeof c1);
+  memset(&split, 0, sizeof split);
+  memset(&c2, 0, sizeof c2);
+  memset(&run, 0, sizeof run);
+  total = 2 * kControl + frames;
+  present = calloc(total, sizeof(double));
+  if (present == NULL || xenos_open(&client) != KERN_SUCCESS) return verdict("span", 0);
+  if ((kr = xenos_alloc(&client, kAllocBytes, &buffer)) != KERN_SUCCESS || (kr = xenos_alloc(&client, rbBytes, &rb)) != KERN_SUCCESS) {
+    printf("allocation 0x%08x\n", kr);
+    return verdict("span", 0);
+  }
+  xenos_2d_surface_init(&readback, rb.gpu, kFsWidth, kFsHeight);
+  readback.format = XENOS_2D_TILED;
+  printf("span: the read-back %u x %u tiled at 0x%08x, %u bytes; %u frames split between two controls of %u\n", kFsWidth,
+         kFsHeight, rb.gpu, rbBytes, frames, kControl);
+  for (int attach = 1; attach <= 2; attach++) {
+    const uint32_t count = attach == 1 ? kControl + frames : kControl;
+    kr = KERN_FAILURE;
+    for (tries = 1; tries <= 20; tries++) {
+      kr = xenos_fullscreen_attach(&client, XENOS_FULLSCREEN_COMPARE, &back);
+      if (kr == KERN_SUCCESS) break;
+      usleep(100000);
+    }
+    printf("span: attach %d 0x%08x (%u tries), the first buffer 0x%08x\n", attach, kr, tries, back);
+    if (kr != KERN_SUCCESS) break;
+    if (attach == 2) attach2 = 1;
+    t0 = now();
+    for (uint32_t i = 0; i < count; i++, n++) {
+      const int part = attach == 2 ? 3 : i < kControl ? 1 : 2;      /* 1 c1, 2 split, 3 c2 */
+      SpanCount *c = part == 1 ? &c1 : part == 2 ? &split : &c2;
+      const Xenos2DScratch slot0 = { buffer.gpu + kCommands, buffer.cpu + kCommands / 4 };
+      const Xenos2DScratch slot1 = { slot0.gpu + XENOS_2D_SCRATCH_CHUNK, slot0.cpu + XENOS_2D_SCRATCH_CHUNK / 4 };
+      const uint32_t color = fs_color(n);
+      uint32_t seq[3] = { 0, 0, 0 }, reason = 0, word = 0, detail = 0, next = 0, subs = 0, bad = 0, oldLeft = 0, badRight = 0;
+      Xenos2DSurface dst;
+      XenosCmd cmd;
+      double p0, ms;
+      int ok = 1;
+      fs_surface(&dst, back);
+      fs_span_scratch(&slot0, 0, kFsWidth, color);
+      if (part == 3) fs_span_scratch(&slot1, 0, kFsWidth / 2, fs_span_other(n));
+      /* The submissions of this frame: c1 one; split two; c2 three (the fill, the left half again, the resolve). */
+      for (uint32_t s = 0; s < (part == 1 ? 1u : part == 2 ? 2u : 3u) && ok; s++) {
+        const int resolve = part == 1 || (part == 2 && s == 1) || (part == 3 && s == 2);
+        const uint32_t at = resolve ? kSub2 : s == 0 ? kSub1 : kSub3;
+        xenos_cmd_init(&cmd, (uint32_t *)(buffer.cpu + at / 4), 4096);
+        if (part == 1) ok = fs_span_one(&cmd, &dst, &readback, &slot0);
+        else if (resolve) ok = fs_span_resolve(&cmd, &dst, &readback, &slot0);
+        else if (s == 0) ok = fs_span_draw(&cmd, &dst, &slot0, 0, kFsWidth);
+        else ok = fs_span_draw(&cmd, &dst, &slot1, 0, kFsWidth / 2);
+        if (!ok) {
+          printf("frame %u: submission %u does not fit\n", n, s + 1);
+          run.refused++;
+          break;
+        }
+        kr = xenos_submit(&client, &buffer, at, cmd.count, &seq[s], &reason, &word);
+        if (kr != KERN_SUCCESS) {
+          xenos_last_refusal(&client, &reason, &word, &detail);
+          printf("frame %u: submission %u 0x%08x (reason %u, word %u, detail 0x%08x)\n", n, s + 1, kr, reason, word, detail);
+          run.refused++;
+          ok = 0;
+        }
+        subs = s + 1;
+      }
+      if (!ok) break;
+      p0 = now();
+      kr = xenos_fullscreen_present(&client, seq[subs - 1], &next);
+      ms = (now() - p0) * 1e3;
+      if (kr != KERN_SUCCESS) {
+        printf("frame %u: present 0x%08x after %.1f ms\n", n, kr, ms);
+        run.presentFailed++;
+        break;
+      }
+      if (next == back || (next != kXenosGPUScreenAddress && next != 0x1F800000u)) {
+        if (run.wrong++ < 3) printf("frame %u: the next buffer 0x%08x after 0x%08x\n", n, next, back);
+      }
+      back = next;
+      present[run.frames++] = ms;
+      if (ms > kPresentLimitMS) run.slow++;
+      /* The frame is shown, so its fence is done: the read-back holds what EDRAM held at the resolve. */
+      if (part == 1 && i == 0) {
+        orderWord = rb.cpu[xenos_2d_word(&readback, 0, 0)];
+        for (uint32_t o = 0; o < 4; o++)
+          if (fs_span_order(color, o) == orderWord) { order = o; break; }
+        printf("span: the control's first frame reads 0x%08x for 0x%08x: byte order %u%s\n", orderWord, color, order,
+               order > 3 ? " (none of the four)" : "");
+      }
+      for (uint32_t j = 0; j < kSpanSamplesY; j++) {
+        for (uint32_t k = 0; k < kSpanSamplesX; k++) {
+          const uint32_t x = fs_span_x(k), y = fs_span_y(j), got = rb.cpu[xenos_2d_word(&readback, x, y)];
+          const uint32_t want = fs_span_order(part == 3 && x < kFsWidth / 2 ? fs_span_other(n) : color, order);
+          if (got != want || order > 3) {
+            bad++;
+            spanFirst(c, n, x, y, got, want);
+            if (part == 3 && x < kFsWidth / 2 && got == fs_span_order(color, order)) oldLeft++;
+            if (part == 3 && x >= kFsWidth / 2) badRight++;
+          }
+        }
+      }
+      c->frames++;
+      c->samplesBad += bad;
+      if (bad == 0) c->exact++;
+      if (part == 3) {
+        c->leftOld += oldLeft != 0;
+        c->rightBad += badRight != 0;
+      }
+      if (subs > 1 && seq[subs - 1] - seq[0] != subs - 1) {
+        const uint32_t gap = seq[subs - 1] - seq[0] - (subs - 1);
+        c->gapFrames++;
+        c->gapBad += bad != 0;
+        if (gap > c->gapMost) c->gapMost = gap;
+      }
+      if (run.frames % 300 == 0) printf("%u frames, %.0f s\n", run.frames, now() - t0);
+    }
+    printf("span: status before detach %d: %u\n", attach, screenStatus(&client));
+    t0 = now();
+    kr = xenos_fullscreen_detach(&client);
+    if (attach == 1) {
+      detach1 = kr;
+      back1 = untilDesktop(&client, t0, 1.0);
+    } else {
+      detach2 = kr;
+      back2 = untilDesktop(&client, t0, 1.0);
+    }
+    if (run.refused || run.presentFailed) break;
+  }
+  xenos_fullscreen_status(&client, &status);
+  xenos_free(&client, &rb);
+  xenos_free(&client, &buffer);
+  xenos_close(&client);
+  percentiles(present, run.frames, p);
+  free(present);
+  spanPrint("span c1 (one submission, the control)", &c1);
+  spanPrint("span split (two submissions)", &split);
+  spanPrint("span c2 (the left half overwritten between)", &c2);
+  printf("span c2: frames whose left half reads the frame's own colour %u, whose right half is wrong %u\n", c2.leftOld,
+         c2.rightBad);
+  printf("span: present (the wait for its blank) ms: min %.2f, median %.2f, p90 %.2f, p99 %.2f, max %.2f; over %.0f ms: %u "
+         "(recorded, not judged)\n", p[0], p[1], p[2], p[3], p[4], kPresentLimitMS, run.slow);
+  printf("span: %u frames presented of %u; refused %u, presents failed %u, wrong next buffer %u\n", run.frames, total,
+         run.refused, run.presentFailed, run.wrong);
+  printf("span: detach 1 0x%08x, the desktop back after %.1f ms; detach 2 0x%08x, after %.1f ms (limit %.0f); status %u\n",
+         detach1, back1 * 1e3, detach2, back2 * 1e3, kDetachLimitMS, status);
+  {
+    const int ran = run.frames == total && run.refused == 0 && run.presentFailed == 0 && run.wrong == 0 && attach2 &&
+                    detach1 == KERN_SUCCESS && detach2 == KERN_SUCCESS && back1 >= 0 && back1 * 1e3 <= kDetachLimitMS &&
+                    back2 >= 0 && back2 * 1e3 <= kDetachLimitMS;
+    const int controls = order <= 3 && c1.frames == kControl && c1.exact == kControl && c2.frames == kControl &&
+                         c2.exact == kControl;
+    const int kept = split.frames == frames && split.exact == frames;
+    printf("span: the run %s; the controls %s; EDRAM kept between the two submissions: %s\n", ran ? "complete" : "NOT complete",
+           controls ? "as expected" : "NOT as expected", !ran || !controls ? "NOT SHOWN" : kept ? "yes" : "NO");
+    return verdict("span", ran && controls && kept);
+  }
+}
+
+/*
+ * depth (row 221, the lead's word of 05:47). One attach, the kernel's compare off (the frames fill only the top band, and
+ * the compare reads places below it): d1 100 frames drawn in one submission (fs_depth_one: the depth words work), then
+ * FRAMES frames over two submissions (fs_depth_first with the near box's depth written, then fs_depth_second), then d2
+ * 100 frames over two submissions with the near box's depth not written. After each Present the CPU reads 735 points of
+ * the band in the read-back: in the box the frame's colour A (the far shape hidden), outside it B (the far shape shown);
+ * in d2, B everywhere. d1's first frame gives the byte order (at (0, 0), outside the box: B).
+ */
+static int depthMode(uint32_t frames) {
+  enum { kControl = 100, kSub1 = 0, kSub2 = 32 << 10 };
+  XenosClient client;
+  XenosBuffer buffer, rb;
+  Xenos2DSurface readback;
+  XenosBands plan;
+  SpanCount d1, split, d2;
+  Run run;
+  double *present;
+  uint32_t back = 0, n = 0, order = 99, orderWord = 0, total = 2 * kControl + frames, status = 9, boxB = 0, outA = 0;
+  double back1 = -1, t0, p[5];
+  kern_return_t kr, detach1 = KERN_FAILURE;
+  const uint32_t rbBytes = xenos_2d_surface_init(&readback, 0, kFsWidth, kFsHeight);
+  memset(&d1, 0, sizeof d1);
+  memset(&split, 0, sizeof split);
+  memset(&d2, 0, sizeof d2);
+  memset(&run, 0, sizeof run);
+  present = calloc(total, sizeof(double));
+  if (present == NULL || !fs_depth_plan(&plan) || xenos_open(&client) != KERN_SUCCESS) return verdict("depth", 0);
+  if ((kr = xenos_alloc(&client, kAllocBytes, &buffer)) != KERN_SUCCESS || (kr = xenos_alloc(&client, rbBytes, &rb)) != KERN_SUCCESS) {
+    printf("allocation 0x%08x\n", kr);
+    return verdict("depth", 0);
+  }
+  xenos_2d_surface_init(&readback, rb.gpu, kFsWidth, kFsHeight);
+  printf("depth: the band %u x %u (colour at EDRAM tile %u, depth at tile %u, HiZ control 0), the read-back at 0x%08x; "
+         "%u frames split between two controls of %u\n", plan.width, plan.bandRows, plan.colorTile, plan.depthTile, rb.gpu,
+         frames, kControl);
+  kr = xenos_fullscreen_attach(&client, 0, &back);
+  printf("depth: attach 0x%08x, the first buffer 0x%08x\n", kr, back);
+  if (kr == KERN_SUCCESS) {
+    t0 = now();
+    for (uint32_t i = 0; i < total; i++, n++) {
+      const int part = i < kControl ? 1 : i < kControl + frames ? 2 : 3;      /* 1 d1, 2 split, 3 d2 */
+      SpanCount *c = part == 1 ? &d1 : part == 2 ? &split : &d2;
+      const Xenos2DScratch slot0 = { buffer.gpu + kCommands, buffer.cpu + kCommands / 4 };
+      const uint32_t a = fs_color(n), b = fs_span_other(n);
+      uint32_t seq[2] = { 0, 0 }, reason = 0, word = 0, detail = 0, next = 0, subs = 0, bad = 0, badBox = 0, badOut = 0;
+      Xenos2DSurface dst;
+      XenosCmd cmd;
+      double p0, ms;
+      int ok = 1;
+      fs_surface(&dst, back);
+      fs_depth_scratch(&slot0, a, b);
+      for (uint32_t s = 0; s < (part == 1 ? 1u : 2u) && ok; s++) {
+        const uint32_t at = s == 0 ? kSub1 : kSub2;
+        xenos_cmd_init(&cmd, (uint32_t *)(buffer.cpu + at / 4), 4096);
+        if (part == 1) ok = fs_depth_one(&cmd, &plan, &slot0, &dst, &readback);
+        else if (s == 0) ok = fs_depth_first(&cmd, &plan, &slot0, part == 2);
+        else ok = fs_depth_second(&cmd, &plan, &slot0, &dst, &readback);
+        if (!ok) {
+          printf("frame %u: submission %u does not fit\n", n, s + 1);
+          run.refused++;
+          break;
+        }
+        kr = xenos_submit(&client, &buffer, at, cmd.count, &seq[s], &reason, &word);
+        if (kr != KERN_SUCCESS) {
+          xenos_last_refusal(&client, &reason, &word, &detail);
+          printf("frame %u: submission %u 0x%08x (reason %u, word %u, detail 0x%08x)\n", n, s + 1, kr, reason, word, detail);
+          run.refused++;
+          ok = 0;
+        }
+        subs = s + 1;
+      }
+      if (!ok) break;
+      p0 = now();
+      kr = xenos_fullscreen_present(&client, seq[subs - 1], &next);
+      ms = (now() - p0) * 1e3;
+      if (kr != KERN_SUCCESS) {
+        printf("frame %u: present 0x%08x after %.1f ms\n", n, kr, ms);
+        run.presentFailed++;
+        break;
+      }
+      if (next == back || (next != kXenosGPUScreenAddress && next != 0x1F800000u)) {
+        if (run.wrong++ < 3) printf("frame %u: the next buffer 0x%08x after 0x%08x\n", n, next, back);
+      }
+      back = next;
+      present[run.frames++] = ms;
+      if (ms > kPresentLimitMS) run.slow++;
+      if (part == 1 && i == 0) {
+        orderWord = rb.cpu[xenos_2d_word(&readback, 0, 0)];
+        for (uint32_t o = 0; o < 4; o++)
+          if (fs_span_order(b, o) == orderWord) { order = o; break; }
+        printf("depth: d1's first frame reads 0x%08x at (0, 0) for 0x%08x: byte order %u%s\n", orderWord, b, order,
+               order > 3 ? " (none of the four)" : "");
+      }
+      for (uint32_t j = 0; j < kDepthSamplesY; j++) {
+        for (uint32_t k = 0; k < kSpanSamplesX; k++) {
+          const uint32_t x = fs_span_x(k), y = fs_depth_y(j), got = rb.cpu[xenos_2d_word(&readback, x, y)];
+          const int box = fs_depth_in_box(x, y);
+          const uint32_t want = fs_span_order(box && part != 3 ? a : b, order);
+          if (got != want || order > 3) {
+            bad++;
+            spanFirst(c, n, x, y, got, want);
+            if (box) badBox++;
+            else badOut++;
+          }
+        }
+      }
+      c->frames++;
+      c->samplesBad += bad;
+      if (bad == 0) c->exact++;
+      if (part == 2) {
+        boxB += badBox != 0 && rb.cpu[xenos_2d_word(&readback, 960, 280)] == fs_span_order(b, order);
+        outA += badOut != 0;
+      }
+      if (subs > 1 && seq[1] - seq[0] != 1) {
+        c->gapFrames++;
+        c->gapBad += bad != 0;
+        if (seq[1] - seq[0] - 1 > c->gapMost) c->gapMost = seq[1] - seq[0] - 1;
+      }
+      if (run.frames % 300 == 0) printf("%u frames, %.0f s\n", run.frames, now() - t0);
+    }
+    printf("depth: status before the detach %u\n", screenStatus(&client));
+    t0 = now();
+    detach1 = xenos_fullscreen_detach(&client);
+    back1 = untilDesktop(&client, t0, 1.0);
+  }
+  xenos_fullscreen_status(&client, &status);
+  xenos_free(&client, &rb);
+  xenos_free(&client, &buffer);
+  xenos_close(&client);
+  percentiles(present, run.frames, p);
+  free(present);
+  spanPrint("depth d1 (one submission, the control)", &d1);
+  spanPrint("depth split (two submissions, the near box's depth written)", &split);
+  spanPrint("depth d2 (two submissions, the near box's depth not written)", &d2);
+  printf("depth split: frames whose box shows the far shape (at its centre) %u, whose outside is wrong %u\n", boxB, outA);
+  printf("depth: present (the wait for its blank) ms: min %.2f, median %.2f, p90 %.2f, p99 %.2f, max %.2f; over %.0f ms: %u "
+         "(recorded, not judged)\n", p[0], p[1], p[2], p[3], p[4], kPresentLimitMS, run.slow);
+  printf("depth: %u frames presented of %u; refused %u, presents failed %u, wrong next buffer %u\n", run.frames, total,
+         run.refused, run.presentFailed, run.wrong);
+  printf("depth: detach 0x%08x, the desktop back after %.1f ms (limit %.0f); status %u\n", detach1, back1 * 1e3,
+         kDetachLimitMS, status);
+  {
+    const int ran = run.frames == total && run.refused == 0 && run.presentFailed == 0 && run.wrong == 0 &&
+                    detach1 == KERN_SUCCESS && back1 >= 0 && back1 * 1e3 <= kDetachLimitMS;
+    const int controls = order <= 3 && d1.frames == kControl && d1.exact == kControl && d2.frames == kControl &&
+                         d2.exact == kControl;
+    const int kept = split.frames == frames && split.exact == frames;
+    printf("depth: the run %s; the controls %s; EDRAM's depth kept between the two submissions: %s\n",
+           ran ? "complete" : "NOT complete", controls ? "as expected" : "NOT as expected",
+           !ran || !controls ? "NOT SHOWN" : kept ? "yes" : "NO");
+    return verdict("depth", ran && controls && kept);
+  }
+}
+
+/* wide: WORDS type-2 NOPs at the start of buffer, straight to the kernel (method kXenosGPUSubmit, not xenos_submit, which
+   refuses above its own number before the kernel sees it); accepted ones are waited for (2 s). *done: completed. */
+static kern_return_t rawSubmit(XenosClient *client, XenosBuffer *buffer, uint32_t words, int *done) {
+  uint32_t sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0, i;
+  kern_return_t kr;
+  for (i = 0; i < words; i++) buffer->cpu[i] = kNop;
+  kr = IOConnectMethodScalarIScalarO(client->connection, kXenosGPUSubmit, 3, 3, buffer->handle, 0, words, &sequence,
+                                     &reason, &word);
+  *done = 0;
+  if (kr == KERN_SUCCESS) *done = xenos_wait(client, sequence, 2000, &completed, &elapsed) == KERN_SUCCESS;
+  return kr;
+}
+
+/*
+ * wide (0.0.6d11). Needs the kernel's two numbers, XenosGPUSubmitWords (P) below XenosGPUSubmitWordsFullScreen (F): the
+ * key XenosGPUSubmitWordsFullScreenOnly with XenosGPURing64K; refused before anything is attached otherwise.
+ *   w1 client A before its attach: libxenos says P; straight to the kernel P + 1 words are refused (kIOReturnBadArgument)
+ *      and P words complete.
+ *   w2 attached: libxenos says F; FRAMES frames, each padded with NOPs to F words, all shown (no refusal, no failed or
+ *      slow present, the buffers alternating).
+ *   w3 still attached: F + 1 words straight to the kernel are refused; a second client B, not attached, has P from
+ *      libxenos, P + 1 refused and P completing; the status is still 1 or 2 afterwards.
+ *   w4 A detaches: the desktop back within kDetachLimitMS; libxenos says P again; F words straight to the kernel are
+ *      refused, P complete.
+ * Expected in the kernel's log: three "refused a batch of ... words: above P, the limit of a client not attached full
+ * screen" lines (w1, w3's B, w4) and one full-screen refusal of the attach (w3's F + 1).
+ */
+static int wideMode(uint32_t frames) {
+  XenosClient a, b;
+  XenosBuffer bufA, bufB;
+  Run run;
+  uint32_t plain = 0, full = 0, back = 0, sequence = 0, statusAfter = 9;
+  uint32_t wordsBefore, wordsAttached, wordsB, wordsAfter;
+  kern_return_t kr1, kr2, kr3, kr4, kr5, kr6, kr8, krDetach;
+  int done2 = 0, done5 = 0, done8 = 0, d, attached, ok;
+  double t0, toDesktop;
+  property("XenosGPUSubmitWords", &plain);
+  property("XenosGPUSubmitWordsFullScreen", &full);
+  memset(&run, 0, sizeof run);
+  run.capacity = frames;
+  run.present = calloc(frames, sizeof(double));
+  run.frame = calloc(frames, sizeof(double));
+  if (run.present == NULL || run.frame == NULL || xenos_open(&a) != KERN_SUCCESS ||
+      xenos_alloc(&a, kAllocBytes, &bufA) != KERN_SUCCESS)
+    return verdict("wide", 0);
+  printf("wide: XenosGPUSubmitWords %u, XenosGPUSubmitWordsFullScreen %u\n", plain, full);
+  /* w1 */
+  wordsBefore = xenos_submit_words(&a);
+  kr1 = rawSubmit(&a, &bufA, plain + 1, &d);
+  kr2 = rawSubmit(&a, &bufA, plain, &done2);
+  printf("w1 before the attach: xenos_submit_words %u; %u words 0x%08x; %u words 0x%08x, %s\n", wordsBefore, plain + 1,
+         kr1, plain, kr2, done2 ? "completed" : "NOT completed");
+  /* w2 */
+  gPadTo = full;
+  attached = draw(&a, &bufA, 0, frames, 3600, 0, -1, &run, &back, &sequence, NULL, NULL, NULL);
+  gPadTo = 0;
+  wordsAttached = xenos_submit_words(&a);
+  printf("w2 attached %s: xenos_submit_words %u; %u frames of %u words in %.1f s; refused %u, presents failed %u, slow %u, "
+         "wrong %u\n", attached ? "yes" : "NO", wordsAttached, run.frames, full, run.seconds, run.refused, run.presentFailed,
+         run.slow, run.wrong);
+  /* w3: within the watchdog's time after the last present */
+  kr3 = rawSubmit(&a, &bufA, full + 1, &d);
+  wordsB = 0;
+  kr4 = kr5 = kIOReturnError;
+  if (xenos_open(&b) == KERN_SUCCESS) {
+    if (xenos_alloc(&b, kAllocBytes, &bufB) == KERN_SUCCESS) {
+      wordsB = xenos_submit_words(&b);
+      kr4 = rawSubmit(&b, &bufB, plain + 1, &d);
+      kr5 = rawSubmit(&b, &bufB, plain, &done5);
+      xenos_free(&b, &bufB);
+    }
+    xenos_close(&b);
+  }
+  statusAfter = screenStatus(&a);
+  printf("w3 attached: %u words 0x%08x; client B: xenos_submit_words %u, %u words 0x%08x, %u words 0x%08x, %s; "
+         "status %u\n", full + 1, kr3, wordsB, plain + 1, kr4, plain, kr5, done5 ? "completed" : "NOT completed",
+         statusAfter);
+  /* w4 */
+  t0 = now();
+  krDetach = xenos_fullscreen_detach(&a);
+  toDesktop = untilDesktop(&a, t0, 1.0);
+  wordsAfter = xenos_submit_words(&a);
+  kr6 = rawSubmit(&a, &bufA, full, &d);
+  kr8 = rawSubmit(&a, &bufA, plain, &done8);
+  printf("w4 detach 0x%08x, the desktop back after %.1f ms (limit %.0f); xenos_submit_words %u; %u words 0x%08x; "
+         "%u words 0x%08x, %s\n", krDetach, toDesktop * 1e3, kDetachLimitMS, wordsAfter, full, kr6, plain, kr8,
+         done8 ? "completed" : "NOT completed");
+  xenos_free(&a, &bufA);
+  xenos_close(&a);
+  ok = plain >= 4096 && full > plain &&
+       wordsBefore == plain && kr1 == kIOReturnBadArgument && kr2 == KERN_SUCCESS && done2 &&
+       attached && wordsAttached == full && run.frames == frames && run.refused == 0 && run.presentFailed == 0 &&
+       run.slow == 0 && run.wrong == 0 &&
+       kr3 == kIOReturnBadArgument && wordsB == plain && kr4 == kIOReturnBadArgument && kr5 == KERN_SUCCESS && done5 &&
+       (statusAfter == 1 || statusAfter == 2) &&
+       krDetach == KERN_SUCCESS && toDesktop >= 0 && toDesktop * 1e3 <= kDetachLimitMS && wordsAfter == plain &&
+       kr6 == kIOReturnBadArgument && kr8 == KERN_SUCCESS && done8;
+  return verdict("wide", ok);
+}
+
 int main(int argc, char **argv) {
   const char *mode = argc > 1 ? argv[1] : "";
   int full, screen;
@@ -524,9 +1006,11 @@ int main(int argc, char **argv) {
   }
   if (strcmp(mode, "short") != 0 && strcmp(mode, "long") != 0 && strcmp(mode, "compare") != 0 &&
       strcmp(mode, "kill") != 0 && strcmp(mode, "stall") != 0 && strcmp(mode, "copy") != 0 && strcmp(mode, "scaled") != 0 &&
-      strcmp(mode, "memcpy") != 0 && strcmp(mode, "again") != 0 && strcmp(mode, "user") != 0) {
+      strcmp(mode, "memcpy") != 0 && strcmp(mode, "again") != 0 && strcmp(mode, "user") != 0 && strcmp(mode, "span") != 0 &&
+      strcmp(mode, "depth") != 0 && strcmp(mode, "wide") != 0) {
     printf("usage: fs-test --property | short [FRAMES] | long SECONDS | compare [FRAMES] | kill [ROUNDS] | stall | "
-           "copy [FRAMES] | scaled [FRAMES] | memcpy [FRAMES] [1920|960] | again [FRAMES] | user [FRAMES] (not as root)\n");
+           "copy [FRAMES] | scaled [FRAMES] | memcpy [FRAMES] [1920|960] | again [FRAMES] | user [FRAMES] (not as root) | "
+           "span [FRAMES] | depth [FRAMES] | wide [FRAMES]\n");
     return 2;
   }
   {
@@ -538,6 +1022,13 @@ int main(int argc, char **argv) {
                           !user && geteuid() != 0 ? "needs root" : full == -2 ? "no XenosGPU" :
                           full != 1 ? "XenosGPUFullScreenTest is not true" : screen != 1 ? "XenosGPUScreenTest is not true" :
                           user && userKey != 1 ? "XenosGPUFullScreenUser is not true" : NULL;
+    if (refusal == NULL && strcmp(mode, "wide") == 0) {   /* 0.0.6d11: the two numbers, the second the larger */
+      uint32_t plain = 0, wide = 0;
+      if (property("XenosGPUSubmitWords", &plain) != 1 || property("XenosGPUSubmitWordsFullScreen", &wide) != 1)
+        refusal = "XenosGPUSubmitWordsFullScreen absent (no XenosGPUSubmitWordsFullScreenOnly)";
+      else if (wide <= plain || wide > (kAllocBytes - XENOS_2D_SCRATCH) / 4 - 1)
+        refusal = "XenosGPUSubmitWordsFullScreen not above XenosGPUSubmitWords, or over this tool's buffer";
+    }
     if (refusal == NULL) {
       if (xenos_open(&client) != KERN_SUCCESS) refusal = "the GPU client did not open";
       else {
@@ -558,6 +1049,22 @@ int main(int argc, char **argv) {
       return 2;
     }
     return strcmp(mode, "user") == 0 ? drawMode(mode, frames, 3600, 0, 0, 0) : againMode(frames);
+  }
+  if (strcmp(mode, "span") == 0 || strcmp(mode, "depth") == 0) {
+    const uint32_t frames = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 600;
+    if (frames < 1 || frames > 36000) {
+      printf("fs-test %s: REFUSED: 1 to 36000 frames\n", mode);
+      return 2;
+    }
+    return strcmp(mode, "span") == 0 ? spanMode(frames) : depthMode(frames);
+  }
+  if (strcmp(mode, "wide") == 0) {
+    const uint32_t frames = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 300;
+    if (frames < 1 || frames > 36000) {
+      printf("fs-test wide: REFUSED: 1 to 36000 frames\n");
+      return 2;
+    }
+    return wideMode(frames);
   }
   if (strcmp(mode, "memcpy") == 0) {
     const uint32_t frames = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 300;

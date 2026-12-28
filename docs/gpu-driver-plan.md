@@ -339,7 +339,7 @@ Newest first.
   aglSetFullScreen true, two frames swapped, Apple's attach of the framebuffer accepted; the colours by the
   owner's eye in the lead's record. HEALTH PASS, released 10:54:17 for `l3v`.
 - Next step: on a later `r64` boot, (c) (1280 x 720, one 800 x 600 try), then the game's start staged with r50m
-  (`kotor-stage.sh … 0 fs`) for the owner; W3 (single buffer on the screen) is then visible, way (A) is its fix.
+  (the second game's stage script with `… 0 fs`) for the owner; W3 (single buffer on the screen) is then visible, way (A) is its fix.
   Then row 217 step 2 and the demo row for r50g.
 
 ### 2026-12-27 10:08–10:17: r50k, the full-screen drawable on the display's own framebuffer (row 227 X1c written)
@@ -387,12 +387,12 @@ Newest first.
 
 ### 2026-12-27 09:17–09:25: row 220, the second game's first start: it asks only a full-screen format, finds none, and crashes
 
-- The owner's start at 09:17:06 (App GLD r50e AppG 80cb5020, `accelerated 0x100`; four window keys in swkotor.ini). The game
+- The owner's start at 09:17:06 (App GLD r50e AppG 80cb5020, `accelerated 0x100`; four window keys in the game's settings file). The game
   changed the display mode and crashed at 09:17:17. The GLD's log: one gldChoosePixelFormat, with double buffer, depth 32,
   stencil 8, AGL_FULLSCREEN and display mask 1; "accelerated-choose 0 0" (no format). The game's own crash: EXC_BAD_ACCESS at
   0x0 in its GL buffer pool while building the main menu (it went on without a context).
 - The window keys did not act: the game kept them in the file but asked full screen. The file has no display keys of its own;
-  the choice is in the game's code. Removed; swkotor.ini and the plist back byte for byte; desktop 1920x1080; HEALTH PASS;
+  the choice is in the game's code. Removed; the game's settings file and the plist back byte for byte; desktop 1920x1080; HEALTH PASS;
   released 09:22:49.
 - **Next step:** row 227: build r50i with `fullscreen offer` (the App GLD offers a full-screen format for the conf's program,
   the frames on the whole screen through the screen attach); the format record's full-screen bit read from the G5's own
@@ -414,10 +414,10 @@ Newest first.
 - **The split's G5 failures were a test bug** (2f4f734): the texture-level counter, indexed by a chain's level number, wrote
   past its 12 counters into a vertex. The first G5 rerun after the fix (r50g) used the old test binary: the r50g tree had not
   received the new source. Extracted again, built by hand at 08:53, the split and plain runs are going (about an hour each).
-- **Row 220 staged 09:14:55** (`kotor-stage.sh`, b0095d5; the owner's "Yes, write the window settings"): App GLD r50e AppG
-  80cb5020; the game's list windowed gives a context; swkotor.ini and the plist copied aside on the Xbox; 4 window keys added,
-  nothing else changed; the icon "KOTOR (App GLD).command". The owner starts the game.
-- **Next step:** row 220 with the owner. After the owner's "finished": logs, remove, swkotor.ini back unless the owner keeps the
+- **Row 220 staged 09:14:55** (the second game's stage script, b0095d5; the owner's "Yes, write the window settings"): App GLD r50e AppG
+  80cb5020; the game's list windowed gives a context; the game's settings file and the plist copied aside on the Xbox; 4 window keys added,
+  nothing else changed; the icon "(App GLD).command" with the game's name. The owner starts the game.
+- **Next step:** row 220 with the owner. After the owner's "finished": logs, remove, the game's settings file back unless the owner keeps the
   window keys, health, release. Then the split's G5 runs (split, plain, streams) and a demo row for r50g, before row 217's
   step 2 is offered. The restart onto `r64` is the lead's sitting; row 223 after it.
 
@@ -482,7 +482,7 @@ Newest first.
   On the G5 Apple's software renderer (0x20400) finds no list with AGL_FULLSCREEN, not even the plain one; the hardware
   renderer finds all three. So the second game must most likely start windowed: in full screen it would fail at the
   pixel format as on 12-26 even with bit 0x100 (step 0 of row 220 checks it on the Xbox).
-- **Row 220 PROPOSED:** the owner's first start of Knights of the Old Republic through the App GLD (r50e, `accelerated
+- **Row 220 PROPOSED:** the owner's first start of the second game through the App GLD (r50e, `accelerated
   0x100`, `enter 1000000`: Apple's software renderer draws everything), windowed, the settings copied aside first, the
   criteria and the way back in the row. The owner starts the game; nobody else answers any prompt.
 - **Next step (for the morning):** row 217 (the owner's play with r50d `streams shared`); row 220's step 0 (a check run on
@@ -691,7 +691,7 @@ One unattended run of `tools/gpu/q3-menu-check.sh` (frozen copy, dry run 0 ssh c
 default `l3t`: Quake 3 windowed at 640x480, its menu for 150 s, App GLD r49c (`9e0dc9be`) with the play conf without
 `fullscreen` (so `begin draw` and `depth part` on, no attach). It starts only when the screen saver runs or the keyboard
 and mouse have been idle for at least 600 s; a running saver is ended by saver-wake's pointer move. No GUI stop or restart.
-At 23:41 the owner was at the console (5 s idle, Toast installing KOTOR): not started then.
+At 23:41 the owner was at the console (5 s idle, Toast installing the second game): not started then.
 
 - **M1** of the frames from the first GPU frame on, at least 90 % GPU frames (`app frame` against `app apple frame`), and
   at least 100 GPU frames in the run.
@@ -709,10 +709,10 @@ At 23:41 the owner was at the console (5 s idle, Toast installing KOTOR): not st
   The owner saw the game's error box until the kill at 00:09. q3config was equal (29fc3df1); HEALTH PASS.
   - In the GLD log, Apple's own GLDriver (md5 unchanged) answered differently from every earlier App GLD run: CGL's display
     mask 0x40 against 0x70, 0x400 against 0x200 in its version and renderer info, and 1 pixel format against 3.
-  - H1: the display state changed tonight (the KOTOR install and its crashed first start). H2: today's build.
+  - H1: the display state changed tonight (the second game's install and its crashed first start). H2: today's build.
   - The separating pfcheck runs (decision 69, 00:19:45 to 00:19:57, no game): (a) Apple's renderers alone "context made";
     (b) r48h (b76fbac8) and (c) r49c (9e0dc9be) "pixel format NOT FOUND", the same answers from Apple's GLDriver. So
-    **H1**: the display state that KOTOR's start left (it switched to 1280x720 and back, by the kernel's lines and the
+    **H1**: the display state that the second game's start left (it switched to 1280x720 and back, by the kernel's lines and the
     owner's word), not the build. The menu check itself switched no mode (its full-screen fallback found no mode).
   - **Corrected 2026-12-27 00:38 (decision 70): H1 is wrong.** b76fbac8 and 9e0dc9be are both the App variant
     (GLDriverXenosApp, on GLRendererFloat: 0x400, one format, none for a window); AppG (on Apple's generic GLDriver: 0x200,
