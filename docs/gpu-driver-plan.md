@@ -133,13 +133,1622 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-27 18:22 to 18:36: runs into addBatch (branch gpu/raster-runs), row 234 written, the r_primitives question
+
+- **gpu/raster-runs b329c35** (from this branch's 20eee77): drawOne gives addBatch a run of triangles of one binding
+  once instead of each triangle. Host test-raster PASS three ways; the replay's hashes equal for lod 0 and 1 and parts
+  15360, 7680, 2000, 600; G5 with lod gpu 6.49 -> 6.22 ms a frame's calls (-4 %). Small, because a drawing has 1.5
+  triangles on average in demo frame 50 (2,116 triangles in 1,431 drawings): the cost is per drawing (4.3 us on the
+  G5). On its own branch so row 231 merges what was tested: this branch's xenos_raster.c compiles to the same machine
+  code as ef0e136 on the host (the stage macros are empty without -DXR_STAGE_TIMES).
+- What is per drawing, host profile with lod gpu: xenos_texture_read (the texture object's 13 levels read every
+  drawing) is the largest callee, then the vertex reads, addBatch, the memo start. xenos_texture.c is gpu-dxt's file
+  until its branch is back: a cached read comes after it.
+- (a), the vertex work into a shader, reaches only the vertex writes (15 % on the G5): not the next cut.
+- **r_primitives** (the lead's question): in id's GPL renderer, R_DrawElements draws a surface as strips by
+  glArrayElement (1, the slot-13 strips) or as one glDrawElements of triangles (2, slot 18); 0 picks 2 when compiled
+  vertex arrays exist. Read from the public source, not checked against the Mac binary. q3-demo-run.sh (20eee77) has
+  Q3_DEMO_PRIMITIVES and Q3_DEMO_RECORD; queue row 234 (on row 231's mf2 boot, after its criteria): the live map's
+  version 3 recording, then the demo with the config's value, 1 and 2; frozen in gpu-work/frozen/d234, dry runs
+  0 ssh calls.
+- Next step: row 231 and row 234 on the mf2 boot (the lead's word after the owner's); on row 234's recording the
+  replay's per-drawing split; after gpu-dxt's branch, a cached texture read; then fewer drawings (the game's
+  setting, or joining the game's small strips of one state in the glue) by row 234's numbers.
+
+### 2026-12-27 16:05 to 17:38: the census by call kind, a drawing's cost by stage; row 231 ready
+
+- Census (row 230's slot lines, total calls over swaps): the live map about 4,400 element drawings (slot 18) and
+  2,880 strips (slot 13) a frame, quads 247 and clears 3,785 in the whole run; the demo about 1,080 and 1,310. So the
+  map's 7,448 calls a frame are nearly all drawings.
+- The replay (3272b7b; demo frame 50, 741 strips and 690 element drawings): the G5 8.69 ms for the frame's calls,
+  about 6 us a drawing, both kinds alike; the host 1.29 us. drawOne by stage (-DXR_STAGE_TIMES), G5 / host: checks
+  5.1 / 10.8 %, textures 20.3 / 20.3 %, vertices read 8.8 / 3.5 %, triangles put 65.8 / 65.4 %. The stage "triangles
+  put" holds the per-triangle loop: the vertex writes and the polygon offset, and for a textured drawing GL's level
+  choice per triangle (xenos_texture_memo_choose_w) and the batch. Hashes unchanged by the flag.
+- The first G5 stage build hung (86 minutes, stopped): Apple's assembler reads `;` as a comment, so the asm read the
+  time base once and looped. One instruction a line now.
+- Texture keep (b) dropped (ef0e136): 97 % hits, no gain on the G5.
+- Row 231: the G5's make-gld at the tip exit 0, 42 PASS, 0 FAIL; AppG 08bbc71d, desktop GLDriverXenos-direct
+  c461193c; scenes-mrg.sh (24d3b70) and the demo script frozen in gpu-work/frozen/d231, dry runs 0 ssh calls; the lead
+  told 17:33. Its mf2 boot comes after 19:00.
+- **"Triangles put" split (12c2c82), and a correction:** record-50.bin is a version 2 recording, which does not carry
+  `lod gpu`, so every replay number above ran without it; Quake's conf has it on. On the G5 with RASTER_REPLAY_LOD=1
+  (the play's setting): calls 7.07 ms, 4.93 us a drawing (9.02 ms, 6.29 us without), shares checks 6.4 %, textures
+  24.0 %, vertices read 10.6 %, per triangle vertex writes 15.0 %, level choice 18.1 %, addBatch 25.9 %. Without
+  it the level choice was 31.9 %. So with the play's settings no stage of drawOne holds the drawing: the cost is
+  spread, and a cut has to come from fewer drawings or less work per drawing as a whole ((a), or batching the game's
+  small drawings), not from one stage. Host profile (without lod): 26 % of the per-triangle level choices take the
+  full rule, and 768 band-share calls a play are statistics only (decision 41's "app band" line).
+- **Next step (after 18:20, under 55 % of the new window):** (1) a version 3 recording of the live map (the next
+  boot with the App GLD, `capture`), so the replay has the map's 7,448 calls and `lod gpu`; (2) on it, the cost of
+  addBatch and of the band statistics on the G5 (the statistics off behind a conf word if they cost); (3) then (a).
+- **Why 7,680 of 15,360 (read from the source and the records, 17:41):** `xenos_submit_words_for`
+  (libxenos/xenos_client.c) clamps the kernel's XenosGPUSubmitWords to kXenosCheckLimitWords of the header the GLD
+  is built with. In gpu/xenos-driver and main that header says 7,680; gpusys's `shared:` 90b4aba (decision 73,
+  15,360) is on gpusys/a1-submit-words and gpusys/main-d11 only. r50h (row 223) was built in a trial tree with that
+  header and logged "app submit words 3c00" (play-1227-0944); r50i to r50m and mrg2 (the tip) log 1e00. So row 223's
+  mirror (13.6 frames a second, 1 band in 1 submission, 0 more bands) came with 15,360; row 217 step 1 with 7,680 had
+  7.4 (8 bands in 4 submissions, 18 more bands). The tip as built for row 231 sends 7,680 again: the mirror is
+  expected back near 7.4 until 90b4aba is in the branch (the lead brings it to main; then main into the branch and
+  a rebuild). My earlier "7,680 on every run today" was wrong for row 223.
+- Burst piece 1 (the lead 17:35, host and G5 only, until 18:58): (1) why the GLD submits 7,680 of the kernel's
+  15,360 words, from the source; (2) the glue's per-call cost by call kind; (3) the split below. Report at 18:58.
+- Next step: split "triangles put" further (the vertex writes, the level choice per triangle, the batch) on the
+  host and the G5; if the level choice is the bulk, choose it once a drawing where the texture is not mipmapped or
+  gpulod holds; then (a), the vertex work into a shader, by those numbers. Then merge the parallel sessions'
+  branches (gpu/dxt, gpu/combine) when they come back.
+
+### 2026-12-27 15:35 to 15:45: rows 229 and 230 on r64 (boot 15:34:01)
+
+- Row 229 (the crash check, agl-accel-check tiger6): (a) off screen and (b) on the full screen at 1280x720 through
+  r50m's mark (the owner watching): the RGBA textured quad draws (gl error 0); the DXT1 quad crashes the program in
+  Apple's GLRasterARGB8888D32 glrPolyRGB207 (a jump to 0), both times. The second game crashed in glrPolyRGB107 under the
+  same chain. So: Apple's software rasterizer on Tiger crashes on compressed textures; the mark is not the cause. The
+  second game's way on is compressed textures on the GPU path (feature list item 3), or textures unpacked for Apple's.
+- Row 230 (times on, com_speeds; the GLD's submissions 7,680 words as all morning): the live map q3dm0 standing still
+  85.6 ms a frame, 7,448 calls a frame, the calls 55.4 ms of which the glue's own hooks 28.5 ms (3.8 us a call), the gap
+  before the first call 30.1 ms, the end call 0.1 ms (no wait for the GPU); the game's back end 74 of 85 ms. The demo
+  33.6 ms (26.7 fps with the times on), 2,303 calls, calls 18.8 ms (hooks 9.1), gap 11.8 ms.
+- Reading: the live map's frame is the game thread making 3.2 times the demo's calls; half of the call time is the glue.
+- Next step: (1) a census of the map's calls by kind (the recorder's call lines stop at 512; a count per index in the
+  times line); (2) the glue's per-call cost on the host and the G5 (replay with the hooks timed); (3) then (a) if vertex
+  calls are the bulk. Then the second game's compressed textures (feature list item 3).
+
+### 2026-12-27 14:28 to 14:32: the owner's order; the second game's GPU feature list (no code)
+
+- The owner (14:28:52 via the lead): "Yes, I agree with that order": frames in Quake's play first (row 230, then (a)),
+  today's path into main (row 231), then the second game's GPU features with Quake as the regression test.
+- Host test-raster at the tip: PASS three ways (0 failures each); the G5's make-gld with test-raster running (mrg2).
+- The feature list (sent to the lead): the GLD gets GLEngine's transformed vertices, so vertex programs and VBOs are
+  CPU work, not GLD features. Order: (1) the texture target the start's frames were refused for (XT_TARGET, read);
+  (2) the depth range (frame 9's XR_DEPTH_RANGE, read; may also keep Quake's weapon frames on the GPU); (3) S3TC
+  native on Xenos, also for Quake; (4) texture env combine; (5) two-sided stencil; (6) cube maps; (7) depth kept across
+  frames if the census shows frames without a clear; (8) (a) for both games. 1 and 2 after row 229 and a census run.
+- Next step: mrg2's result into row 231; rows 229 and 230 on the fo11 boot; then (a) or what row 230 points to.
+
+### 2026-12-27 14:17 to 14:25: decision 81 (b) measured and dropped; row 231 (the merge proposal); the split's G5 runs done
+
+- (b), the texture read and check kept per container: exact (97 % hits, hashes the same), no gain on the G5 (replay calls
+  8.40 to 8.52 ms against 8.42 to 8.55) or the host; not kept (ef0e136). raster-replay gained RASTER_REPLAY_STABLE=1.
+- The split's G5 runs: split600 423,329, plain 423,534 and streams 423,554 checks, 0 failures each.
+- Row 231: the merge proposal with four numbered criteria (host and G5 tests, the demo on `mf2`, the level-2 scenes,
+  the default path). Its part (1) running: the tip's make-gld with test-raster on the G5 (mrg2, from 14:20), the tip's
+  test-raster three ways on the host.
+- fo11 answered: rows 229 and 230 valid there (its new key off).
+- Next step: part (1)'s results into row 231; then row 229 and 230 on the next `r64` or fo11 boot, (a) by row 230's answer.
+
+### 2026-12-27 14:14 to 14:16: frames in play against the demo (the lead's three questions; records only)
+
+- Measured (row 223's play, the GLD's frame lines): 38 to 55 ms a frame after the first minute (18 to 26 fps); today's
+  demos 28.5 to 28.9 fps with the start (ft3 median 32 ms). The GLD's conf is the same in both; the extra time is most
+  likely the game's own (the server frame, bots, prediction), inferred, with three processors already full in the demo.
+- Row 230 now carries the one measurement that splits it: the live map and 60 s of the demo, both with `times on` and
+  `com_speeds 1`, in one claim.
+- Proposed (not started): (a) the vertex work into a vertex shader (5 to 10 ms, 3 to 5 days, replay-proven); (b) the
+  texture read and check kept per container revision (about 4 ms of the raster threads, 1 day, low risk); not r_smp.
+- Main: 278 commits behind this branch (the App GLD r19 to r50m, the scripts, the host tests); a merge needs the host
+  tests, the demo on `mf2` (main's XenosGPU) against row 205's pictures and 28 fps, and the level-2 scene run against
+  row 52's numbers (the branch touches files the desktop GLD shares).
+- Next step: row 230 (with the measurement) and row 229 on the lead's next `r64` boot; then (a) or (b) by row 230's
+  answer; the merge proposal's mf2 run when the lead asks for it.
+
+### 2026-12-27 14:08 to 14:13: decision 81: (i) the crash check ready (row 229); (iii) Quake's faults read on the host
+
+- (i): agl-accel-check-tiger6 (1a94a222) draws the game's kind of quad (smooth, textured, the whole screen, depth test
+  on; RGBA checker, then DXT1 yellow); on the G5 off screen both drew, no crash. aac-fsbits AAC_CONTROL=2 (the control
+  path, no mark) and AAC_QUAD=1 (the full screen at 1280 x 720 through r50m); row 229 with criteria and outcomes O1 to O3.
+- (iii), read from row 223's record (r64, r50h): the mirror's "frame built five times" is gone there (1 band in
+  1 submission, 13.6 frames a second); of 201 Apple frames, 191 are XR_NO_CLEAR (the menus and the key prompt: their
+  drawings test depth, LEQUAL, mask 0), 8 reason 0, 2 texture. The menus' fix stays way (b) of r50c (each band's depth
+  kept and written back in a frame without a clear: about three days). Row 230 (proposed): the mirror by script,
+  `+map q3dm0`, unattended, about 3 minutes; the spawn point may not face the mirror.
+- Next step: on the lead's next `r64` boot, row 229 (about 2 minutes, 20 s of the owner's eye), then row 230; on the
+  host meanwhile, way (b) for the menus if the lead puts it first; the App GLD to re-read xenos_submit_words after
+  its attach with the next build once 0.0.6d11 is staged.
+
+### 2026-12-27 13:48 to 14:08: row 227's sitting on `r64`: (c), and the second game's first start through the App GLD
+
+- (c) 1 (1280 x 720), twice: aglSetFullScreen true, two frames, back at 1920 x 1080; the owner: "I saw green
+  fullscreen without any visible problems". (c) 2 (800 x 600): AGL_BAD_FULLSCREEN (10012), the display unchanged.
+- The game (r50m, Width=1280 and Height=720 set in its settings by the owner's word, put back after): the full screen
+  at 1280 x 720 taken, 9 frames in 38 s (about 0.24 a second), a flat light violet 4:3 field, then a crash in
+  Apple's rasterizer (glrPolyRGB107, a jump to no image) drawing a GUI background quad; our code not in the stack.
+  Restored byte for byte, HEALTH PASS.
+- Next step (proposed to the lead, not started): a check program drawing a textured quad (RGBA, then S3TC) full
+  screen at 1280 x 720 and on the off-screen control path, to tell whether r50m's double-buffer mark causes the
+  crash; then one census run of the game's menu with refusal reasons; Quake's open faults first; the App GLD to read
+  xenos_submit_words again after its attach once 0.0.6d11 is staged (gpusys's note).
+
+### 2026-12-27 10:30 to 10:50: row 227, the off-screen control, r50l and r50m, merge of main
+
+- The control (G5, then the Xbox through the App GLD, no screen change): Apple's renderer attaches an off-screen
+  buffer only to a single-buffered format; the game's list with AGL_OFFSCREEN fails (AGL 10005) only for its double
+  buffer. Xbox 10:36: PASS, red read back.
+- r50l (750aea8): AGL_FULLSCREEN and AGL_DOUBLEBUFFER dropped, AGL_OFFSCREEN put in. (b) on the Xbox 10:37: FAIL
+  before the screen: CGL dropped all three single-buffered formats for the list's double buffer.
+- r50m (edf0e34): the formats marked double-buffered (mode 8) for CGL's test, the mark off during gldCreateContext.
+  G5 39 PASS, AppG a27d367f. Not run: for the next `r64` boot, check programs only.
+- The split band's G5 runs: split600 and plain PASS (423,329 and 423,534 checks, 0 failures); streams running.
+- main 9dfe51b merged (e7f50f2); one comment conflict, main's text taken.
+- The merged tree's G5 build: 39 PASS, the same imports.
+- r50m on the running `r64` boot (decision 77; the owner's "Yes, one more colour test first, then the AltiVec
+  sitting"): control and search PASS 10:52 (all three full-screen lists: format found, context made); (b) 10:53:53:
+  aglSetFullScreen true, two frames swapped, Apple's attach of the framebuffer accepted; the colours by the
+  owner's eye in the lead's record. HEALTH PASS, released 10:54:17 for `l3v`.
+- Next step: on a later `r64` boot, (c) (1280 x 720, one 800 x 600 try), then the game's start staged with r50m
+  (the second game's stage script with `… 0 fs`) for the owner; W3 (single buffer on the screen) is then visible, way (A) is its fix.
+  Then row 217 step 2 and the demo row for r50g.
+
+### 2026-12-27 10:08–10:17: r50k, the full-screen drawable on the display's own framebuffer (row 227 X1c written)
+
+- **r50k** (c0f5842): with `fsformat`, gldAttachDrawable's full-screen drawable (kind 0x36, refused by Apple's renderer in
+  X1b) is answered with an off-screen drawable (kind 0x35) on the main display's framebuffer, as CGDisplay reports it after
+  AGL's capture and mode switch (dlsym, no new import). Lines `fs-drawable given` (GLEngine's four words) and `fs-drawable`
+  (the numbers, the stock answer). Host test-app-conf PASS (7 new checks); G5 make-gld 39 PASS, 0 FAIL, the same imports;
+  AppG e88df7587ab33f277c2601e8b0f3dc18.
+- **agl-accel-check-tiger4** (31e1afe6): `fs set W H` (AGL's mode switch to that size) and `modes` (read only; 66 modes on
+  the G5). `aac-fsbits.sh` AAC_SIZE.
+- **Open:** whether the platform's screen copy shows the framebuffer while the display is captured (X1c (b), the owner's eye).
+- **Next step:** X1c on an `r64` boot, each step on the lead's word (the lead asks the owner for the restart; `mf2`, `l3v`
+  and `ram1` come first). Meanwhile the split's G5 runs and the mirror-by-script row.
+
+### 2026-12-27 09:55–10:08: row 227 X1 and X1b: the full-screen bit is 0x2; Apple's renderer refuses the full-screen drawable
+
+- **X1** (`aac-fsbits.sh`, r50i, the check program with AGL_FULLSCREEN, no screen switch): of twelve candidate bits only 0x2
+  makes CGL accept the full-screen lists (renderer 0x20248, accelerated 1, stencil 8). Apple's renderer then refused the
+  marked format in gldCreateContext (0x2712). Row 219's "0x2 makes no context" was the same refusal.
+- **r50j** (88d0783): the bit off the record during gldCreateContext only. AppG 4c40114948bd9988fb9bc4acc16c270e, G5 39 PASS.
+- **X1b** (844df52, agl-accel-check-tiger3 `fs set`, the owner told by the lead): the context is made;
+  aglSetFullScreen(ctx, 0, 0, 0, 0) returns FALSE with AGL error 10005 (bad drawable), because GLEngine gives
+  gldAttachDrawable the full-screen drawable (kind 0x36) and Apple's renderer refuses it (0x2715). Nothing shown; display
+  1920 x 1080 before and after; HEALTH PASS.
+- **Not covered yet:** the game's own switch to a lower mode. The records do not say which mode it was.
+- **Next step:** r50k, the App GLD answers the full-screen attach itself (Apple's renderer into an off-screen buffer, the
+  frames put on the screen as the Quake path's full screen does), and a sized aglSetFullScreen check for the game's mode;
+  both written into row 227 with criteria before any Xbox step. The split's G5 runs and a demo row for r50g.
+
+### 2026-12-27 09:33–09:56: row 223, the owner's play on the 64 KiB ring (r64, r50h): the mirror at 13.6 frames a second; r50i and the full-screen bit search
+
+- **Row 223** (r64: XenosGPU 0.0.6d10, 15,360 words; App GLD r50h AppG f7c98d49, `streams shared`). The owner: "The mirror
+  scene got way faster and the gameplay at all feeled a lot smoother." Against row 217 step 1: the mirror 13.6 frames a
+  second (7.4), each frame 1 band in 1 submission (8 in 4), 0 "more bands" (18). Frames over a submission 0 of 5,069 (5).
+  The longest stretch without a GPU frame 0.77 s (0.36 s). The rest of Q3DM0 19.8 frames a second (about 21), Q3DM1 24.3.
+  P1 to P3, P5 and P6 PASS. P4 FAIL by the letter only: three kernel "refused a batch of 98 words, reason 9" lines during the
+  play, which also come on other boots before any staging (another client's; a note to gpusys). The larger submission
+  removed the mirror's bands; the rest of the play is bound by the cost per frame, not by the submission's size.
+- **r50i** (b54ebad): the conf word `fsformat 0xBIT|off`. G5 make-gld 39 PASS, 0 FAIL, the same imports; AppG
+  d24650dfb9304bc1efba9061dd9f3c2e. **`aac-fsbits.sh`** (d883afd): the bit search for row 227 with the check program (fs,
+  no screen switch, no game). Row 227's H2 dropped before any run: the G5's Leopard does not load a Tiger GLD.
+- **Next step:** row 227 X1, the bit search, after gpusys's `fs counters` step and a word to the lead. Then X1b (the screen
+  switch with the check program) and the owner's start. The split's G5 runs (split, plain, streams) and a demo row for r50g.
+
+### 2026-12-27 09:17–09:25: row 220, the second game's first start: it asks only a full-screen format, finds none, and crashes
+
+- The owner's start at 09:17:06 (App GLD r50e AppG 80cb5020, `accelerated 0x100`; four window keys in the game's settings file). The game
+  changed the display mode and crashed at 09:17:17. The GLD's log: one gldChoosePixelFormat, with double buffer, depth 32,
+  stencil 8, AGL_FULLSCREEN and display mask 1; "accelerated-choose 0 0" (no format). The game's own crash: EXC_BAD_ACCESS at
+  0x0 in its GL buffer pool while building the main menu (it went on without a context).
+- The window keys did not act: the game kept them in the file but asked full screen. The file has no display keys of its own;
+  the choice is in the game's code. Removed; the game's settings file and the plist back byte for byte; desktop 1920x1080; HEALTH PASS;
+  released 09:22:49.
+- **Next step:** row 227: build r50i with `fullscreen offer` (the App GLD offers a full-screen format for the conf's program,
+  the frames on the whole screen through the screen attach); the format record's full-screen bit read from the G5's own
+  renderer first. Then the split's G5 runs and a demo row for r50g. Row 223 after the lead's restart onto `r64`.
+
+### 2026-12-27 08:49–09:15: row 217 step 1 (the owner's second play): the mirror at 7.4 frames a second; row 220 staged; r50h built; the split's test bug fixed
+
+- **Row 217 step 1** (App GLD r50d AppG 7773c39c, `streams shared`, on ft6; the owner played from 08:50 to about 09:10):
+  "everything looked good and the mirror scene was still very slow but much faster than previously". From the GLD log:
+  the mirror stretch (Q3DM0's start) ran 7.4 frames a second (row 201: 4.0). Each frame there was 8 bands in 4 submissions
+  of 7,680 words: 215 batches, each in about 3 bands, the fullest band 6,004 words. 1 "more bands" line per 17 frames.
+  Frames over a submission: 5 of 5,059 (row 201: 34 %). The longest stretch without a GPU frame on Q3DM0: 0.36 s (row 201:
+  114 s). The rest of the play ran about 21 frames a second. The two map loads were Apple's frames (47 s and 41 s).
+  P2 FAIL (near), P3, P4 and P6 PASS. **What bounds the mirror is the submission's size:** the next step for it is the 64 KiB
+  ring (row 215) with r50h (row 223), not the split (r50f joins pieces and was slower on the demo, 48.0 s against 43.6 s).
+- **r50h** for the play after the restart onto `r64`: r50d's tree with gpusys's shared header 90b4aba
+  (`kXenosCheckLimitWords` 15,360), nothing else. AppG f7c98d49248d878611ebc67372cd1205; G5 make-gld 39 PASS, 0 FAIL, the same
+  imports; host test-raster PASS plain (423,504) and with streams (423,524), the A2 game frames at 15,360 24 of 24. Row 223.
+- **The split's G5 failures were a test bug** (2f4f734): the texture-level counter, indexed by a chain's level number, wrote
+  past its 12 counters into a vertex. The first G5 rerun after the fix (r50g) used the old test binary: the r50g tree had not
+  received the new source. Extracted again, built by hand at 08:53, the split and plain runs are going (about an hour each).
+- **Row 220 staged 09:14:55** (the second game's stage script, b0095d5; the owner's "Yes, write the window settings"): App GLD r50e AppG
+  80cb5020; the game's list windowed gives a context; the game's settings file and the plist copied aside on the Xbox; 4 window keys added,
+  nothing else changed; the icon "(App GLD).command" with the game's name. The owner starts the game.
+- **Next step:** row 220 with the owner. After the owner's "finished": logs, remove, the game's settings file back unless the owner keeps the
+  window keys, health, release. Then the split's G5 runs (split, plain, streams) and a demo row for r50g, before row 217's
+  step 2 is offered. The restart onto `r64` is the lead's sitting; row 223 after it.
+
+### 2026-12-27 05:56–06:50: r50f, a band split over two submissions (row 222: pictures equal, 3,317 cuts, 0 fence gaps)
+
+- **Why:** gpusys's rows 216 and 221 (XenosGPU 0.0.6d8, the full screen attached) measured EDRAM's colour and depth (HiZ
+  off) kept between two submissions of one client, 600 of 600 frames each (decision 75). So a band whose words do not fit
+  one submission can be drawn over two on today's driver, with no restart. `libxenos/xenos_bands.h`'s "EDRAM does not
+  survive a batch" is corrected with those rows as its source (ffa1eb1).
+- **r50f (8f6b941, b66c5dd), the conf word `split N`, off by default:** in `buildPart`, when a band's piece in this part
+  would pass N words (its close counted, as the most `bandClose` can write) or the part's room, the part ends after the
+  batch before: the GPU idle, the index offset 0 (as every band's close), no resolve. The next part (`xenos_raster_build_split`,
+  with the band and the batch to go on at) runs `bandResume`: the vertex-colour shaders, RB_COPY_CONTROL 0, HiZ 0, the band's
+  state in full, its surface, viewport, scissor and EDRAM mode, then the band state starts fresh, so every batch sets its
+  own shaders, constants, fetch constants and stream group again (the kernel zeroed the fetch constants in between). A
+  piece holds at least one batch. Under `split` C refuses no frame over a submission and `count on` drops none (they are
+  noted as "app frame over a submission split"). A gap in the fence sequence after a piece (another client's submission
+  in between: the sequence counts every client's) is counted and noted ("app split fence gap"); what to do then is for
+  later. The bands line ends with the pieces and the gaps so far.
+- **Host:** test-raster PASS plain (423,534 checks) and with XR_STREAMS=1 XR_SPLIT=600 (423,329 checks, 36 pieces; the model
+  keeps EDRAM between parts after a piece and clears registers and fetch constants; two restart counters made conditional,
+  since a split band is never planned again). raster-replay of row 181's frame with `split 1500` and `split 1000`: 2 parts,
+  each through the kernel's command check OK. test-app-conf PASS. G5: make-gld exit 0, 39 PASS lines, the same imports;
+  test-raster's three runs taken out of the G5 build for time (one run took over 20 min of CPU), the split run apart.
+- **Row 222 (06:45–06:48, ft6, demo four, `streams shared` + `split 1500`):** pictures 20, 50, 80 byte-equal to row 205's;
+  1,260 frames in 48.0 s (row 214 B 43.6 s: +10 %, the price of 5 parts a frame instead of one); every frame one band in
+  5 parts; 3,317 pieces by frame 1,248, **0 fence gaps**, 0 refusals, 0 build failures, 0 drops; HEALTH PASS, nothing left.
+- **Row 217 step 2:** the owner's play again with `split 7680` (only a band over one submission split), the frames dropped
+  for their size as the measure (10d9ecb: q3-play-stage's fifth argument).
+- **Row 222 stands at P2 to P6 PASS, P1 open:** the G5's split test-raster (`~/osx360-build/gpu/r50f-tr/split600.txt`,
+  started 06:39:42) had 29.6 min of CPU and no result at 07:09 and runs on through the night; the Xbox row ran before it
+  ended, against P1 as written. `/tmp/q3` (q3.sh's work folder) removed from the Xbox at 06:51 under a claim.
+- **07:41: P1 FAIL.** The G5's split run ended `test-raster: FAIL (423329 checks, 9 failures)`: 6 mip-chain frames (r39)
+  and 3 GL_CLAMP frames (r42), each stopped by the model with "a vertex position off the 1/16-pixel grid" (e.g. mip chain
+  64x64 seed 12039, 333x271 seeds 12015, 12039, 12059). The same source passed on the host, and the G5's streams run
+  without split passed in r50d: so the split path (the GLD's or the test's) differs on PowerPC. Row 222's pictures were
+  equal, but the row is not a PASS; row 217's step 2 is not offered.
+- **Next step:** find the 9 failures first: run the G5's test-raster with XR_SPLIT=600 on one failing frame (seed 12039,
+  64x64 mip chain) beside the host's, dump each part's words and the model's vertex fetch at the first off-grid vertex,
+  and compare (suspects: the test's vertex-memory clear before the first part under uploads once, or a resumed piece's
+  first textured batch reading a fetch constant the kernel's prefix zeroed). Then the G5 run again to PASS. Then row 217 with the owner in the morning (step 1 r50d, step 2 r50f only with P1 closed); the
+  64 KiB ring (row 215) stays the other line; the second game's row 220 windowed with the owner. gpu stops for the night
+  at 07:10; nothing of gpu's is on the Xbox.
+
+### 2026-12-27 05:53–05:55: row 220 step 0: the second game must start windowed
+
+- `aac-fs.sh` (5e6bea6), on the lead's word for step 0 only, under gpu's claim on ft6. The check program with r50e and
+  `accelerated 0x100` naming only itself: windowed at depth 16, 24, 32 all lists found (0x20248, accelerated 1, no
+  recovery 1, stencil 8, context made); with AGL_FULLSCREEN no list found at any depth, and the GLD logs say
+  "accelerated-choose 0 0": Apple's chooser itself returns no full-screen format, so the bit has nothing to mark. As on the
+  G5. Conf and folder removed, HEALTH PASS. No game started.
+- **Next step (for the morning):** row 217 (the owner's play with r50d `streams shared`); row 220 with the owner, windowed
+  (B3 required); the 15,360-word kernel (decision 73); way (b) for the menus' depth. gpu stops for the night; nothing of
+  gpu's is on the Xbox (desk released 05:54).
+
+### 2026-12-27 05:51–05:52: the second game's first start, written as queue row 220; the night's end
+
+- **A fact about Apple's loader (row 219):** AGL/CGL takes AGL_ACCELERATED (73) out of the list before it calls a
+  renderer's gldChoosePixelFormat and then tests the returned format records' flags itself; on Tiger bit 0x100 of a format
+  record means accelerated (0x2 there makes no context).
+- **Full screen:** `agl-accel-check` (2da6ad4) takes a third argument `fs` (AGL_FULLSCREEN in every list, chosen only).
+  On the G5 Apple's software renderer (0x20400) finds no list with AGL_FULLSCREEN, not even the plain one; the hardware
+  renderer finds all three. So the second game must most likely start windowed: in full screen it would fail at the
+  pixel format as on 12-26 even with bit 0x100 (step 0 of row 220 checks it on the Xbox).
+- **Row 220 PROPOSED:** the owner's first start of the second game through the App GLD (r50e, `accelerated
+  0x100`, `enter 1000000`: Apple's software renderer draws everything), windowed, the settings copied aside first, the
+  criteria and the way back in the row. The owner starts the game; nobody else answers any prompt.
+- **Next step (for the morning):** row 217 (the owner's play with r50d `streams shared`); row 220's step 0 (a check run on
+  the lead's word) and then the sitting with the owner; the 15,360-word kernel (decision 73) for the frames over a
+  submission; way (b) for the menus' depth. Nothing of gpu's is left on the Xbox (desk released 05:48); the ft6 boot runs.
+
+### 2026-12-27 05:36–05:50: rows 218 and 219, the second game's accelerated format: bit 0x100
+
+- **Row 218 PASS** (`aac-run.sh` 6c51c32; agl-accel-check built for Tiger, 82498f28): with Apple's renderers alone and
+  with the r50d AppG folder, depth 16 and 24: the list with AGL_ACCELERATED finds no format; without it renderer 0x20248,
+  no recovery 1, stencil 8, a context. As expected.
+- **r50e (4e79e6e):** the conf word `accelerated 0x2|0x100|0x2000|off` (off by default; only for the program the conf
+  names): AGL_ACCELERATED (73) dropped from the list before Apple's chooser, the bit ORed into the returned formats' and the
+  renderer record's flags. G5: 39 PASS lines, the same imports (the first build stopped on my syntax error in the build
+  copy's skip line, not in the code).
+- **Row 219 FOUND, bit 0x100** (`aac-bits.sh` 12be81e, second try): all three lists find renderer 0x20248 with
+  accelerated 1, no recovery 1, stencil 8, a context made. Bit 0x2 makes no context at all. The GLD's log says
+  "accelerated-choose 0 3": attribute 73 never reached the GLD and three formats were marked, so the accelerated test is
+  done above the GLD (CGL or AGL) on the format records' flags, and bit 0x100 there means accelerated on Tiger.
+- **What it means for the second game:** a conf naming the game's program with `accelerated 0x100` would make the game's
+  pixel-format request succeed through the App GLD. Its frames would still mostly run on Apple's software renderer (the
+  lead's 23:46 list: no S3TC, no VBO, no cube maps, GL 1.1). Not tried and not to be tried by a thread: the game's start
+  (the owner's, later).
+- **Next step:** the second game's start with `accelerated 0x100` is a row for the owner (with the lead); the play row 217
+  in the morning; nothing more on the Xbox tonight from gpu unless the lead asks.
+
+### 2026-12-27 05:31–05:35: the morning's play row; why the demo saves 5.5 %; the texture group; the second game
+
+- **Row 217 (written, nothing staged):** the morning's play with r50d AppG 7773c39c and `streams shared`, staged by
+  `q3-play-stage.sh ... 0 1` (c4a361e: a fourth argument STREAMS puts the word into both confs; dry run 0 ssh calls). The
+  owner's steps (about 10 min) and criteria P1 to P6 are in the row: the mirror at least 8 shown frames a second (4.0) and
+  built once, frames over a submission at most 10 % a map (34 %), no stretch over 5 s without a shown frame (114 s), the
+  menus' depth lines, q3config and health. The owner types the CD key if the game asks; nobody else.
+- **Correction:** row 181's recorded frame (record-50.bin) is frame 50 of `demo four`, not a play-map frame as r50d's commit
+  and the 05:17 entry say.
+- **Why the demo saves 5.5 % where the host's replay saved 22 %:** the recording is of 12-15 (r46x, before `lod gpu`).
+  Replayed with `lod gpu` (today's conf) the same frame has 49 batches instead of 262 (texture levels no longer split
+  batches), 2,658 words, and `streams shared` saves 11 % of them (2,370), the fullest strip 7 % (1,216 to 1,130): about the
+  Xbox's 5 % on that frame (2,265 to 2,149, 87 batches by the count line). With few large batches the 6 words saved a batch
+  are a small share. Words a draw at lod gpu: 36.9 (32.3 with the word): texture fetch group 9.3 (changed in 47 of 51
+  draws: 45 textures), shader loads 24 %, the draw 3, the wait 2, the offset 2.
+- **The texture fetch group (the lead's question):** no saving of r50d's kind. The slot a batch's texture is read from is in
+  the pixel shader's code (the fetch instruction's constant index); no register moves it as VGT_INDX_OFFSET moves the
+  vertex index, so per-texture slots would mean a shader load per change (22 words, more than the 9 saved). Writing only the
+  changed words of the group is not known to work (the vertex group's note: the SQ takes six-word groups whole). No build.
+- **The second game:** `agl-accel-check` built for Tiger (md5 82498f28); row 218 PROPOSED (reads only, on the lead's word);
+  the plan of 03:46 in notes/lead.md brought up to date (the accelerated bit can be found only on Tiger).
+- **Next step:** rows 217 (the owner's morning) and 218 (the lead's word); for more savings in a play, the frames over a
+  submission need the 15,360-word kernel (decision 73) rather than fewer words; stop by 07:30 at a clean step.
+
+### 2026-12-27 05:17–05:30: row 214, r50d's shared streams off and on: the pictures equal
+
+- **Build:** r50d AppG 7773c39c (dc18e91 + gpusys's 97851b0), G5: test-raster with `streams shared` PASS (423,554
+  checks, the same count as on the host), 40 PASS lines, 0 FAIL.
+- **(1) The pictures:** with the word on, pictures 20, 50, 80 are byte-equal to the same build with it off and to row
+  205's. So the GPU adds VGT_INDX_OFFSET to auto-generated indices: had it not, every textured batch would have drawn the
+  frame's first vertices. The model's assumption (gpu-model.h) is now backed by this one hardware run.
+- **(2) Both runs PASS:** off 44.1 s, on 43.6 s (row 205: 44.2 s); 40 Apple frames each; no refusal; HEALTH PASS.
+- **(3) The words:** on the demo the fullest of the 15 strips fell from a median of 2,099 to 1,983 words (-5.5 %; at most
+  -15 %; max 4,637 to 4,421), well under the -22 % of row 181's play-map frame on the host. No frame of the demo is over a
+  submission, so that part shows only in a play (row 201 had 1,389 such frames). The log has no words-a-batch line.
+  more-bands lines 10 to 3.
+- **Row 213's time (the lead's point 1), answered:** run A holds r50, r50b and r50c with the word off and ran 44.1 s, so
+  none of the three costs demo time; row 213's slow first frames did not come back (run A also followed a 41-minute screen
+  saver, so that guess is not it either; cause unknown, one run).
+- **Builds for a play:** r50d with `streams shared` is the candidate for the owner's next play (demo at row 205's time,
+  pictures equal). Not tried: a play map with the word on.
+- **Next step:** report to the lead; then the second game's pixel-format plan (host only, done in notes/lead.md); a play
+  row with r50d and the word on, by the owner, to count the frames over a submission against row 201's 1,389.
+
+### 2026-12-27 04:46–04:55: row 212 (r50, fix 1) PASS; where row 213's time went; the key prompt (the lead's points)
+
+- **Row 212 PASS** (r50 AppG 36c73878, G5 build with test-raster PASS, 40 PASS lines): 1260 frames in 44.0 s (row 205:
+  44.2 s); pictures 20, 50, 80 byte-equal to row 205's; 10 more-bands lines (29); 40 Apple frames; no refusal; HEALTH PASS.
+  Fix 1 costs no time in the demo.
+- **Row 213's 49.6 s (the lead's point 1):** the time is in the first GPU frames before the full screen, not per frame. In
+  all three runs the full screen attaches after 30 GPU frames; from the attach to GPU frame 1,257 the runs took 40.4 s
+  (205), 40.7 s (213), 40.4 s (212). But row 213's first 30 GPU frames took 7.1 s (frames 2 to 10 at 0.3 to 1.35 s each)
+  against 2.0 s (205) and 1.7 s (212, 35 to 67 ms each). r50b's log change acts only past 20,000 lines (these runs write
+  about 7,400); r50c's notes are 16 lines at the start's prompt. So no code path of r50b or r50c explains it: a guess is the
+  machine itself (row 213 started 9 s after the screen saver had run 34 minutes and was ended; row 205 also followed a saver
+  but of a different length). The GLD has no switch that turns its log off. Row 214's run A (r50d's build with the word
+  off: r50, r50b, r50c inside) measures it directly; a build goes to a play of the owner's only with the demo at row 205's.
+- **The key prompt (the lead's point 2; no key file looked for):** the scripted start runs the game through
+  `open /tmp/q3/Q3Run.app` over SSH under the login user's account: LaunchServices starts it in the console session as a
+  double click does, with the session's environment (HOME the user's); the wrapper adds only DYLD_INSERT_LIBRARIES (the line
+  buffer) and the renderer folder. The game reads and writes the user's own settings file: it rewrote q3config
+  (29fc3df1 to 9f8dee08) in rows 205, 212 and 213, and the scripts put it back. The play process of row 201 (pid 5059)
+  ended by the game's own quit: its console ends with CL_Shutdown, Shutting down GL, Sys_Shutdown, then one malloc warning
+  (a free of a pointer not allocated) at the exit; its GPU client closed at 01:08:38 (kernel line) and the free pages rose
+  from about 1,700 to 26,241 between 01:08:28 and 01:08:39, after the owner's "Finish now" of 01:08:12. Not shown: whether
+  the prompt also came at the start of row 201's play (the owner's list of faults names it) and at the start of row 213
+  (the 16 depth lines at frames 5 to 10 have the prompt's drawing state; the screen is not known).
+- **Next step:** row 214 (r50d, off then on) when its G5 build passes (test-raster with the word on running since 04:08).
+
+### 2026-12-27 04:36–04:39: row 213, the menus' depth (r50c)
+
+- **Result:** the demo 1260 frames in 49.6 s (row 205: 44.2 s with r49e); pictures 20, 50, 80 byte-equal to row 205's, so
+  r50's band start and r50b leave the pictures as they were; 10 more-bands lines (29). After the demo the game came back to
+  the CD-key prompt, not the main menu (the picture at frame 1400; the field empty, nothing typed): criterion (3) FAIL, the
+  menu reading stops by decision 72.
+- **The depth reading:** the 16 "app refused depth" lines are all from the prompt at the start (frames 5 to 10): depth test
+  on, GL_LEQUAL, depth mask 0, stencil off. The prompt's drawings test depth and never write it. So in a frame without a
+  clear, such a drawing's result depends only on the depth left by the last frame that wrote it: way (a) is possible only
+  when that depth is known (the last clear's value with no depth writes since).
+- **Open:** 49.6 s against 44.2 s. r50c holds r50, r50b and r50c; the full screen attached at 32.9 s (28.1 s in row 205).
+  Row 212 (r50 alone, criterion 9: at most 46.4 s) says whether the band start costs time.
+- **Next step:** row 214 when r50d's G5 build passes; row 212 when r50's passes.
+
+### 2026-12-27 03:56–04:10: where a batch's words go; r50d (shared streams) on the host
+
+- **The count** (row 181's recorded frame, 262 batches, 6,348 vertices; raster-replay's new `RASTER_REPLAY_DUMP`, PM4
+  packets by kind): one band, 6,396 words, 264 draws, 24.2 words a draw. SET_CONSTANT 70 % (the texture fetch group 8
+  words a batch, changed in 260 of 264; the vertex fetch group 8 words, changed in every batch), DRAW_INDX 3, WAIT_UNTIL 2
+  (before each texture constant change: whether a draw in flight keeps the old one is not known), shaders 6 %. 15 bands:
+  19,722 words, 629 draws, 31.4 a draw (each batch in 3.0 strips; shader loads 19 %). Unchanged repeats are almost only
+  the waits: nothing to drop without a hardware question.
+- **r50d (dc18e91), conf `streams shared`, off by default:** one vertex fetch group per band over the frame's whole
+  streams; each batch names its first vertex in VGT_INDX_OFFSET (2 words instead of 8). Assumption, not proven on Xenos:
+  the hardware adds the offset to auto-generated indices (Mesa's a2xx code could not be read: one host refuses automated
+  reads, the other path was not found). The GPU model now adds it. Host: one band 6,396 -> 4,882 words (-24 %), fullest
+  strip 2,133 -> 1,668 (-22 %); 15 bands 19,722 -> 16,582; every part passes XenosCommandCheck (new
+  `RASTER_REPLAY_CHECK`); test-raster PASS both ways; test-app-conf PASS. If the assumption is wrong, every textured batch
+  draws the frame's first vertices: wrong pictures, inside the fetch range the check passed.
+- **Expected on the Xbox:** 18.5 words a batch in one band (24.2 now); the 1,389 frames of row 201 over 7,680 words would
+  mostly fit (the fullest strip -22 %: 7,680 / 0.78 = 9,850 before, against row 201's maximum of 9,956).
+- **Builds:** r50c (53e2dec + gpusys's 97851b0, test-raster skipped) PASS, 39 PASS lines, AppG c56c5ae4; r50 (a45fda8,
+  with test-raster) running; r50d (dc18e91 + 97851b0, test-raster only with `streams shared`) started 04:08.
+- **A 15,360-word submission (decision 73, the lead's question of 04:06):** the GLD's buffers follow the checker header's
+  `kXenosCheckLimitWords` (7,680 now): libxenos's `xenos_submit_words_for` clamps the kernel's XenosGPUSubmitWords to
+  it, and the command buffer is `kXenosCheckLimitWords * 4` bytes (xenos_gld_app_gpu.c `kCommandBytes`). A kernel that
+  publishes 15,360 is read as 7,680 by today's GLD (safe, no gain); with the header at 15,360 (gpusys's file) a rebuilt
+  GLD takes it (61,440 bytes). The full-screen 2D buffer holds 16,384 words (`kFsCommands`). The raster's own 512- and
+  1,024-word buffers count one strip's close or one batch, not a submission. raster-replay builds row 181's frame at
+  15,360 in 1 band (6,396 words). One flaw for then: C's "does not fit" sentinel is `XR_PART_WORDS` (4,096), below the
+  limit, so an overflowing strip estimate can count as fitting; the build's own overflow still adds bands (safe, slower).
+- **Rows:** 206 to 211 are other threads'; mine are 212 (r50), 213 (the menu with r50c), 214 (r50d, off then on).
+- **Next step:** r50's G5 result; row 212; row 213; then row 214 (r50d: the demo with the word off, then on; pictures 20,
+  50, 80 equal between the two, the first criterion; any difference FAIL and the word stays off).
+
+### 2026-12-27 03:29–03:45: r50, r50b, r50c on the host; row 205 (the base demo as the login user)
+
+- **r50 (a45fda8), the mirror:** the frame's first band plan is the smaller of the counted plan (the coarsest whose bands'
+  strip counts each fit one submission: an upper bound, 4 bands where 1 fits on row 181's frame at 7,680 words) and the
+  hint (the last built frame's bands, halved every 32nd frame). Down again: at once when a light frame's counts fit a
+  coarser plan; else one halving per 32 frames (15, 7, 3, 1: at most 128 frames). raster-replay on row 181's frame: at
+  2,500 words hint 15 gives 0 plans given up (4 before), command hash 6e382ba0 equal; at 4,000 hint 4: 0 (2), 30a0137a; at
+  7,680 hint 1: 1 band, f75460c5. G5 build with test-raster started 03:33.
+- **r50b (4ace867), the late way back:** the 113 s was a frozen picture, not a stuck wait. From 223 to 336 s, 1,246 of
+  1,247 frames had strip 7 at about 8,060 words, over the 7,680 of one submission; such a frame is dropped (nothing
+  submitted, nothing presented, the end not seen), and the first frame that fit (336.7 s) attached again. The owner's mouse
+  move most likely turned the view off the heavy part; neither my sample nor a bounded sleep is needed to explain it. Not
+  built: the status check after 3 s. Built: such frames counted in the log ("app frame over a submission"); the log keeps
+  writing past 20,000 lines (per-frame lines one in 32, up to 180,000 more). The real fix is a larger submission or a band
+  over two submissions: question to gpusys (coordination/notes/gpusys.md).
+- **r50c (d041e99), the menus:** the key prompt's and the main menu's frames have no clear call at all (about 4 frames a
+  second); the first refused drawing of each tests depth (the later ones carry the frame's reason). Way (a) needs the depth
+  function and mask, which no line held: r50c writes them ("app refused depth"), for a menu run with the owner.
+  **Way (b), the plan (no code):** keep each band's depth after a GPU frame (a depth resolve per band into 1.2 MiB of
+  memory at 640x480) and, in a frame without a clear, write it back into the EDRAM at each band's start (a full-band quad
+  whose pixel shader writes depth from that memory: a new shader with a depth export). After Apple's frames the depth to
+  carry is Apple's (its depth buffer in memory, the `depth gpu` path's source). Cost (estimate): the shader and its host
+  test 1 day, the resolve and the restore in the band build 1 day, the switch between Apple's and the GPU's depth and the
+  Xbox runs 1 to 2 days.
+- **Row 205 PASS** (03:40 to 03:42, `ft6`, r49e AppG, the login user, `q3-demo-run.sh` 05e9933): 1260 frames, 44.2 s,
+  28.5 fps; 1,257 GPU frames, 40 Apple; the full screen at 28.1 s; no refusal; q3config put back; HEALTH PASS.
+- **Next step:** r50's G5 result (test-raster); then one build each for r50b and r50c (without test-raster); a row each on
+  the Xbox with `q3-demo-run.sh` (criteria first: pictures 20, 50, 80 equal to row 205's, the more-bands lines fewer);
+  then the second game's pixel-format reading (host only).
+
+### 2026-12-27 00:45–01:10: row 201, the play test on `ft6` (the owner playing)
+
+- **State:** `ft6` (eject start 00:22:45, XenosGPU 0.0.6d8, three processors, HEALTH PASS before and after); App GLD r49e
+  AppG (1c633d27) staged by `q3-play-stage.sh` with its pixel-format check ("context made"); the game as the login user.
+- **Cause of the failures since r49, in two lines:** from r49 on I staged `GLDriverXenosApp` (on GLRendererFloat, no
+  window format) where every run to 12-15 had used `GLDriverXenosAppG` (on the generic GLDriver); `q3-play-stage.sh`'s
+  step 1b now runs pfcheck with the staged folder and installs nothing unless it prints "context made".
+- **The run** (the owner's start about 00:46:55, the quit by 01:08:48; the game asked for the CD key once, the first
+  start as the user, and the owner typed it):
+  - P1 PASS: one Quake3, the full screen attached at 5.7 s (the intro's frames).
+  - P2 FAIL: the key prompt and the main menu are Apple's frames (reason 0xd, no clear yet: their drawings test depth
+    before the frame's first depth clear); the Esc menu inside a map stays on the GPU and on the whole screen.
+  - P3 PASS for the maps: Q3DM0 and the second map on the whole screen, about 20 frames a second (kernel: 4,100 presents
+    in 226 s, 4,603 in 230 s); the second map attached in the second it was entered.
+  - P3b: the first way back took 113 s (the end at 00:47:20 came during Apple's frames; back at 00:52:43, 3 s after my
+    thread sample and a mouse move by the owner, not separated); every later end came back in 0.3 to 3 s. FAIL for the
+    first, PASS for the rest.
+  - The mirror on Q3DM0: 4.0 frames a second, all GPU frames; each frame built five times (the plan starts at one band,
+    xenos_gld_app_gpu.c:618, and climbs 2, 4, 8, 15 bands: 4 "more bands" a frame), about 7,100 words in the fullest of 15
+    bands, 126 textures. Away from it 21.4 frames a second with 1 or 2 bands.
+  - P5 PASS (one process), P6 PASS (q3config 29fc3df1 unchanged, 0 root files, install removed), P7 PASS (HEALTH PASS
+    01:09, WindowServer 75 unchanged). P4 PASS by the owner's word (01:06:55: "Sound, keys and mouse work fine"). No kernel refusal, no failed submit.
+  - The GLD log reached its 20,000-line limit at 00:56:07; the kernel's lines are the record after it.
+- **Records:** gpu-work/row201 (GLD log, console without a key line, kernel lines, free pages).
+- **Next step** (the lead's order of 01:11; the Xbox stays on the `ft6` boot of 00:22:45 tonight, the stick's default
+  `l3t` again; nothing before 03:20, the usage window): on the host first, each its own build: (1) the band count carried
+  from frame to frame (the mirror); (2) the late way back (ask the screen status after 3 s without an answered present,
+  attach again) and the log's line limit; (3) the main menu's depth-tested drawings before a clear: (a) only if the log
+  shows ALWAYS with writes off, (b) a written plan only. Then unattended runs of the demo icon's path (timedemo) as the
+  login user with AppG only, one queue row each, criteria first, a dry run of every new script. Not tonight: a restart,
+  the stick, the second game, more processors, a kernel driver.
+
+### 2026-12-26 23:45: the menu check on `l3t` (decision 68), criteria written before the start
+
+One unattended run of `tools/gpu/q3-menu-check.sh` (frozen copy, dry run 0 ssh calls) under gpu's claim on the running
+default `l3t`: Quake 3 windowed at 640x480, its menu for 150 s, App GLD r49c (`9e0dc9be`) with the play conf without
+`fullscreen` (so `begin draw` and `depth part` on, no attach). It starts only when the screen saver runs or the keyboard
+and mouse have been idle for at least 600 s; a running saver is ended by saver-wake's pointer move. No GUI stop or restart.
+At 23:41 the owner was at the console (5 s idle, Toast installing the second game): not started then.
+
+- **M1** of the frames from the first GPU frame on, at least 90 % GPU frames (`app frame` against `app apple frame`), and
+  at least 100 GPU frames in the run.
+- **M2** no `refused`, `failed` or `app build failed` line in the GLD log.
+- **M3** the script ends within its limit (150 s plus 120 s), and Quake3 no longer runs afterwards.
+- **M4** the user's q3config.cfg equal to its copy from before, after the put-back. Whether the game rewrote it is recorded.
+- **M5** no root-owned file in the user's Quake3 folder.
+- **M6** HEALTH PASS afterwards. watch-12: any alert naming Quake3 is explained.
+- **Recorded:** the frames a second in the menu; the Apple frames by reason; whether the screen saver was on (it is
+  ended before the start, so the frames are drawn with it off); free pages before and after; the screen picture.
+- **Afterwards:** the conf, the App GLD, pfcheck and saver-wake removed. /tmp/q3's wrapper and the line buffer stay in
+  /tmp until the next start, and the GLD log stays in /var/tmp.
+- **RAN attended 2026-12-27 00:05:56 to 00:09:10** (the owner's "Run the quake menu check", noted 00:05:31; `gpu-work/menu-1227-0005`):
+  **M1 FAIL**, M2 to M6 PASS. The game found no pixel format ("Could not initialize OpenGL", 00:06:16) and drew 0 frames.
+  The owner saw the game's error box until the kill at 00:09. q3config was equal (29fc3df1); HEALTH PASS.
+  - In the GLD log, Apple's own GLDriver (md5 unchanged) answered differently from every earlier App GLD run: CGL's display
+    mask 0x40 against 0x70, 0x400 against 0x200 in its version and renderer info, and 1 pixel format against 3.
+  - H1: the display state changed tonight (the second game's install and its crashed first start). H2: today's build.
+  - The separating pfcheck runs (decision 69, 00:19:45 to 00:19:57, no game): (a) Apple's renderers alone "context made";
+    (b) r48h (b76fbac8) and (c) r49c (9e0dc9be) "pixel format NOT FOUND", the same answers from Apple's GLDriver. So
+    **H1**: the display state that the second game's start left (it switched to 1280x720 and back, by the kernel's lines and the
+    owner's word), not the build. The menu check itself switched no mode (its full-screen fallback found no mode).
+  - **Corrected 2026-12-27 00:38 (decision 70): H1 is wrong.** b76fbac8 and 9e0dc9be are both the App variant
+    (GLDriverXenosApp, on GLRendererFloat: 0x400, one format, none for a window); AppG (on Apple's generic GLDriver: 0x200,
+    three formats) made a context as the user and as root. The display state had nothing to do with it.
+- **Since:** q3-play-stage.sh checks the pixel format with the renderer folder before it puts the icons down (5d13ac7).
+  App GLD r49e (be78b569: r49c with gpusys's libxenos 97851b0) PASS on the host. r49's test-raster: PASS, 423,534 checks.
+- **Next step:** the lead's answer on the separating test; row 201 on `ft6` with r49e (the staging check first); after a
+  fresh boot, H1 would be cleared.
+
+### 2026-12-26 22:30–23:30: why the play start of 12-15 failed; r49 (the menu on the GPU), r49b; row 201
+
+- **The cause** (both games' GLD logs, still in the Xbox's `/var/tmp`, copied to `gpu-work/lead-q3-play-2026-12-15/`;
+  the beacon's process count shows one game at a time):
+  - **Play icon** (pid 8774): every menu frame an Apple frame (reason XR_CLEAR, 2.4 a second in the 640x480 window).
+    The menu draws 2D before its first clear, and that clear is the depth of the 3D banner's viewport only. No GPU
+    frame, so no full screen. At 52 s a `vid_restart` with `r_fullscreen 1`: no 640x480 mode on this screen, and
+    Quake's GLimp has no windowed fallback ("Could not initialize OpenGL"). Nothing switches by itself: the G5 sat 3
+    minutes in the menu without it (a fresh settings folder), and row 170 sat 90 s; id's Mac source has no key for it.
+    So it was the game's own setting (Setup > System > Fullscreen), most probably.
+  - **Demo icon** (pid 8889): 93 GPU frames and 64 presents, then "Disconnected from server" (in a demo any key or a
+    left click is Escape). Then 79 s without a frame (the renderer's reload, the Xbox paging), and the menu as Apple
+    frames in a window hidden by `hide window`. gpusys's Busy candidate is not it: no `submit refused` line.
+  - The game as root (sudo) used root's own settings folder, not the user's.
+- **r49** (`d30ba1e`): conf `begin draw` (a frame may begin at its first drawing, the picture first) and `depth part` (a
+  frame's first depth clear may be of a part; a depth-tested drawing must then lie with its scissor inside that part).
+  test-gld-app 202 checks in all four modes (15 new); raster-replay of frame 50 unchanged in modes 0 to 3, with and
+  without `depth part` (8be61c82 / 73726c5c / f1ed4ff5, 0 answers differ).
+- **r49b** (`a7f036e`, App GLD `325fc115`, decision 67): Busy or a timeout on the full screen's submit or Present skips
+  a frame instead of ending the full screen; a wait ended by a signal (0.0.6d7) waits again.
+- **The launcher** (`q3-play-install.sh`, `q3-play-stage.sh`): both confs with the two words; the game as the login user
+  on 0.0.6d6 and later; a lock against a second start; the line buffer; a failure on the game's own full-screen setting
+  told in the Terminal window. Tried on the G5 with a throwaway HOME.
+- **Row 201** (written 23:25): the owner's play by the icon on `ft6`, criteria P1 to P7; brought up to date at 23:38 for the lead's points of 22:55 (the 120 s
+  untouched start; the times without a picture with numbers, and what the owner sees meanwhile; memory recorded).
+- **r49c** (`65b0c78`, App GLD `9e0dc9be`): any other failed full-screen answer reads the screen's status and attaches
+  again when the attach is gone (gpusys's suggestion); given up only when the GPU is lost or still attached. Same host
+  results as r49b. The launcher's stop line in plain words.
+- **The command line wins:** on the G5 a settings file holding `r_fullscreen "1"` still gave a 640x480 window with
+  `+set r_fullscreen 0`, and the game wrote "0" back. The game's own switch cannot be made harmless without its files:
+  the game asks the display for the mode itself, before any GL call.
+- **The 79 s after the demo** (GLD log): no stall. The game called GL all through (the loading screen about 4 times a
+  second); only 49 textures were made, in its first half second. The same work took less than 19 s at the first start,
+  so the time went to paging (about 800 free pages). Where the memory goes is recorded in row 201 (free pages, the game's
+  resident size). The candidate: Apple's software renderer's own texture copies, which exist only for Apple frames, and
+  r49 removes those from the menu.
+- **Next step:** (1) row 201 in the sitting with the driver test (the owner's 23:06 word). (2) Before it, if the lead
+  agrees: a menu run on the default `l3t` under gpu's claim, without the full screen (`q3.sh Q3_MODE=menu` with r49b and
+  the two words), to see the menu's frames on the GPU before the owner's time is spent. (3) r49's test-raster result
+  (still running on the G5 at 23:25; earlier builds skipped it). (4) Build r49b again against gpusys's libxenos when
+  its wait-again lands. (5) The renderer reload under paging (79 s at 272 MiB) for the play after it.
+
+### 2026-12-15 20:30–21:05: r47b, the G5 reference, Apple's MP engine, r48a (the raster thread); rows 187 to 189
+
+- **r47b** (`59d44da`, row 187, PASS): the vertex read without a store and reload, the batch keys compared word by word,
+  vertex floats stored as floats. Replay hashes unchanged on both machines. In game: median 69 ms over frames 300 to 1260
+  (row 186: 73), 64 over the demo; the GLD's build 5.8 -> 4.6 ms.
+- **The G5 reference** (`tools/gpu/q3-g5-reference.sh`, decision 63 (4)): the same Quake3.app and demo in a window on the
+  G5 (Quadro FX 4500, Leopard 10.5.8): 122.4 fps; medians all 8, cl 5 to 6, rf 0, bk 2 ms. The Xbox (row 186): 68, 9, 1, 58.
+  The game's own work is 1.5 times the G5's; the frame is almost all GL path. A GL_RESOURCES folder did not force Apple's
+  software renderer on Leopard.
+- **Apple's multithreaded engine** (`tools/gpu/mp-probe.c`, decision 63 (3a)): `CGLEnable(ctx, 313)` answers 10010
+  (invalid enumeration) on Tiger 10.4.11 (8S165); enabled on Leopard. Not available here.
+- **Row 188** (PASS): the play conf as a demo (r47b, `lod gpu`, `present thread`, no `hide window`, no `times on`): 84 ms
+  over frames 300 to 1260 (predicted 80 to 86), 10.8 fps; `glsSwapBuffers` 21.4 % of the sample. Row 183 (play) is
+  re-frozen with exactly this conf (the lead's pick (a): a click must not reach the desktop under a hidden window).
+- **r48a** (`0e3ca9f`; decisions 63 (3b), 64; `docs/gpu-raster-thread-plan.md`, stage 1): conf `raster thread`.
+  - The drawings of a GPU frame are copied into a 4 MiB arena (`xenos_raster_queue`) and answered at once; one thread
+    plays them through the unchanged `xenos_raster_draw`. Clears, drawings in line, the frame's end and a context's end
+    wait for it first. A refusal found then skips the frame (`app late refusal`, counted; neither moved nor submitted).
+  - The handshake needs a full `sync` on PowerPC: with `OSMemoryBarrier` both threads slept at once on the G5.
+  - Replay, frame 50: the same answers and hashes as one thread on the G5 and the Xbox; Xbox player 17.9 ms a frame.
+  - G5: test-gld-app PASS 187 with and without the thread (63 drawings through it); no host test refuses late yet.
+- **Row 189** (r48a, row 187's conf + `raster thread`, PASS): **56 ms** over frames 300 to 1260 (row 187: 69), 52 over the
+  demo, 15.7 fps. 0 late refusals; pictures byte for byte row 187's.
+  - The thread's counts per frame: about 2,500 drawings, the player busy about 33 ms, the game thread waiting about 12 ms
+    at the drains. The 4 MiB arena was full 19 to 95 times per 300 frames (a drain in mid-frame each time).
+  - The attach ended at 53.6 s with 0xe00002e2 and was answered busy for 7.2 s before the re-attach (rows 186 and 187:
+    0xe00002c2 at about 60.5 s, re-attached in 0.2 s). Why the end came earlier, and why the way back took longer: open.
+- Full-screen line: 118 -> 117 -> 100 -> 83 -> 68 -> 64 -> **52** ms (over the demo).
+- **The 7.2 s busy after the end** was the sampler: the run script samples 60 s after the game's start for about 10 s
+  (21:02:07 to 21:02:17), the kernel's watchdog end and re-attach (the lead's kernel log) fall in it. Every frame after the
+  30th was on the whole screen.
+- **r48b** (`a09f1e0`, row 190): row 189's sample showed the game thread waiting 24 %, 15.6 % at a clear inside the frame
+  (Quake 3's second view). Such clears are now queued too; the arena is 8 MiB. Replay: the same answers and hashes on both
+  machines, one waiting drain a play instead of three.
+- **Row 190** (PASS on safety and pictures; no gain): 57 ms over frames 300 to 1260 (row 189: 56), 15.6 fps. The wait is
+  now all at the frame's end and still about 12 ms a frame: the player (34 to 37 ms a frame in the game, 18 in the replay)
+  ends about 12 ms after the game's last call, then the build (about 10 ms) runs with the player idle.
+- **The blank question** (the lead): the frame time is not tied to the blank. In row 190 the game thread never waited for
+  the presenter (0 samples), the presenter idled 80 %, and the frame times spread over 20 to 100 ms.
+- **r48c** (`fa79463`, stage 2, conf `raster pipeline`): the frame's begin (drawable, picture), end, build, submit and
+  capture run on the raster thread in the calls' order; the game thread queues them and runs one frame ahead at most. A
+  refusal or failed build found there is seen at the game thread's next call (the frame it is in is skipped too). The window
+  hide stays on the game thread (hooks.frameEnd). The queue is a ring (16 MiB); the player wakes a waiting caller only at
+  the position it needs (a signal per call had made the threads take turns: G5 player 6.3 -> 16.5 ms).
+  - Replay modes 0, 1, 2: the same answers and hashes on the G5 and the Xbox; no hang on the refused frame.
+  - test-gld-app PASS 187 in all modes (ten of ten in the pipeline; a failed build is seen up to a frame later).
+- **Row 191** (r48c, PASS): **46 ms** over frames 300 to 1260 (row 190: 57), 42 over the demo, **18.3 fps**. 0 frames
+  dropped, 0 failed builds, pictures byte for byte. In blanks (rounded): 1: 47, 2: 336, 3: 321, 4: 221, 5 or more: 35.
+  The raster thread is now the slower one (busy 40 to 50 ms a frame); the game thread waits 9 to 12 ms a frame for it and
+  copies 10 %.
+- Full-screen line over the demo: 118 -> 117 -> 100 -> 83 -> 68 -> 64 -> 52 -> 53 -> **42** ms.
+- **Row 192** (r48c, the play conf with the pipeline): 16.1 fps, 54 ms (row 188: 84), but one `app build failed` (why 4,
+  the revision check) at the quit: the raster thread built the last frame while the game thread deleted its textures.
+  **r48d** (`1518bac`): every GLD entry first waits for the queue's thread. **Row 193**: the race gone, but 66 ms: the
+  wait came about 50 times a frame, nearly all gldUpdateDispatch (the call table only). **r48e** (`6402d49`): that entry
+  exempt. **Row 194** (r48e, speed conf, PASS): 18.3 fps, 46 ms over 300 to 1260, 42 over all, 0 build failures, one
+  quiet drain (at the quit).
+- **The lead (21:4x), the owner's words:** no play run before the owner's return (row 183 parked); all Xbox time to frames
+  on the speed line; the largest expected ms first, replay-proven, rows unattended.
+- **Next step:** the raster thread is the limit (busy 40 to 50 ms a frame; in the replay draw 18 + build 10 on the Xbox).
+  Candidates by expected ms: (a) the build (about 10 ms) on a third thread (the third processor's spare time), a second
+  queue stage; (b) the cache loss in the game (draw 33 ms against 18 in the replay); (c) cheaper copies on the game thread
+  (10 %). **Measured in row 194** (medians, frames 300 on): the build on the raster thread 5.2 ms (`app gpu times`), so
+  the drawings take about 35 to 40 ms of its 40 to 50 (the replay: 18 ms for the same frame's drawings on the Xbox). The
+  game thread: 23.3 ms from a frame's first call to its end, 11.9 ms before the first call, 11.1 ms in the end's call (the
+  wait for the raster thread). So (a) moves only about 5 ms; the drawings' 35 ms are the target: their profile in row
+  194's sample.txt (the raster thread's leaves), then the cache loss or a split of the drawings over two threads.
+  **Row 194's raster thread** (Thread_1303, 854 samples, self time): xenos_raster_draw 16.5 %, **xenos_texture_read 11.5 %,
+  xenos_texture_check 3.6 %, memo 1.5 % (textures about 17 %)**, mach_msg_trap 9.1 % (the build's submit), putVertex 8.4 %,
+  xenos_raster_read_vertex 4.9 %, stripsTake 4.8 %, grid 4.3 %. First cut: the texture read per drawing (keep a texture's
+  result while its container's revision is unchanged), replay-proven.
+  **Choice by expected ms (22:0x):** (1) the largest: **two raster threads taking alternate frames** (frame N on A, N+1 on
+  B, each its own XenosRaster; the builds submitted in frame order under app_gpu's lock; the game thread up to two frames
+  ahead): the raster stage (40 to 50 ms) halves per frame, the frame then limited by the game thread (about 23 ms of work)
+  and the shared L2; expected 46 -> 30 to 35 ms. Needs first: an audit of xenos_raster's and xenos_texture's globals
+  (xenos_raster_spent, xenos_raster_texels, xenos_raster_build_*, any static scratch) and of the texture cache per frame;
+  the replay with two players (hashes the same) on the G5 and the Xbox. (2) small: the texture read and check per drawing
+  kept per unit while the container's 0x200 bytes are unchanged (a memcmp; about 4 ms). Not chosen first: the cache loss
+  (Quake's own use of the shared 1 MiB L2; no cheap lever).
+- **r48f** (`efe6441`, stage 3, conf `raster pair`): two raster threads, each with its own queue and frame, take alternate
+  frames; the ends are submitted in the order they were handed (a turn number). Replay mode 3: the same hashes on the G5
+  and the Xbox (Xbox replay 109 -> 91 ms a frame). test-gld-app PASS in all modes.
+- **Row 195** (r48f, speed conf, PASS): **21.7 fps, 37 ms** over frames 300 to 1260 (row 194: 46), 35 over all. 0 failures,
+  pictures byte for byte, no logger alert. Blanks: 1: 78, 2: 582, 3: 247, 4: 46, 5 or more: 7.
+- **The logger's 21:47 alert** (row 193): two scans caught the present thread's flip `IOSleep` (at most a frame,
+  uninterruptible) while the game thread waited in user space; the speed line's own waits are condition waits.
+- Full-screen line over the demo: 118 -> ... -> 52 -> 53 -> 42 -> **35** ms.
+- **Row 195's game thread** (835 samples): no waiting (waitFor 0.1 %); xenos_gld_slot_enter 36 % (queue_draw 13.9 %,
+  memcpy 6.7 %, publish 4.8 %, xenos_gld_read_raster 4.6 %, gettimeofday 3.7 % from `times on`); Quake's interpreted VM
+  (VM_CallInterpreted) 24 %. A batched publish (32 entries a barrier pair) was tried by replay: the game thread's work
+  5.5-5.75 -> 6.2-6.3 ms, dropped (not committed).
+- **Row 196** (r48f without `times on`, PASS): 21.7 fps, 36 ms over 300 to 1260, 34 over all.
+- **Next step:** the game thread is the limit. Driver side: the copies into the queue (queue_draw 13.9 %: vertex spans
+  and container copies). Game side (asked of the lead first): Quake's VM runs interpreted (24 %).
+  Checked (22:2x): the copies are near their minimum: a texture container is read up to 0x1f4 of its 0x200 bytes (level
+  11's picture word), the state structs are about 300 bytes, a vertex 64 bytes; memcpy is 6.7 % of the game thread with
+  Quake's own share in it. Each driver cut left on the game thread is worth a few percent; the VM is 24 %.
+- **Quake's VM (decision 65, the lead: one row with the compiled VM):** not run; the console of row 196 says why it
+  interprets: the game first loads native code (`ui.bundle`, `cgame.bundle`: "Error loading dll: No such file or
+  directory", not in this installation), then the QVM files, and this Mac build has no PowerPC code generator
+  ("Compiled VMs not supported on this platform"). `+set vm_* 2` would change nothing. Native bundles would be a download
+  (the owner's OK). The 24 % stays the game's.
+- **r48g** (`bf83bdd`): the slots' clock read every 32nd call, the app's find() without its lock for the last context,
+  lwsync before `written`. **Row 197** (PASS): **22.9 fps, 34 ms** over 300 to 1260 (row 196: 36), 32 over all. find and
+  the clock gone from the game thread's sample (4 % -> 0.2 %); publish unchanged (lwsync no gain). One logger UWAIT
+  (22:31:01 to :11, mid-demo, no pause in the GLD log): the present thread's flip IOSleep, as row 193.
+- Full-screen line over the demo: 118 -> ... -> 42 -> 35 -> 34 -> **32** ms.
+- **r48h** (`01bb01b`): the queue's publish without its second sync (the player's sleep a 1 ms timed wait). **Row 198**
+  (PASS, no gain): 22.7 fps, 34 ms over 300 to 1260, 32 over all. publish 5.1 -> 1.8 % and the GLD's per-call share
+  31.6 -> 26.5 % of the game thread, but the frame time unchanged; the game thread waits 1.2 % now: the game thread and the
+  two raster threads are about balanced on the three processors (the presenter and Quake's sound share them).
+- **Stopped for the night 22:4x** (the lead's orders: stop cleanly when the gains run out; the Xbox is shut down
+  tomorrow). The speed line: `raster pair` on r48h, 22.7 to 22.9 fps on the full screen (row 188's play conf: 11.9).
+- **Next step:** (1) for the owner's return: the play row (183) re-frozen with r48h, `raster pair`, `present thread`,
+  `lod gpu`, without `hide window` and `times on` (row 192's lesson: run it as a demo first). (2) The next speed lever is
+  the balance on three processors: a profile of all threads together (the sample of row 198 has them) to see which
+  processor is the limit; Quake's VM (24 %) is the game's (no compiler in this build, no native bundles). (3) For
+  `gpusys`: the flip IOSleep as an interruptible sleep (three logger alerts tonight, none a stall). (4) The branch for
+  the lead: r48a to r48h, with rows 189 to 198.
+
+### 2026-12-15 18:39–19:11: Quake 3 on the whole screen (r46v, r46w; rows 177, 178)
+
+- **Row 172** (gs1, r46r): frames identical, 125 ms. band_share did not get cheaper (104 samples): its `exp2` and `fmax` are
+  library calls on the PowerPC. **r46u** (`71a786e`) makes the bounds once per drawing and drops `fmax`.
+- **fs-probe on the Xbox:** two renderers, neither offers full screen. So the game stays windowed for Tiger, and our GLD
+  puts its own frame on the screen (the lead, decision 56).
+- **r46v** (`eca5b14`, `dfabff3`): conf `fullscreen N`. At the N-th GPU frame the App GLD attaches through XenosGPU 0.0.6d5's
+  full-screen attach (gpusys). After that, each GPU frame is handled like this:
+  - The GPU copies the frame (libxenos 2D, bilinear) to 1440 x 1080 in the middle of the screen, with black at the sides,
+    into the attach's back buffer.
+  - Present then shows it, with that copy's fence.
+  - The window lock and the CPU copy are gone.
+- **Running as root:** the attach is root-only in 0.0.6d5, so q3.sh's `Q3_ROOT=1` (`ac08e4e`) runs the game as root with
+  the user's HOME. The game ends itself (`+set nextdemo quit`).
+- **Row 177** (ft3, r46v): the attach and the status 2 (shown) were seen, with 900+ full-screen frames and no failure. The
+  median is 117 ms against 125 over the same frames. The pictures were not shown: the capture read the window.
+- **r46w** (`b014934`, `527b30b`):
+  - After a watchdog end (0xe00002e2, 0xe00002c2) the GLD attaches again (gpusys's advice).
+  - On the whole screen, the capture reads the GPU picture shown.
+- **Row 178** (ft3, r46w): PASS, all seven criteria.
+  - A 5 s stop of the game gave one end and one attach again, then the game ran on in full screen.
+  - Frames 20, 50, 80 byte for byte the same.
+  - The demo ended by itself: 1260 frames, 169.9 s, median 118 ms.
+- **Row 179** (the owner watches) is written and dry-run; it waits for the lead's GO.
+- **Row 180** (ft3, in the window): base r46q against r46w.
+  - Median 132 against 125 ms; the whole demo 191.6 against 178.0 s; the pictures byte for byte the same.
+  - band_share fell only from 106 to 81 samples: the bounds were kept per drawing, and Quake 3 makes ~1,400 small drawings a
+    frame.
+  - The recording first replayed with every textured drawing refused: its header lacked the border settings. Recordings
+    are now version 2 (`5008e9f`), and a version-1 recording takes `RASTER_REPLAY_BORDER`.
+- **r46x** (`6b34d22`): the frame's drawings share the band bounds and the memo's exp2 (a cache in the raster, reset per
+  frame), and the texture check runs once per drawing.
+- **Row 181** (ft3, r46x, in the window): PASS.
+  - Median 122 ms; band_share 52 samples, exp2 0.
+  - On each recording, r46w's code and r46x's give the same hashes.
+- **Where a full-screen frame's 118 ms go** (row 178's timers, row 181's profile):
+  - The game's own work: about 10 ms. Per-call hooks: about 50 ms (the raster about 40). Frame end: build 9, GPU wait 10,
+    copy and present 11.6 ms. Apple's swap: about 20 ms in the window (a wait on WindowServer). The rest: about 10 ms.
+  - 30 fps is not reachable by cuts like tonight's. It needs a pipelined frame end, the swap skipped, and the raster
+    lighter or on another processor.
+- **Decision 61** (the lead) orders three conf words, off by default, each measured alone: `lod gpu`, `noswap`, the
+  present on a helper thread (after gpusys's answer).
+- **r46y** (`3c602f8`): conf `lod gpu`. A mipmapped texture the GPU's chain can take is drawn with it, with no CPU level
+  choice and no band count. Recordings are version 3.
+  - Replay of frame 50 on the G5: calls 8.3 -> 6.5 ms, batches 262 -> 49, 0 answers differ. The level choice is only a
+    quarter of the raster. My estimate on the Xbox: 9 to 12 ms.
+- **noswap:** the wait is `glsSwapBuffers` -> `CGSLockWindowRectBits` (libGLSystem), inside Apple's `CGLFlushDrawable`.
+  Neither `__interpose` (queue 117) nor a flat namespace (row 131) works on Tiger, and no binary imports the name, so
+  there is no pointer to patch. Row 182's samples show first whether the wait is there on the full screen.
+- **Play mode:** q3.sh `Q3_MODE=play` (`ba0e45e`); the run is frozen as `frozen/q3-play`.
+- **Rows 182 to 185** (ft3, on the whole screen, unattended; the owner watched 182: "The demos looked awesome."):
+
+  | Row | Build and conf | Median | Demo |
+  | --- | --- | --- | --- |
+  | 182 a | r46y, default path | 117 ms | 169.7 s |
+  | 182 b | `lod gpu` | 100 ms | 141.0 s |
+  | 184 | `lod gpu`, the game hidden at 30 s | 83 ms | 120.2 s |
+  | 185 | r46z `present thread` added | 68 ms | 101.9 s, 12.4 fps |
+
+  - `lod gpu` also cut the command build from 4.0 to 0.3 ms and the GPU wait from 10.1 to 6.1 ms: 262 batches became 49.
+  - The hide removes Apple's window-lock wait: `glsSwapBuffers` fell from 167 samples to 2. But it takes the keyboard from
+    the game, so it is a measuring step, not a play setting.
+  - Pictures: below row 48, frames 20/50/80 of rows 184 and 185 are byte for byte the same as row 171 k's exact path. All
+    the differences lie in rows 2 to 46: `com_speeds`' timing text in the console lines.
+  - 0 refusals and 0 CPU fallbacks in every run. Each run had one attach end (`e00002c2`, about 36 s in) and a re-attach.
+  - r46z (`f7ba2d3`): the frame's last GPU wait, the copy and the Present run on a helper thread, under gpusys's three
+    rules.
+  - The raster is now 49 % of the game's thread.
+- **Row 186** (r47a `ce96571`, conf `hide window`: the GLD orders the game's window out while shown): PASS.
+  - Median 68 ms (73 over frames 300 to 1260, as row 185); `glsSwapBuffers` 0.3 % of samples.
+  - At 45 s Quake3 was frontmost and visible: the keyboard stays with the game.
+  - The window came back at the attach's one end and went out again at the re-attach. Below row 48 the frames are byte
+    for byte row 185's.
+- **G5 against Xbox** (the owner's question, 20:2x): the same raster-replay binary (built on the G5, 10.4u SDK, md5
+  cb769b56) on the same recorded frame (frame 50, `lod gpu`, calls only: `RASTER_REPLAY_CALLS_ONLY=1`).
+  - Time for one frame's calls, best of plays: G5 6.30 ms (200 plays, twice); Xbox 19.61 ms (100 plays, twice, ft3,
+    one processor's time). The typical ratio is 3.1.
+  - Profiles: G5 `sample` 8,440 samples; Xbox Tiger's `sample` 952.
+
+  | Part | G5 ms | Xbox ms | Ratio | Xbox ms above 3.1 x G5 |
+  | --- | --- | --- | --- | --- |
+  | vertex read (read_vertex, real) | 0.53 | 2.82 | 5.3 | +1.16 |
+  | state compare (memcmp) | 0.36 | 1.71 | 4.8 | +0.59 |
+  | texture state read (texture_read, keepContainer) | 0.75 | 2.66 | 3.6 | +0.33 |
+  | position rounding (grid) | 0.52 | 1.57 | 3.0 | -0.04 |
+  | raster draw, own code | 0.95 | 2.90 | 3.1 | -0.05 |
+  | strips (stripsTake, rowsFrom, vertexRows) | 0.70 | 1.96 | 2.8 | -0.22 |
+  | the rest | 0.54 | 1.34 | 2.5 | -0.35 |
+  | memory copy and clear | 0.56 | 1.09 | 2.0 | -0.65 |
+  | texture check and choice | 1.39 | 3.56 | 2.6 | -0.77 |
+
+  - What I suspect (not proven):
+    - Vertex read: a word stored and loaded again as a float (load-hit-store on an in-order core), and float-to-double
+      conversions.
+    - `memcmp`: Tiger's byte-wise libc compare of the batch keys, short and full of branches.
+    - Texture state read: loads scattered over GLEngine's texture objects (cache misses).
+  - In the game (row 186's sample, 884 samples, 68 ms median):
+    - `xenos_raster_draw` is 46.7 %, about 32 ms: 1.6 times the replay's 19.6 ms. Our data loses the caches to the game
+      and GLEngine.
+    - The rest of the GLD's hooks are 28 %, about 19 ms: the build, `putVertex`, the state reads, `mach_msg`.
+      `gettimeofday` for `times on` is about 3.8 %, about 2.5 ms.
+    - Outside our hooks (the game, GLEngine): 25 %, about 17 ms.
+  - So the per-function excesses together are only about 2 ms. The larger potential is the 12 ms the raster loses inside
+    the game (working set, cache), the 3.6 ms of texture check and choice per drawing, and `times on` in play.
+
+### 2026-12-15 17:10–17:50: r46r, r46s, the frame recorder, fs-probe, the one-GLD plan (decision 56)
+
+- **Where the hooks' time goes** (row 171's run k, 892 samples): xenos_raster_draw 345. Of those, band_share 102 (bandAt 76),
+  choose_w 50, stripsTake 38 (finestPlan 18), read_vertex 17, memcmp 14, grid 13, choose_chain 12, texture_read 12,
+  chainEntry 11. Outside it the frame end dominates: the copy 93, kernel waits 59.
+- **r46r** (`02cb0ad`): decision 41's band counted with squared bounds made once per triangle, no square root or log2 per
+  point. The same share as r41 on 200,000 of 200,000 random host triangles; test-raster's output is HEAD's.
+- **r46s** (`43b9986`, `078c2b3`, `60710bd`):
+  - A drawing's texture is chosen once (a memo). Per perspective triangle, only rho squared is compared with 4^(c − bias); the
+    full rule runs within a relative 1e-9 of the bound.
+  - The finest band plan is kept for the frame.
+  - The texture table entries are found once per drawing.
+  - Host: the memo is equal to choose_w and choose_chain on 400,000 of 400,000 triangles; test-raster's output is identical.
+- **The recorder** (`70b81ca`): conf `record N` writes frame N's raster calls with every input and answer, big-endian field by
+  field. `tools/gpu/raster-replay` plays a recording through this tree on the host or the G5: the answers, the end's counts,
+  the built frame's hashes, and the times.
+  - G5: test-gld-app PASS 187 (record 3).
+  - The replay: 0 answers differ, with the same hashes on the G5 and on this computer.
+  - For host work while the Xbox is off.
+- **fs-probe** (`4d994b9`): the renderers that offer a full-screen format for the main display. On the G5: the ATI renderer
+  yes, the generic one no. The Xbox's answer comes in row 172.
+- **docs/gpu-one-gld-plan.md** (`0b187cc`): one GLD for the display and programs, chosen at load. A plan only.
+- **Queue:** rows 172 (r46r with fs-probe) and 174 (r46s with `record 50`) are written and dry-run. Row 173 is gpusys's
+  full-screen sitting: my 173 was renumbered 174.
+- **Was next step:** after the lead's "ROW 173 DONE": rows 172 and 174 on the gs1 boot; then host work on the recording. The
+  recording covers the per-call path (read_vertex, memcmp, grid, the rest of band_share, stripsTake), checked by equal replay
+  hashes and timed on the G5. Then the window lock in the swap and the copy.
+
+### 2026-12-15 16:43–16:59: queue 170 (gpusys's surface log on sl1): gpu's parts
+
+- **Part A** (Apple's renderer, level 2 off): Quake 3's menu windowed 90 s, then again 120 s at the owner's request; both
+  ended, q3config.cfg put back.
+- **Part B** (level 2 r19 for the session, ONE_CPU_OK under the owner's go for row 170): installed (the first try stopped
+  at Apple's settings file: the frozen copy lacked the cg-config-backup link; the folder's time put back by hand), direct
+  check exact, 0 give-ups. Chess on level 2: white window, as on 12-13 (queue 87): libGLSystem's private surface window
+  never reaches our compositor.
+- **Quake 3 with level 2 installed does not reach the App GLD:** the game loaded the display GLD (GLDriverXenosLog) as its
+  renderer; the App GLD in q3.sh's renderer folder was initialised only (0 frames); the timedemo said 56.1 fps (1,260
+  frames in 22.4 s), probably frames not drawn to the window. q3.sh's App GLD needs level 2 off, or the App GLD in the
+  display's renderer.
+- Level 2 removed and verified, next start with the cache, HEALTH PASS, GUI on software.
+- **Was next step:** the per-call hooks (57 ms of r46q's 127 ms frame), then the window lock in the swap and the copy.
+
+### 2026-12-15 15:09–16:31: queues 169 and 171: the profile, and r46q: a frame 193 -> 127 ms
+
+- **Queue 169** (r46p, gs1): Tiger's `sample` on Quake 3 for 10 s per run. 41 % of the main thread was our own
+  xenos_gld_slots_take: GLEngine's 64-word dispatch table read by 64 single vm_read_overwrite calls at each dispatch
+  update (glBegin 38 %, glClear 3.5 %), about 77 ms of a 193 ms frame, outside "hooks". What row 165 called
+  "GLEngine between the calls, about 83 ms" was mostly this.
+- **The game's drawing path:** without GL_EXT_compiled_vertex_array (not in the string, under Apple's renderer and ours)
+  id's source draws strips by one glArrayElement per vertex; `+set r_primitives 2` gives glDrawElements per batch
+  (census: strips 745 -> triangles 430): -4 % (185 against 193 ms). The extension string comes from GLEngine; from what
+  is not known.
+- **r46q** (`893e494`): a table its context read whole before is read with memcpy; a new or short table word by word as
+  before (G5 test with a guard page). Queue 171: vm_read_overwrite 40.8 -> 0.2 %; **frame (com_speeds median) 193 ->
+  127 ms (r_primitives 0), 185 -> 123 ms (2)**; 715 frames in 120 s against 454; pictures byte for byte.
+- **The split now (k, 127 ms):** per-call hooks 57.3 ms over 2,212 calls (26 µs each), GLEngine about 9.5, before the
+  first call 27.5, the frame end 31.6 (copy 13.0, wait 8.4, build 7.5); in sample: the window lock in glsSwapBuffers
+  (CGSLockWindowRectBits) 16.7 %, about 21 ms.
+- **Was next step:** the per-call hooks (57 ms: bandAt, sqrt, log2, putVertex, the texture checks per call), then the window
+  lock in the swap (21 ms) and the copy (13 ms).
+
+### 2026-12-15 14:59–15:04: queue 167 on gs1 (r46p, A2): PASS; no frame leaves the GPU, median 189 ms
+
+- **Run** on the gs1 boot of 14:40:50 (XenosGPU 0.0.6d2, 7,680 words). g = 165 f + `submit kernel`, h = g + `count on;census 50`.
+  All seven criteria PASS; 0 XenosGPU stall lines during the runs; health PASS after.
+- **A2:** depth moves 5 -> 0: f's five were bands too long. Parts per frame median 3 -> 1, build 10.4 -> 5.5 ms, wait
+  9.9 -> 7.7, the frame end's call 33.4 -> 26.9 ms. Pictures byte for byte f's.
+- **Frame (com_speeds median all):** g 189 ms, h 191, f 197.5; the mean 303.5 -> 207.1 ms (no slow frames on Apple's
+  path); 522 frames in 120 s against 370. So gs1's 2.39x cost of a full NOP batch does not show in the game.
+- **Counting (h):** 537 frames, fullest band median 2,705 words, 90 % 3,916, max 5,427; 36 over 4,096, 0 over 7,680.
+- **Census (h, frame 50):** 1,443 calls: slot 13 745, slot 18 694, clear 3, swap 1.
+- **What is left of 189 ms:** first call to end 131.6 (hooks 47.7 over 1,914 calls, GLEngine about 84), before the first
+  call 28.1, the frame end 26.9 (copy 13.0, wait 7.7, build 5.5).
+- **Was next step:** the lead's three checks of 14:57 toward GLEngine's time: the game's extension lines and the census
+  slots by name; how the App GLD receives the calls; a `sample` profile with Tiger's own tool (no Shark).
+
+### 2026-12-15 13:22–14:44: the lead's steps 1 to 4 built (r46n, r46o, r46p); queue 167 written for the gs1 boot
+
+- **1.** gpusys's `28eff66` (XenosCommandCheck, limit 7,680) picked as `b998ed0`; test-command-check asks for
+  kXenosCheckLimitWords + 1 ("batch over 7680 words") in `d9798b9`; host ASan PASS, 176 ok.
+- **2. r46n** (`6cbdbda`, `count on`): C refuses no band as too long; "app count" gives each GPU frame's fullest band; a
+  frame over one part is not built and keeps the last picture, the context stays on the GPU. Host: the 3 game frames over
+  4,096 are the 3 refused without it; the fullest band 4,210 words.
+- **3. r46o** (`85b627a`, `census N`): frame N's calls by GLEngine slot, "app census slot" per slot called.
+- **4. r46p** (`6be84e8`, `submit kernel`): the part size and C's limit from xenos_submit_words() (gpusys's `ab3fae6`
+  picked as `137ce7b`, without gs1-submit.c). The command area is 30 KiB on every path. Host test-raster: at 7,680 words
+  all 24 game frames built whole, none refused.
+- **G5 build of r46p** 13:35 to 14:41: 29 PASS lines, 0 failures; test-gld-app PASS 182 checks; appG `eab31b45…`.
+- **Queue 167** (on gs1 only): run g = row 165 f + `submit kernel`, run h = g + `count on;census 50`; seven criteria in
+  the row; frozen script dry-run with 0 ssh calls.
+- **Was next step:** queue 167 in the slot the lead names on the gs1 boot. Then, from h's census and g's split, the largest
+  part left: Apple's GLEngine between the calls (about 83 ms) and the hooks (44 ms).
+
+### 2026-12-15 13:14–13:21: queue 165 on r46m: PASS; a frame 302 -> 197.5 ms
+
+- **Run** on the boot of 08:17:13 (l3s), e with one copier, f with three; all eight criteria PASS (queue 165).
+- **Frame (com_speeds median):** (c) 302, e 213.0, f 197.5 ms (5.1 fps). f: GLEngine between the calls about 82.6, hooks 44.2
+  over 1,812 calls, before the first call 27.5 (r46l), the frame end 33.4 (copy 13.0, build 10.4, wait 9.9).
+- **Pictures:** frames 20, 50, 80 below row 48 byte for byte (c)'s in both runs; the background from the last picture in 98 %
+  of the frames, no "differs".
+- **Copy:** three copiers 33.6 -> 13.0 ms: uncached reads from three processors at once do scale (2.6x).
+- **Largest part now:** Apple's GLEngine between our calls (42 %), then the hooks (22 %).
+- **Was next step** (the lead's order of 13:14): 1. gpusys's `shared:` commit 28eff66 merged, with test-command-check asking for
+  kXenosCheckLimitWords + 1; 2. the counting mode (a frame's bands counted to its end without refusing); 3. a census of the
+  calls by name for one frame; 4. A2 (the part size from xenos_submit_words(), 4,096 without the property).
+
+### 2026-12-15 10:10–10:40: the boundary with gpusys; r46j, r46k (copy threads), r46l (the gap in "app times")
+
+- **gpusys's interface file** (`origin/gpusys/interface`) read; the boundary confirmed to the lead at 10:10: gpusys takes
+  XenosGPU, XenosAccel, the checker, and of libxenos `xenos_client`, `xenos_backend_tiger`, `xenos_types.h`; gpu keeps the
+  GLDs, `tools/gpu` and libxenos' builders; the protocol headers are shared files. Its E4 settles the band question: EDRAM keeps
+  nothing between two submissions, so no band over two submissions (withdrawn from this plan).
+- **r46j** (`fc07e9a`): r46i's G5 build failed test-gld-app's two new appleDrew checks (a context is known only from its first
+  clear, so the test now draws a frame first); the glue unchanged.
+- **r46k** (`0c3620d`) `copiers N` (1 to 3): with `copy block` the picture's copy (row 161 (c): 33.5 ms, about 37 MB/s from
+  uncached memory) is shared by block rows between the frame's thread and N - 1 threads started once; every part is written
+  before the frame end returns. The threads live in `xenos_app_conf.c`, so test-app-conf runs them (780 shared copies, the
+  parts equal to the whole for 36 sizes and orders, ThreadSanitizer quiet). Whether uncached reads from three processors at once
+  go faster is the open question.
+- **r46l** (`007be7f`): "app times" gets two words: the gap from the last frame end's return to this frame's first call, and the
+  last frame end's whole call. **Why:** com_speeds puts 292 of row 161 (c)'s 302 ms in the renderer backend (`bk`), only 8 ms in
+  the game (`cl`). Of the 302: hooks 59, GLEngine between the calls about 78 (137 less 59), the frame end's build, wait and copy
+  129, and about 36 ms unmeasured (Apple's flush, the game, Apple's work before the first call) [inferred from the log's
+  medians; r46l measures the last].
+- **What it adds up to** [inferred]: with the build's 80 ms gone (r46h), the hooks halved (r46i) and the copy split three ways
+  (r46k), a frame would be about 175 ms (5.7 fps). GLEngine's 78 ms and the 36 ms are untouched by any of it; 30 fps needs
+  them gone, which this path (GLEngine's transformed vertices through the GLD's hooks) cannot do alone.
+- **r46m** (`d3cee41`): stripsTake skips a strip the batch does not reach (emitBatch's own two tests) before copying its
+  360-byte band state; test-raster's output byte for byte r46l's.
+- **G5:** r46m built 10:43 to 11:19: 36 PASS lines, 0 FAIL; GLDriverXenosAppG `80c5ca58…`; row 165's frozen script points at
+  it, dry run 0 ssh calls. Paused at 11:20 on the lead's usage note of 10:32 (until 13:10).
+- **Was next step:**
+  1. After 13:10: queue 165 on r46m (runs e with one copier and f with three; the criteria in the row; the frozen script
+     `frozen/q3-165/run165.sh` in the session's scratch, stage-q3 first if the boot is new).
+  2. By the numbers: the hooks' remaining cost (counted emits without writing them), or the copy one frame late.
+  3. The question for the lead and the owner, with row 165's numbers: what of GLEngine's work per call could be skipped
+     (G-2's floor).
+
+### 2026-12-15 09:40–10:00: r46h (background last) and r46i (C's counting with half the emits) on the host
+
+- **r46h** (`82bced8`) `background last`: after a GPU frame the drawable holds its picture, and with rows top the resolved
+  picture in GPU memory is word for word the converted background (the same tiling and pitch, ARGB words). The glue keeps
+  two pictures and alternates; the background is read from the last one while nothing else wrote the drawable (no Apple
+  frame, no move, no Apple drawing before a clear: the new hook appleDrew) and 64 sampled pixels match; else converted as
+  before. test-raster: the background phases again from the drawable's words in the resolve's layout, the texture place
+  spoilt: 113 frames, all GL's; a fetch ignoring it fails. Saves row 161 (c)'s 80 ms of build if it holds on the Xbox.
+- **r46i** (`b8f6b57`): the hooks' 33 us a call is, by the host's profile, almost all C's strip counting: each strip's
+  batch was emitted twice and the band's own words once more per strip. Now one emit per strip, and the band's own words
+  bounded once a frame (the state emitted whole), exact only where the bound would not fit: the same decisions, test-raster's
+  output line for line; emitBatch calls 2.0 M -> 1.15 M, stripOwn 102 k -> 47.5 k.
+- **G5:** r46i building (09:56; r46h's build stopped, r46i holds it).
+- **Was next step:**
+  1. G5 r46i, then queue 165 (one run: row 161 (c) with `background last`; the frames below the text must be row 161 (c)'s
+     byte for byte; build at most 20 ms, hooks at most 50 ms).
+  2. Then by the numbers: the hooks' emit counted without writing (most of emitBatch is shader code and constants written
+     only to be counted), or the frame's build, wait and copy on a second processor (one frame late).
+  3. Frame 4's band within one submission (narrower bands, or fewer words a band). **Not** over two submissions: EDRAM keeps
+     nothing between two (the kernel's present draws into it whenever the ring is empty; gpusys's interface file, E4; the
+     lead's note of 10:03). The earlier steps naming two submissions are withdrawn.
+
+### 2026-12-15 09:24–09:36: queue 161 on r46g: the shadow was half a second; Quake 3 at 302 ms a frame on the GPU path
+
+- **Queue 161** (four timedemo runs on r46g, boot 08:17:13, HEALTH PASS 09:34:56): PASS (1) to (7) and (9); (8) FAIL as
+  written: (a) and (b) differ in the top 48 rows only, the com_speeds text; below it (a), (b) and (c) are byte for byte the
+  same at frames 20, 50 and 80. The cuts and `depth gpu` change no pixel of the scene.
+- **Quake's frame (com_speeds median):** (a) old settings 1,053 ms; (b) the cuts 771 ms; (c) the cuts with `depth gpu`
+  302 ms; Apple's renderer 781 ms. The GPU path is now 3.5 times faster than yesterday and 2.6 times faster than Apple's.
+- **Where (c)'s 302 ms go:** 137 ms from the frame's first call to its end (hooks 59 ms over 1,784 calls, so about 78 ms
+  GLEngine and the game); build 87 ms, of which 80 ms convert the background picture (307,200 texels a frame; the other
+  textures come from the cache: 70 found, 0 made); wait 9 ms; copy 34 ms; the rest (about 35 ms) Apple's flush and the
+  game's own.
+- (a)'s shadow: 507.8 ms over 808 calls a frame, 80 % of its 630.7 ms. Build 320.7 -> 86.7 ms, copy 74.0 -> 33.6 ms with
+  the cuts.
+- **Against Apple's picture** (below the text): 25 to 29 % the same, 66 to 70 % 1 to 2 off, 4 to 6 % 3 to 8 off, 0.5 to
+  0.7 % 9 to 32 off, 18 to 76 pixels above 32.
+- **`margin 8` did not take frame 4:** C refuses at the first batch that makes a band too long; a smaller margin moves the
+  refusal to a later batch (4,102 words wanted). The frame needs more than one submission in one band. Under `depth gpu`
+  such a frame moves to Apple (4 frames in (c), each written down).
+- **What 30 frames a second needs (33 ms):** the GLEngine side alone is about 78 ms today; with the hooks 137 ms. Cutting
+  build, copy and background leaves at best about 140 ms a frame (7 a second) on this path; the rest is Apple's GLEngine
+  and our hooks per call. 30 a second needs the hooks' 33 us a call cut and much of GLEngine's work bypassed. To be
+  weighed with the lead.
+- **Was next step:**
+  1. The background without conversion: when the drawable still holds this context's last GPU picture (no Apple frame or
+     move since), draw the background from that picture in GPU memory (80 ms a frame).
+  2. The hooks: where 33 us a call go (1,784 calls a frame), timed by part on the host and the G5.
+  3. Build, wait and copy of frame N on a second processor while the game draws frame N + 1 (one frame late).
+  4. Frame 4's band: split a band that is too long over two submissions in the build (C counts per submission).
+
+### 2026-12-15 07:50–08:15: queue 160 PASS (1 to 4); the owner's mark 30 frames a second; r46b to r46e on the host
+
+- **Queue 160** (the owner's look, r45c as row 159), 07:50:37 to 07:53:09: 93 GPU frames, 0 failure lines, HEALTH PASS;
+  build 319 ms, wait 7 ms, copy 74 ms, as row 159. The owner gave no words on the picture itself; the owner's words of
+  07:54:56 put the pad in Quake 3 (input's row 157) after "at least 30fps in the game". **30 frames a second on the GPU
+  path is the owner's mark for G-2.**
+- **Where a GPU frame's time goes** (row 160, by the GLD's clock about 1.05 s a frame): 630 ms from the frame's first
+  call to its end, of which the hooks 54 ms over 1,534 calls; then build 319 ms, wait 7 ms, copy 74 ms (the submit is
+  after the frame's end, outside the 630 ms). Under `depth shadow`, Apple's renderer draws the depth of every depth-
+  writing drawing (1,795 shadow calls a frame), outside the hooks' time: likely most of the 576 ms, not yet timed.
+- **Built and host-tested, all off by default:**
+  - r46b (`58a1014`) `copy block`: the tiled picture read a 32x32 block at a time in order with 8-byte loads (the copy
+    read one scattered uncached word per pixel).
+  - r46c (`e031c69`) "app shadow times": the microseconds and calls of Apple's depth drawing per frame.
+  - r46d (`5d9940b`) `depth gpu`: depth frames on the GPU with no call of Apple's for them; a move in one redoes Apple's
+    depth clear and writes "app depth move" (that frame's picture is not GL's after the move); a stencil test refused.
+  - r46e (`77618dd`) `cache N`: xenos_texture_place keeps converted levels in an N MiB area between frames, keyed by
+    the container, level, base and every level's revision, picture, size, row, format, type and client flag; the
+    drawable's picture and client storage never kept; every copy dropped when they and a frame do not fit.
+    test-texture-place (a simulated area, 4,000 frames) and test-raster (frames drawn again from the kept copies) PASS,
+    planted bugs caught.
+- **G5:** r46 PASS (its tests through test-raster); r46e's build stopped at test-raster's link (make-gld.sh did not link
+  xenos_texture_place there; fixed, `64d1bdd`), its tests before that PASS (test-texture-place 326,009 checks).
+- **r46f** (`e8df6f3`) `capture N`: the drawable's rows at frame N's end to /var/tmp/xenos-capture.<pid>.<N>.raw, the same N in
+  a GPU run and an Apple run (`enter 1000000`); tools/gpu/capture-compare.py counts pixels by their largest R, G, B difference
+  and draws where they differ. For the picture comparison of fixed timedemo frames.
+- **r46g** (`0770fe4`) `margin N` (2 to 64, default 64): C's margin per strip. test-raster compares C's count of each band
+  without the margin with the words built for it: never below, at margins 64, 8 and 2 (215 bands at the finest plan; no band
+  too long at build). Frame 4 of rows 159 and 160 (4,104 words with 64) is 4,048 at margin 8, inside one submission.
+- **G5:** r46g building (08:24; r46f's build stopped, r46g holds it).
+- **Was next step (08:15):** G5 r46e, then queue 161; then C's "too long"; then a frame capture.
+- **Was next step:**
+  1. G5 r46g, then queue 161 (rewritten for r46g, four runs: the old settings timed; the cuts with `margin 8`; the cuts with
+     `depth gpu`; Apple's renderer; frames 20, 50 and 80 captured in each and compared). It needs pfcheck staged again (the
+     Leopard sitting makes a new boot).
+  2. If the shadow is the large part: `depth gpu` with `margin 8` (no frame of rows 159 and 160 is then too long). Then the time from the first call to the frame's end without the shadow says
+     what GLEngine and the hooks cost, which decides how near 30 frames a second this path can come.
+  3. With three processors on the default since 12-14: the build, wait and copy of frame N (about 400 ms in row 160) on a
+     thread of their own while the game draws frame N + 1, the picture shown one frame late. A design step, after 161's
+     numbers. XR_MAX_BATCHES when "too many" shows.
+
+### 2026-12-15 07:30–08:00: queue 160 (the owner's look) ready; r46: the build timed by parts, two cuts behind switches
+
+- **The night:** the session stood from 01:12 to 07:30 (my turn ended after recording row 159 instead of going on with
+  G-2). Nothing ran in that time.
+- **Queue 160** (the owner's look at Quake 3's timedemo, r45c exactly as row 159) is written and dry-run (0 ssh calls). It
+  waits for the lead's "gpu: go" with the owner's words. The picture comparison of fixed frames is not in it: there is
+  no frame capture yet.
+- **r46** (`19fd66d`): "app build times" per GPU frame under `times on` (the textures, the texels converted, the vertices,
+  the commands, the time in plans given up, the builds again, the parts). Two switches, both off by default:
+  - `uploads once`: a frame built again with more bands does not convert its textures and write its vertices again;
+  - `convert tile`: 32x32 blocks are converted in cached memory, then stored in address order with 8-byte stores. The
+    GPU memory is mapped cache-inhibited (kIOMapInhibitCache), so the old path makes one scattered uncached store per
+    texel.
+  - Host PASS: the blocks are equal to the old conversion in every word (3,010 levels, all 720 combinations of format,
+    type, base and size; two planted bugs caught). test-raster's border and game phases with both cuts give the same
+    results as without them.
+- **Queue 161** (written, criteria first): the timedemo on r46, (a) the cuts off, (b) both on. It runs after the
+  morning's looks.
+- **Was next step:**
+  1. G5 r46, then queue 161; read the parts. If the textures still lead after the cuts: a texture cache keyed by id,
+     level and revision (no conversion of an unchanged level). If the commands lead: commands built in cached memory and
+     copied, and the first plan from C's counts.
+  2. A frame capture for the picture comparison: the App GLD writes the drawable's bytes at the swap of given frame
+     numbers. That works for both renderers, since both end in the drawable. Host design first.
+  3. XR_MAX_BATCHES 512 when "too many" shows. Frame 4's margin from the measured difference.
+
+### 2026-12-15 01:04–01:12: r45c on the G5; queue 158 and 159 PASS: Quake 3's frames on the GPU (G-1)
+
+- **G5:** r45c (`fc217d2`, App G md5 7b75ebbe): 35 PASS lines, 0 FAIL, 00:27 to 01:04.
+- **Queue 158 PASS** (switch-scene `0da6606`, three runs through mf.sh). Both parts give GPU frames byte for byte equal to off's
+  (0 pixels differ). Both acted (frame 0's fullest band: off 3,848 words in 8 bands, `programs shared` 3,715,
+  `constants keep` 2,462 in 2 bands). So the constants survive INVALIDATE_STATE 0x300 and the shader loads, as far as this
+  scene tells. The screen saver ran at the first try; saver-wake v2 ended it by a pointer move.
+- **Queue 159 PASS** (Quake 3's timedemo, r45c with both parts):
+  - 94 GPU frames (row 153: 1), 0 failure lines. Frame 4 was refused by C ("too long", a band wanted 4,104 words) and its
+    part moved cleanly; from frame 7 on, every frame was the GPU's.
+  - Bands 1 to 15, the fullest band median 1,949 words, batches median 144; 97 frames built again with more bands.
+  - Not faster: about 790 ms a frame, as Apple's renderer. Per GPU frame: build 320 ms on the processor, GPU wait 7 ms,
+    copy 74 ms, hooks 54 ms.
+- **Was next step (G-2, the processor's work per frame; host first):**
+  1. Measure the build's parts on the console with `times on` (a row): texture conversion, vertex writes, command
+     building, the builds again with more bands.
+  2. Likely cuts, each behind a switch, host and G5 first:
+     - on a build again with more bands, the textures and vertices are not converted again (only the syncs);
+     - the first plan from C's strip counts instead of the default plan;
+     - textures converted only when their revision changed since the last frame (a cache keyed by id, level and revision).
+  3. XR_MAX_BATCHES 512 when "too many" shows.
+  4. The owner's eye on the game: a later row, with 2 minutes' notice to the lead. The lead plans the same timedemo with
+     the owner at the television in the morning: r45c with row 159's Q3_CONF is the known-good state to return to.
+  5. The lead, after row 159, for the next game row:
+     - A picture comparison of two or three fixed timedemo frames (the same frame numbers on both renderers), GPU against
+       Apple's, with mip and GL_CLAMP edge pixels counted apart (decisions 43 d and 46 c). The row must say how depth is
+       handled (`depth shadow`: Apple keeps its own depth; the GPU's depth exists only inside a band). It needs a way to
+       capture a given frame on both runs (open: Quake's own screenshot command at a frame, or a read-back in the GLD
+       at frame N).
+     - Frame 4 (4,104 words wanted, with the margin of 64): C refuses at record time against the finest plan, whatever
+       plan the build starts from. So a first plan from C's counts saves builds, but does not change frame 4. Without the
+       margin its band is 4,040 words. What fits it is fewer words a band, or a smaller margin, sized from the measured
+       difference between C's count and the band built.
+
+### 2026-12-14 23:55 to 2026-12-15 00:30: C built; two word cuts behind switches; switch-scene; G5 r45 PASS
+
+- **C** (`9358494`): every batch is counted as it is taken, in the bands of the finest plan (32 rows), with the code
+  buildPart emits. buildPart's per-band and per-batch parts are factored out for that: bandOpen, bandClose, uploadSyncs,
+  emitBatch. A batch that would make a band longer than 4,096 words (with a 64-word margin) is refused as "too long" (reason
+  17), with the words wanted and the band, and the glue's move builds the frame taken so far. Found and fixed on the way,
+  older than r45: a drawing refused at a later triangle left its first triangles in the batches, and a move drew vertices
+  never written. xenos_raster_draw now puts the batches back. The GLD logs "app bands" per frame (bands, parts, the fullest
+  band, extra band memberships, batches, C's words wanted and band).
+- **Decision 48** (the lead, on the earlier report): seed 14001 before any game row (done: float precision); the words per
+  switch: first the GLD's own two cuts, each with a scene row, the part on against off, no word needed before; shaders kept in
+  instruction memory host only tonight (the sources name no way to select a loaded program: not built).
+- **The two cuts, each behind a configuration line, default off:**
+  - `programs shared` (`39b7ce3`): RGB and LUMINANCE batches take the RGBA program (r45 step 2).
+  - `constants keep` (`b3e051f`): the band remembers the constant image last sent and sends it only when it differs.
+    Unknown on the chip: whether INVALIDATE_STATE 0x300 or a shader load clears the ALU constants.
+  - Host, the made-up game frames: C refused 17 of 24 with both off, 3 with both on.
+- **switch-scene** (`fc217d2`): 8 x 8 textured quads switching base, mode and colour quad by quad, with the environment colour
+  held for each row; six frames through mf.sh; switch-scene.py compares two runs' GPU frames byte for byte. Built on the G5
+  (md5 5b0293d5); dry run behind the fake ssh: 0 calls.
+- **G5:** r45 (`9358494`) 35 PASS lines, 0 FAIL (test-raster PASS, 6,065 checks), 23:51 to 00:27 (test-raster takes most of
+  it). r45c (`fc217d2`) building from 00:27.
+- **Was next step:**
+  1. When r45c passes on the G5, write queue rows 158 and 159 (read the last row first), criteria first:
+     - 158, switch-scene: three runs (both parts off, `programs shared`, `constants keep`); each part's GPU frames byte for
+       byte equal to off's.
+     - 159, Quake 3's timedemo on r45c, with the parts that passed on; criteria as decision 47 (b).
+     Dry-run, claim, run from frozen copies, release, one message to the lead after each.
+  2. Raise XR_MAX_BATCHES (512) if 159 shows "too many" as the next blocker.
+  3. Shaders in instruction memory: host only (decision 48 c).
+
+### 2026-12-14 23:45–23:55: seed 14001 explained (float precision at huge coordinates); C designed
+
+- **Seed 14001:** the one drawing at 208,90 is a 32x4 INTENSITY texture with LINEAR filtering and REPLACE, s
+  CLAMP_TO_EDGE, t MIRRORED, at u -5819, v 11262 texels. A 32-bit float keeps about a thousandth of a texel there, so the
+  bilinear weights move enough to flip one 8-bit step: model 0xaf, reference 0xb0. test-raster now marks a texel too
+  close to call when moving s and t by 4 float steps (u * 2^-21) changes its 8-bit value (floatEdge, both units, only
+  above 64 texels). 472,986 such texels in all phases, printed. The picture failure is gone; one failure is left, the
+  game phase's own target (9 of 24 frames fit, at least 18 wanted).
+- **C, designed, not built:** an exact word count per 32-row strip at record time.
+  - A band's command stream is fixed by its member batches in order. Each batch's words depend only on the band's
+    previous member: the shaders loaded, the environment, the texture constants set, and the previous state.
+  - Factor buildPart's per-batch emission into emitBatch(r, m, cmd, BandState *).
+  - Keep a BandState and a word count per strip in XenosRaster (at most 34 strips at 1080 rows).
+  - In addBatch, run emitBatch into a scratch command buffer for each strip the batch (or a joined piece) reaches. When
+    a strip's words plus the band's own words (clear, begin, resolve: measured) pass 4,096, refuse with XR_TOO_LONG
+    before the batch is kept, so the move always fits. Count-only use needs no texture upload.
+- **Was next step:**
+  1. Build C as above, with a test-raster check that no frame is "still too long" at build time, and the game phase
+     reporting fits and C's refusals instead of a fit target.
+  2. Measure in the game phase where a band's words go, and cut the largest part that needs no new chip behaviour.
+  3. The G5 build.
+  4. A queue row after 156 with decision 47's criteria and measurements: per frame the bands, the fullest band's
+     words, the batches in more than one band, and C's refusals (words wanted against words there).
+  No hardware row before that.
+
+### 2026-12-14 23:35–23:45: decision 47; the shader sources; RGB batches on the RGBA program; seed 14001 not r45's
+
+- **Decision 47** (the lead, 23:21): B with C as backstop, XR_MAX_TEXTURES 256, r44's naming kept, A not built, the
+  kernel limit untouched tonight. The next Quake 3 row may run once host and G5 pass. Criteria first: no unnamed failure
+  line; a named texture-revision line, or any other named line, ends hardware rows again. The row measures B per
+  frame: bands, the fullest band's words, batches in more than one band, and C's refusals (words wanted against
+  words there). My estimate, sent: B alone does not fit game frames, so cut the words a batch first.
+- **The sources** (Xenia's command_processor.cc and register_table.inc, read as text; Mesa's a2xx pages not found):
+  - IM_LOAD_IMMEDIATE dword1 is start << 16 | size in dwords; Xenia asserts start == 0.
+  - Nothing selects a program already loaded: Xenia keeps one active VS and one active PS, each set by a load.
+  - Xenia's INVALIDATE_STATE reads its mask and does nothing.
+  - So "loaded once, selected by place" is not named: not built.
+- **r45 step 2 (host):** batches with RGB or LUMINANCE textures take the RGBA program in MODULATE, DECAL, BLEND and ADD.
+  Their texel alpha is 255, and GL 2.1 tables 3.21 and 3.22 then agree. Not REPLACE, and not at a black clamp-to-halfway
+  edge. It cuts shader switches in Quake's mix, but the test's game phase is unchanged (9 of 24 fit). Also fixed: since
+  r42, test-raster wrote past gTexClamps[3] for clamp mode 4.
+- **Seed 14001's 4 pixels** (1 to 2 steps off) are the same with culling off and the whole frame in one band (a scratch
+  build with a large buffer and the checker skipped). They come from the model against the reference in a heavily
+  overlapped frame, not from r45. Open, as seed 13021.
+- **Was next step:**
+  1. Seed 14001, the trace so far (a scratch build that prints the reference's writes at 208,90): one drawing only.
+     It is source b0b0b0b0, blend SRC_ALPHA / ONE_MINUS_SRC_ALPHA, over the clear colour 573327b2, not marked unsure
+     (no texel edge, no tie, no alpha test). Reference 89 86 b1, model 88 84 b0: the model is 1 to 2 lower in every
+     channel. Solved backwards, the model's result is exactly the blend of a source 0xafafafaf (reference 0xb0b0b0b0); both
+     blends are the same 8-bit math (blendChannel, blendRef). So the difference is one step in the fragment colour:
+     texture filtering or the program, not the blend. Next, print that drawing's mode, filter, texel values and
+     coordinates on both sides (the model's sampleGL/runProgram, the reference's texel). Find whether the reference
+     should mark it unsure (a texel-weight tie under the hardware's filter precision) or one side is wrong. Then fix
+     it, so test-raster can pass.
+  2. Measure where a game-phase band's words go (shader switches, constants, textures, state) and cut the largest
+     part that needs no new chip behaviour.
+  3. C, the backstop: a record-time word estimate per 32-row band, refusing cleanly (XR_TOO_LONG).
+  4. G5 build.
+  5. A queue row (after 156) with decision 47's criteria and measurements.
+  No hardware row before that.
+
+### 2026-12-14 23:15–23:35: the lead's night order renewed; r44 on the G5; r45 in progress (more bands), not finished
+
+- **r44** on the G5 (`d8efe68`, md5 a466efca): 35 PASS lines, 0 FAIL.
+- **Row 153 explained (host):** buildPart's other ways to give 0 are ruled out from the log and the code (the background
+  path sets the clear; texture room logs its own line). What is left: a band longer than one submission (most likely),
+  or a texture revised mid-frame. Words a batch: about 20 when nothing switches; about 150 with a shader switch (load
+  62, constants 66: a whole group of 16, as the 2D path was proven); 8 for a texture constant; 2 for a wait.
+- **Proposal sent to the lead (23:16), no answer yet:** B, more and smaller bands when a band does not fit, each band
+  building only the batches that reach its rows; C, a clean refusal as backstop; XR_MAX_TEXTURES 64 to 256.
+- **r45, uncommitted work, then committed as WIP (see git):** xenos_raster_plan (one plan for the build and the copy),
+  xenos_raster_more_bands (twice the bands, down to 32 rows), per-band culling by the batch's vertex rows; the GLD
+  restarts the frame with more bands on BAND_OVERFLOW (the picture's memory and address checked again).
+  XR_MAX_TEXTURES 256. test-raster: a "game's frame" phase (640x480, 300 to 449 local drawings, 120 texture ids).
+- **Found:** the test model kept EDRAM tile owners across a re-plan (fixed in the test). With local drawings, 9 of 24
+  game frames fit and are compared; one has 4 pixels 1 to 2 steps off (seed 14001, not explained); 15 are still too
+  long at 15 bands. More bands alone do not carry a game frame when nearly every batch switches texture, state or
+  shader. test-raster FAILS (2 failures, both in this phase); not built on the G5; never on the hardware.
+- **Was next step:** (1) Find seed 14001's 4 pixels (a tie the reference does not mark, or a culling error: compare with
+  culling off). (2) Cut the words a switch costs. Ideas, unproven on the hardware: no constants reload when the
+  environment is unchanged; fewer shader variants (RGB against RGBA by the fetch constant's swizzle, named in Xenia);
+  shaders kept in instruction memory. Each needs a console check, so it goes to the lead first. (3) C, the backstop:
+  refuse a frame at record time when a band cannot fit even at 32 rows, so no failure line comes. No hardware row
+  before the lead's decision and a passing host and G5 build (night stop rule).
+
+### 2026-12-14 22:38–23:15: queue row 153 (Quake 3 on r43), the stop rule, App GLD r44
+
+- **Row 153** (r43, the owner at the console, from 22:56:21): the XT_BORDER refusal is gone. Frame 4 is now refused
+  with XT_LEVELS. On the way, two failure lines: "app build failed 0 1" and "app move failed". The drawings recorded
+  before the refusal were moved to the GPU, the build gave nothing for the frame's one band, and the context went back
+  to Apple's renderer. HEALTH PASS, wired 10,339. Under the night's stop rule, gpu's hardware rows stop until the line
+  is explained (one message to the lead, 22:59).
+- **Likely causes, both capacity limits:**
+  - A band longer than one submission: 4,096 words; a part ends only between bands (xenos_raster.h says so). Frame 4
+    had about 729 calls on slot 0x12, against frame 3's 137.
+  - XT_LEVELS: textureEntry and chainEntry refuse past XR_MAX_TEXTURES (64) a frame.
+- **r44** (`d8efe68`): the line names its cause and its counts: band, bands, why (XR_BUILD_*), the first batch that did
+  not fit, batches, textures. Host: test-raster PASS; the bands too long are named BAND_OVERFLOW, and one overflowed
+  after 41 textured batches (about 100 words each). The G5 build runs.
+- **Was next step:** tell the lead r44's G5 result, and propose one diagnostic row (as 153, on r44) to read the line's
+  numbers. That row needs the lead's word under the stop rule. The fix is a design choice for the lead: a band over
+  several submissions (the EDRAM is not kept between submissions: another client may use it), smaller bands with
+  batches culled to their rows, fewer words a batch, and more than 64 textures a frame.
+
+### 2026-12-14 22:28–22:36: decisions 45 and 46, queue row 151, App GLD r43
+
+- **Decisions 45 and 46** (the lead): row 150's (3) is judged against the G5 (section 11), and passes. `border gpu`,
+  GL's rule, is the App GLD's edge rule; no clamp-to-edge variant. In game rows, the pixels of GL_CLAMP drawings within
+  one texel of an edge are counted apart.
+- **Row 151** (Quake 3 on r42 with `border gpu`): 1 GPU frame again, and frame 4 still refused XT_BORDER. 0 failure
+  lines, HEALTH PASS, wired 10,304.
+- **The cause:** Quake 3's lightmaps are RGB. For an RGB base GL turns the black border into (0, 0, 0, 1), and r42
+  compared that with the hardware black (alpha 0). The fragment program never reads the texel's alpha for RGB and
+  LUMINANCE (stage's rgbBase), so **r43** (`8154ba1`) compares only R, G, B there. Host: test-raster PASS, 837
+  GL_CLAMP drawings taken (was 816); test-texture and test-fragment PASS. The G5 build runs.
+- **Was next step:** after the G5 build passes, write its md5 into queue row 153 (Q7, Quake 3 on r43; input has row 152).
+  Dry-run it from scratchpad/frozen/q3-153, run it in the slot the lead names, and send the lead one message. Then
+  decision 43(d) on the host (the model takes the chip's level rule), then the owner's eye on the game, with 2 minutes'
+  notice to the lead.
+
+### 2026-12-14 22:25–22:30: queue row 150 (GL_CLAMP on the GPU) and the G5's reference
+
+- **Row 150** (r42, `border gpu`, l3s boot of 21:11:22): the GPU's three frames are within 1 of GL's GL_CLAMP rule
+  everywhere. The hardware black has alpha 0 (the alpha-test frame drew GL's own 3,072 edge and 144 corner pixels).
+  0 refusals, 0 failure lines, HEALTH PASS, wired 10,241. Apple's generic renderer (the control) is off GL's rule at
+  the edges and corners, up to 81 off (192 under the alpha test). My own fallback said to judge the GPU against Apple's
+  frames, so (3) is with the lead.
+- **The G5** (Quadro FX 4500, clamp-edge in an FBO, `11e74d7`): within 1 of GL's rule, and within 1 of the Xbox GPU.
+  A real Mac and the Xbox agree; Apple's software renderer on Tiger is the odd one.
+- **Was next step:** row 151 (Quake 3 on r42 with `border gpu`) when the lead decides on row 150's (3) and names a slot.
+  It runs from the frozen copy scratchpad/frozen/q3-151 (Q3_OUT=q3-151, Q3_APP quoted '~/osx360-build/gpu/r42-out/
+  GLDriverXenosAppG', md5 23319a8b). Then decision 43(d) on the host (the model takes the chip's level rule), and
+  counting the GL_CLAMP edge pixels apart in game rows if the lead agrees. Then the owner's eye on the game, with
+  2 minutes' notice to the lead.
+
+### 2026-12-14 21:50–22:25: App GLD r42, GL_CLAMP with a linear filter on the GPU (host and G5)
+
+- **r42** (`b8c774d`): "border gpu" (or "gpu-opaque") sends GL_CLAMP with a linear filter to the fetch constant's clamp
+  mode 4 (Xenia's kClampToHalfway). It does so when GL's border colour, converted to the texture's base (GL 2.1 p. 176),
+  is white or the hardware's black. Default cpu. Xenia does not name the hardware black's alpha, so "gpu" takes it as 0
+  and "gpu-opaque" as 1. The model and test-raster's reference know mode 4. The reference now converts the border to
+  the base (before, it took the raw RGBA).
+- **Host and G5:** test-raster PASS, 3,678 checks: 816 GL_CLAMP drawings in 178 frames, compared with GL's reference.
+  test-texture, test-fragment, test-gld-app and test-app-conf PASS. The G5 build (`23319a8b`) has 35 PASS lines and
+  0 FAIL. Fixed on the way: an alpha-tested texel on a level boundary now marks its pixel unsure before the test.
+  Seen once and not chased: seed 13021 under the old generator, one pixel 2 off in alpha after four GL_BLEND layers.
+  That frame had no GL_CLAMP drawing.
+- **clamp-edge** (`9d2805d`, G5 `e9664e13`): the console scene. It has three kinds of frame: black border, black
+  border with the alpha test, and white border. The alpha-test frame tells the black's alpha from the picture (self-test:
+  3,072 edge pixels drawn against 30,720). mf.sh runs either program (MF_NAME). Dry run: 0 ssh calls.
+- **Queue rows 150 (C1, the scene) and 151 (Q6, Quake 3 on r42 with the border line row 150 picks)** are written with
+  their criteria. Never run on the hardware yet.
+- **Was next step:** row 150 when the lead names the slot (after input's row 149). Run it from the frozen copy
+  scratchpad/frozen/c1-150 with MF_APP and MF_BIN quoted as '~/osx360-build/gpu/...' (the G5's home). Then row 151 with
+  the border line that row 150 picks. Then decision 43(d), the model taking the chip's level rule, and the owner's eye
+  on the game (2 minutes' notice to the lead).
+
+### 2026-12-14 21:20–21:47: decisions 42 and 43, the G5's reference, rows 147 and 148
+
+- **Decision 42** (the lead): the band's share is reported, not a gate; the gate is the calibration scene. **Decision 43**
+  (21:33): the gate is the interval GL allows for rho, with the G5's GPU as the reference.
+- **The specification's text** (GL 2.1, section 3.8.8, p. 174, the Khronos PDF, read as text only): rho may be replaced
+  by f, continuous and monotonically increasing in each derivative's size, with max(m_u, m_v) <= f <= m_u + m_v,
+  m_u = max(|du/dx|, |du/dy|). The level rule (3.27) and c = 0 for LINEAR_MIPMAP_NEAREST (3.8.9) are as the analysis had.
+- **mip-floor** (`71650b7`, `8791a45`): a third pose (rolled 45 degrees), twelve frames, the control per pose
+  (`enter 3`), decision 42's and 43's numbers per frame. Self-test PASS: a chip at either bound of the interval is 0
+  outside it.
+- **The G5's GPU** (Quadro FX 4500): outside the interval by more than 0.05 on 0.045 %, 0.145 %, 9.181 % of the floor
+  pixels (poses A, B, C). At 45 degrees it switches at GL lambda k - 0.05, beyond the interval's top. A real Mac fails a
+  0.1 % gate on two poses; told to the lead.
+- **Row 147** (21:39, PASS): the Xenos takes the mip chain; 0 pixels of a wrong colour; outside the interval by more
+  than 0.05 on 0.000 %, 0.003 %, 0.029 %; a steady early switch (about k + 0.42, k + 0.28 to 0.36 at the top levels),
+  no scatter. Apple's renderer: 0.000 %, 0.007 %, 0.728 %. GPU frames 22.3 to 23.4 ms.
+- **Row 148** (21:43, FAIL on (1)): Quake 3 with `mipmaps gpu`: still 1 GPU frame, but the refusal moved from
+  XT_PERSPECTIVE to XT_BORDER: GL_CLAMP with a LINEAR filter.
+- **Was next step:** (1) GL_CLAMP with LINEAR filtering on the GPU: the fetch constant's "clamp to halfway" mode and its
+  border colour (Xenia's `xenos.h`), off by default, with the host model and the reference; a calibration scene on the
+  console (a clamped texture's edges against Apple's renderer) before Quake 3 again. (2) Decision 43(d): the host model
+  takes the chip's measured level rule. (3) The owner's eye on the game. (4) The timed Chess row; the edge rows of 136
+  and 138.
+
+### 2026-12-14 20:55–21:20: decision 41 (the lead's yes to "mipmaps gpu"), mip-floor, r41
+
+- **Decision 41** (the lead, 20:33): yes to `mipmaps gpu`, with five conditions. (1) It is off by default. (2) Only
+  *_MIPMAP_NEAREST. (3) The band near a level switch is counted. (4) The chip's own level choice is measured first.
+  (5) In the game, the owner's eye judges.
+- **(2):** Quake 3's console says `texturemode: GL_LINEAR_MIPMAP_NEAREST` (rows 139 and 141), picmip 1.
+- **(3), a problem put to the lead (20:57):** on a perspective floor, GL's exact lambda alone puts about 10 % of the
+  pixels within 0.05 of a switch, so the 5 % threshold fails on any scene. Proposed instead: gate on the measured
+  disagreement from (4).
+- **r39 G5 fix** (`93736d3`): the first G5 run of r39 failed test-texture with 26 FAIL lines.
+  `xenos_texture_choose_w` never wrote r39's new choice fields, and a byte comparison saw stack garbage (zero on this
+  computer). It now clears the choice first.
+- **mip-floor** (`9542ac9`, `94c8a7a`; for (4)): a GLUT floor whose nine levels are each a flat colour,
+  LINEAR_MIPMAP_NEAREST, two poses.
+  - Frames 1 and 2 are Apple's renderer, as the control; frames 3 to 8 are the GPU's.
+  - `mip-floor.py` compares the level each pixel shows with GL's exact lambda. Its self-test measures shifts of 0.10
+    and 0.07 exactly.
+  - `mf.sh` runs it on the Xbox; its dry run makes 0 ssh calls.
+  - The floor is a trapezoid inside the frustum, so nothing is clipped.
+- **r41** (`fb17ed4`; for (3)): "app band" after each GPU frame that drew from a chain: chain pixels, and per mille
+  of them near a switch. It is estimated at n² sub-triangle centroids per triangle. Over 21 million pixels of random
+  perspective triangles it reads 8.38 % against 8.33 % counted per pixel; each block of 50 triangles is within 1
+  point.
+- **Was next step:** (1) r41 and the new mip-floor on the G5. (2) When the lead says the Xbox is free (the network
+  sitting, then the new `l3s` boot): the mip-floor row (condition 4), then Quake 3 with `mipmaps gpu` (row 141's
+  configuration plus `mipmaps gpu` and `times on`), for the band and the GPU frames. (3) The owner's eye on the game
+  (condition 5). (4) The timed Chess row, and the edge rows of rows 136 and 138.
+
+### 2026-12-14 20:28–20:55: row 141 (r38 on Quake 3), r39 (the GPU's mip chain) on the host
+
+- **r38 on the G5:** `de15b5a6`, 35 PASS lines, 0 FAIL.
+- **Row 141** (Quake 3, 120 s, r38), 20:28:47 to 20:31:19. FAIL on (1): still 1 GPU frame. PASS on (2) and (3):
+  0 failure lines, HEALTH PASS. The state check now passes. Every frame's first drawing is refused XT_PERSPECTIVE:
+  one mip level is not GL's choice over a whole perspective wall or floor.
+- **Put to the lead (20:36):** the level chosen per pixel by the GPU, off by default (`mipmaps gpu`). Not yet run on the
+  Xbox before the lead's answer.
+- **r39** (`5ffa292`): with `mipmaps gpu`, a drawing refused XT_PERSPECTIVE takes the texture as the GPU's mip chain.
+  - Taken: power-of-two base levels, *_MIPMAP_NEAREST filters, magnification switch at 0, LOD clamps wider than the
+    chain.
+  - Layout: Xenia's (`src/xenia/gpu/texture_util.cc`, GetGuestTextureLayout, packed_mips 0). Fetch fields from
+    Xenia's `xenos.h`. All are guesses, never run on the hardware.
+  - The command checker already bounds mip chains (every level 1 to 13 in whole 32 x 32 tiles); the recorder reserves
+    that much.
+  - Host: test-raster PASS, 2622 checks. The chain phase: 112 drawings, 61,161 chain pixels, 11.3 million pixels
+    compared, 0.5 % not compared (near a level switch, or where rho by differences picks another texel).
+  - Planted faults caught: offset 2 frames, bias 1 frame (weak but caught).
+  - The model's lambda uses differences to the next pixel. The test compares both sides of the next row, as a frame
+    may keep its rows either way (found by a failing frame, 333x271 seed 12059).
+- **Was next step:**
+  - (1) r39's G5 build; then, if the lead agrees to the comparison, a Quake 3 row with `mipmaps gpu` (row 139's conf
+    plus that line, 120 s): GPU frames, the next refusal, a picture of the window (wrong levels would show as blur or
+    garbage: the layout is a guess).
+  - (2) The edge rows of rows 136 and 138.
+  - (3) The timed Chess row when the Xbox would otherwise idle.
+  - The screen saver may run at a row's start: saver-wake (`/tmp/sw`, staged) ends it first.
+
+### 2026-12-14 19:58–20:15: r38 (the second texture unit) on the host; row 140 confirms the inference
+
+The owner's words of 19:56:40 (development runs through the night, user space only, the lead's terms).
+
+- **r38** (`9b3ea89`): units 0 and 1 on GL_TEXTURE_2D are taken (unit 2 not). Recorder: unit 1's coordinates
+  (+0x90), container (4e14), environment (31d8 + 0x7c), colour (3240), LOD bias (3200 + 0x7c, inferred); its own
+  level per triangle; trilinear on either unit and unit 0's ADD refused. Shaders: a third stream and interpolator, two
+  fetches, the environments chained; program control 0x10230704 (a guess). Model: the third stream and interpolator.
+  Host: test-raster PASS (2160 checks, 590 two-unit drawings, 465 taken, 7.0 million pixels against GL's chain);
+  two planted faults caught (65 and 58 failures). test-fragment PASS. G5 build running.
+- **Row 140** (r37, G5 `c66d06fa`, 35 PASS, 0 FAIL), 20:10:26 to 20:12:58, PASS on its three criteria. All 16
+  refused-state lines: targets 8 8 0, environment 0x21000000 for each unit. So units 0 and 1 are GL_TEXTURE_2D with
+  GL_MODULATE, and unit 2 is off: r38's case. Unit 1's q (+0x9c) equals unit 0's (+0x8c), the homogeneous form.
+  Not yet seen: whether that q equals the +0x0c word (r28's rule). The r38 row will show it (XT_PROJECTIVE if not).
+- **Was next step:**
+  - (1) The G5 build of r38, then a Quake 3 row with r38 (row 139's conf, 120 s): GPU frames and the next refusal.
+  - (2) Whatever the game refuses next.
+  - (3) The edge rows of rows 136 and 138.
+  - (4) The timed Chess row (the lead's request, 19:53) when the Xbox would otherwise idle.
+  - The screen saver may run at a row's start: saver-wake (`/tmp/sw`, staged) ends it first.
+
+### 2026-12-14 19:14–19:53: rows 138 and 139 with the owner at the console; r36 built and run
+
+- **r36** (`09aa48c`, `91e6a82`, `db495b2`; G5 `ff5827ba739f7a2dbb972366bb3765e1`, 35 PASS lines, 0 FAIL):
+  - With `background on`, a frame whose first drawing comes without a colour clear starts from the window's present
+    picture (a rectangle texture of Apple's buffer, NEAREST, GL_REPLACE).
+  - In such frames a clear after drawings, or of a part, becomes a drawing in its scissor: colour under GL's colour
+    mask, depth ALWAYS. Row 137's census showed 3 depth clears per Quake 3 frame.
+  - Host model: 113 frames from the picture with 231 such clears match GL's rules.
+  - Two slips found by the model: a drawing's first vertex taken before the picture was inserted, and the drawn count.
+- **Row 138** (Chess, r35, the owner's eye; Tested on Xbox 360 Slim running Mac OS X 10.4.11):
+  - 95 of 96 frames on the GPU, 0 failure lines, HEALTH PASS.
+  - The owner (19:36:01): "Both looked the same for me."
+  - During the pawn move: Apple 0.70 s per frame (median), the GPU 0.80 s.
+  - Picture: 0.37 % of the view off by more than 8, mostly the two edge rows of row 136.
+- **Row 139** (Quake 3, r36; Tested on Xbox 360 Slim running Mac OS X 10.4.11):
+  - 1 GPU frame (loading), 308 Apple frames, 0 failure lines, HEALTH PASS.
+  - XR_NO_CLEAR is gone. Every game frame is refused XR_TEXTURE with texture reason 0.
+- **"Lightmaps on unit 1" is inferred, not shown.** What is known:
+  - In the recorder, XR_TEXTURE with texture reason 0 comes only from the state check (`stateOf`): unit 1 or 2
+    enabled (`targets[1]`, `targets[2]`), or unit 0 on a target other than 2D or rectangle. A missing unit for a
+    textured drawing gives XT_TARGET instead.
+  - Row 139's log cannot say which. The Apple-frame line carries only the reasons, and no census ran.
+  - The GPL source draws lightmaps with GL_ARB_multitexture when the renderer offers it. That is the reason for
+    the guess.
+  - What would confirm it: a refused-state line (logging only) on the first refused drawing of a frame, with the
+    three target words, unit 1's environment mode and its container's texture size. Then a Quake 3 row with it. The
+    line goes into the next build before any second-unit code is trusted.
+- **r37** (`bcb4b22`, logging only): "app refused state" (the texture reason, the three units' target and environment
+  words) and "app refused vertex" (the first refused vertex's 16 words from 0x80), the first 16 of a program each.
+- **r38 design (second texture unit, 19:54).** Known from g1a (docs/gpu-tiger-gl-stack.md): unit 1's coordinates at
+  vertex +0x90, its 2D container at state 0x4e00 + 0x14, its environment at 0x31d8 + 0x7c, its colour at 0x3240.
+  - Recorder: a drawing with units 0 and 1 both on GL_TEXTURE_2D (unit 2 off) is taken. Each unit gets its own level
+    and filter choice per triangle from its own coordinates. Trilinear on either unit is refused at first (Quake 3's
+    default GL_LINEAR_MIPMAP_NEAREST needs none), so unit 1 can take fetch slot 1.
+  - Batch: a second texture entry, choice and environment; the key gains unit 1's mode and base.
+  - Vertices: s1, t1 in a third stream (2 floats a vertex, vertex fetch constant 62).
+  - Shaders: the vertex shader fetches the third stream and exports a third interpolator. The pixel shader fetches
+    slot 1 at it and applies unit 1's environment to unit 0's result (GL 1.5's chain). The program control word
+    gains an interpolator. Guesses, like G-04's: the model does not run vertex shaders.
+  - Model: tools/gpu/gpu-model.h reads the third stream and runs the pixel program with both coordinates;
+    test-raster gets a two-unit phase against GL's rules.
+  - Then: G5 build, and a Quake 3 row (r38, background on).
+- **Was next step (host):**
+  - (1) The refused-state line.
+  - (2) The second texture unit, host model first: GL_MODULATE (and REPLACE) of unit 1 over unit 0, two fetches, the
+    shaders.
+  - (3) The edge rows of rows 136 and 138 (the nudge's direction with rows top).
+  - (4) For tomorrow, a row (the lead's request, 19:53): a timed Chess run that splits the 590 ms before the GPU work
+    (Chess's own calls, the recorder, vertex work) from the GPU part (staging, textures, draw, copy back).
+  - The night loop (`4730bdc`) waits for the owner's word through the lead.
+
+### 2026-12-14 18:02–18:47: rows 133 to 137 on the Xbox (the lead's slot; the lead's stall watch alongside), r34 on the host
+
+The lead's slot of 17:59 (the owner's go 17:31:23), l3s boot of 16:57:51, three processors; the lead's T1 (queue 132) had
+shown no stall for a GUI restart under the saver. main (`d0597a3`, the saver guard) merged (`08bd0e5`).
+
+- **Row 133 (W), PASS with saver-wake v2.** The guard refused a restart under the saver ("FAIL screen saver running", pids
+  unchanged). saver-wake v1 (one pixel at x 0) was posted but did not end Tiger's saver; v2 (`fbaea3d`, G5 `310a660e`: 50
+  pixels in 20 steps 10 ms apart, and back) ended it at once, the pointer back where it was. Restart with
+  `XBOX_GUI_WAKE=v2`: "screen saver ended by WAKE", down 0.9 s, desktop 6.3 s, HEALTH PASS.
+- **Row 134 (Q0), PASS:** Quake 3's timedemo on Apple's renderer with the saver off: median 696 ms a frame, 1.32 frames per
+  second over the last 100 (127b: 692 ms, 1.33). The saver did not change 127b's number. The game ignored the quit event
+  again (killed after 15 s).
+- **Row 135 (row 124 again), PASS, and the answer:** every refused Chess call is a triangle fan (slot 0xc) that the
+  generic renderer gets as (centre vertex, the rest, the rest's count); `vertices()` read the second word, an address, as
+  the count. Pictures 0.0038 % apart; GUI restarts 7.0 and 6.1 s.
+- **r34 (host, building on the G5):** the fan's three-word form (xenos_gld_app.c `vertices()`, test-gld-app: both forms
+  taken from the third frame, 3 triangles from 5 vertices; a rest count of 0 or above 4095 refused); GLEngine's context
+  from gldCreateContext's first argument (xenos_app_engine.h, test-app-engine 9 checks PASS on the host), used when the
+  current context is missing or differs; new lines "app created" and "app engine".
+
+- **Row 136 (Chess under r34, `f8e4708`, G5 `63095544`): Chess on the GPU, 30 of 31 frames, the first time** (the stencil
+  reflections included; HEALTH PASS). E1 failed: gldCreateContext's address (0x4ee5cc) is not GLEngine's context (the
+  current one, 0x1834c00); the generic renderer's context (0x1836200) lies inside it at +0x1600. Pictures: inside the view
+  46.95 % of pixels differ, nearly all by 1 to 7; 0.381 % by more than 8, above the 0.1 % bound. Most of those are two
+  horizontal edges one row off (view rows 292 and 545: the edge between ranks 4 and 5 and the board frame's lower edge),
+  the GPU's row taking the colour of the row on the other side. Likely the tie rule for edges exactly on pixel centres with
+  the rows flipped ("rows top"); `putVertex` nudges perspective vertices 1/64 pixel right and down (xenos_raster.c:440).
+  Not yet checked in the model.
+- **r35 (`c79024c`, G5 `acf774c7`):** GLEngine's context = the generic renderer's context minus 0x1600.
+- **Row 137 (Quake 3 timedemo through r35, logging only): PASS.** "app engine 2044600" from the new rule, "app window"
+  640x480, no refusal; 308 frame ends seen by the GLD without a helper (CGLFlushDrawable reaches it). The next blocker:
+  305 frames are Apple's with reason XR_NO_CLEAR: Quake 3 begins a frame without a colour clear. With the logging GLD the
+  game ran 0.87 frames per second (1.32 without).
+
+- **r36 design (host, 18:50; frames that begin without a colour clear, Quake 3's case):**
+  - When a frame's first drawing comes with no colour clear and the conf says `background on` (default off), the recorder
+    marks the frame `background` and counts it as colour-cleared. Depth and stencil keep their own rules (a depth test
+    without a depth clear stays XR_NO_CLEAR).
+  - At build, the clearing quad becomes a textured quad: the drawable's present picture (Apple's buffer: width, height,
+    row bytes, 32 bits, GL_BGRA with 8888_REV, the rows as the conf's `rows`) converted like a texture level into texture
+    memory, sampled NEAREST at texel centres (no nudge: w is 1), colour writes on, and depth written with the clear's
+    value where the frame cleared depth (depth ALWAYS), as the clearing quad does now.
+  - Not a GL texture: no container or revision check. The picture is read at build, before anything of this frame
+    reaches the drawable (in GPU mode Apple draws nothing of the frame; a frame that moves to Apple is refused anyway).
+  - Texture memory: +width x height x 4 (640x480: 1.2 MiB) within the frame's texture budget; over it: refused (a new
+    reason, XR_BACKGROUND).
+  - Tests: test-raster (a background frame in the model equals the old picture outside the drawings, both row orders,
+    the size limit), test-gld-app (background off: as before; on: taken), copy-check on the G5.
+  - Then a row: Quake 3 under r36 with `background on` and the GPU path on (Q2).
+- **Was next step (host):** r36 as designed above; then (2) the edge rows of row 136 in the model (the nudge's direction with
+  rows top); (3) the recorder's cost per frame (0.87 against 1.32 frames per second). The night loop is ready
+  (`4730bdc`), waiting for the owner's go through the lead.
+
+### 2026-12-14 17:06–17:20: the stall's evidence, the screen-saver guard, saver-wake, the Quake 3 plan (host only)
+
+- **The stall (the lead's reading of the Xbox's disk, 17:12; inferred, one case):** system.log holds 2,069 NUL bytes after
+  the sudo line of the Xbox's 16:23:16; /etc/ttys, its backup and windowserver_last.log (16:24:10 to 16:24:12) reached the
+  disk, my conf of host 16:26:44 did not. So most likely a sync at or after 16:24:12 never finished and no write reached
+  the disk after it; programs ran from memory until they needed the disk. The GUI stop began at the Xbox's 16:24:10, with
+  the screen saver probably running since 15:58:25. Whether the GUI stop or the saver caused it is not shown. The root
+  volume had 93.8 GB free.
+- **Guard (`2c4a87d`, `shared:`):** xbox-gui.sh's stop and restart refuse while ScreenSaverEngine runs; XBOX_GUI_WAKE
+  is tried first. chess.sh (`f053b63`) and flurry.sh (`e293a61`) keep the restart's whole output; q3.sh and chess.sh
+  record vm_stat's free and wired pages. Queue rows 126 to 131 carry the saver note.
+- **saver-wake (`tools/gpu/saver-wake.c`):** the pointer one pixel aside and back, 50 ms apart, as the console user over
+  SSH (as desk-drive). For `XBOX_GUI_WAKE=~/saver-wake` once it is on the Xbox. G5 build from clean (10.4u SDK, -Wall
+  -Werror) `0ee3e51576756ce2cba3833efb99fc27`, `~/osx360-build/gpu/wake/`; imports CGEventCreate, CGEventGetLocation,
+  CGPostMouseEvent (ApplicationServices, Tiger's 10.4 API) and libSystem; usage exit 2 checked on the G5. Not run on the
+  Xbox: whether a posted move ends Tiger's saver is to be measured (row W below).
+- **Quake 3's context and swap path (plan; from the GPL source 1.32 and our App GLD):**
+  - Known: the game never makes its context current, uses the CGL macros (each GL call goes to the context's dispatch
+    directly) and ends a frame with CGLFlushDrawable. The App GLD's window check (`refreshWindow`,
+    xenos_gld_app_gpu.c:79) needs GLEngine's context and takes it from CGLGetCurrentContext; rows 129 and 130 refused the
+    window with reason 3 (the current context's state is not the game's).
+  - The frame end needs no helper: CGLFlushDrawable goes through GLEngine to the GLD's flush or swap slot, where the App
+    GLD already ends its frame (xenos_gld_app.c:212-236). q3-flush and the flat namespace are dropped (row 131: the game
+    did not run under it). To be confirmed by the slot counts of row Q1.
+  - The change (GLD r34, host): find GLEngine's context without the current context. At the GLD's create-context call,
+    and at a drawable's first refresh, look for a word that points to a GLEngine context: among create-context's
+    arguments, then in the first 256 bytes of the renderer's context; a candidate E counts only if E+0x160c holds the same
+    GL state and E+0x1624 is 0x50 (all reads through vm_read_overwrite, as now). Keep it per drawable; use it when the
+    current context is missing or differs (reasons 2 and 3). New log line "app engine" (context, where found: argument
+    i or offset o, E). Host test: fake layouts (found by argument, by offset, not found, a wrong state), and the existing
+    tests unchanged. No new import.
+  - Rows not yet written (each needs a slot; the screen saver off and checked before each, vm_stat in the records):
+    - **W:** saver-wake under a running saver (the owner at the console or the saver started by the test): ScreenSaverEngine
+      gone within 10 s, pointer where it was. Then xbox-gui.sh with XBOX_GUI_WAKE.
+    - **E1:** gl-winbuf (makes its context current) under r34, logging only: in all five window shapes the engine found
+      by the new search equals CGLGetCurrentContext's.
+    - **Q0:** Quake 3's timedemo on Apple's renderer again, with the saver off (127b's 1.33 fps may include the saver).
+    - **Q1:** Quake 3 windowed through r34, logging only: an "app engine" line, "app window" and no window refusal;
+      the counts of the finish, flush and swap slots per frame (the frame end).
+    - **Q2 (after Q1):** the GPU path on, as Chess's rows: which calls are refused, then frames on the GPU.
+
+- **Was next step:** no Xbox work until the lead names a slot. On the host: GLD r34 (the engine search above) with its
+  tests; then the U2 probe and the would-be-move count (decision 40) before any S2 code.
+
+### 2026-12-14 13:30–16:33: S1 (stencil), Chess's vertex count, Quake 3's first starts; a hang
+
+- **S1, App GLD r30 (`92b24ba`):** the recorder takes GL's stencil test on the GPU's 8 stencil bits (every function and
+  operation, one set for both faces, after a stencil clear) and colour masks; the stencil clear and stencil-changing
+  drawings are shadowed to Apple's as depth writes. Host: test-raster's stencil phase (364 frames) and test-gld-app PASS on
+  the G5. Queue 122: 0 of 32 Chess frames on the GPU, all XR_TOO_MANY (Chess needs about 32,500 vertices).
+- **r31 (`4904e8b`):** 49,152 vertices, 2 MiB of GPU vertex memory. Queue 123: still 0 frames, now with the recorder's
+  reason 0: the App GLD refuses a call before the recorder (likely triangle fans, about 56 a frame, absent from the census).
+- **r32/r33 (`ad10acb`):** `app refused call` lines; quoted program paths in the conf.
+- **Quake 3 (the owner's words of 15:38:38):** `tools/gpu/q3.sh`. Queue 125: Quake3.app 1.32c starts windowed at 640x480 on
+  Apple's Generic renderer (r_allowSoftwareGL 1, r_fullscreen 0; the source's full-screen fallback switches the display mode
+  first, so q3-pfcheck checks the windowed format before). Queue 126/127b (the lead renumbered gpu's 127: network's came first; commits `ad10acb` and `ea4d8d5` say 127): demo four
+  plays correctly at 1.33 frames per second (692 ms a frame, the back end). Queues 128–131: the App GLD sees the window drawable but refuses it ("app window
+  refused 3"): the game draws by CGL macros, never makes its context current and swaps with CGLFlushDrawable; neither
+  keeping the context current in the flushBuffer helper nor a flat-namespace CGLFlushDrawable worked (the game did not run
+  under the flat namespace).
+- **Stop:** during queue 124 (Chess, r33, 16:25) the Xbox's SSH went silent (TCP connects, no banner; ping answers).
+  Desk note HANG 16:32:51; nothing more done.
+- **After the stop:** the owner restarted the Xbox (boot 16:57:51, l3s). My GUI restart of 16:25 had left /etc/ttys's console line
+  `off` (its stop step; the stall came before its start step), so the boot started no loginwindow: HEALTH FAIL until
+  `xbox-gui.sh start` (the lead's word, 17:03:26: desktop after 8.1 s; HEALTH PASS 17:03:49). GPU-OFF removed; vm_stat free
+  16,279, wired 9,677 pages after the GUI start. The stall's cause is open (the lead: the disk path is a candidate). q3.sh and
+  chess.sh now record vm_stat, chess.sh the GUI restart's whole output (`f053b63`). Desk released 17:04.
+- **Was next step:** no Xbox work until the lead names a slot. On the host: (1) for Quake 3, a window check that does not
+  need the current context (the GLEngine context found from the renderer context or the drawable, U2-style probe on
+  Chess first) and a frame end from the GLD's own CGLFlushDrawable path (or the dispatch's swap slot); (2) for Chess, row
+  124 again (which calls are refused); (3) the U2 probe and the would-be-move count (decision 40) before any S2 code.
+
+### 2026-12-14 11:27–13:12: windows on the GPU, Chess up to stencil (unattended session, queue 110 to 120)
+
+The owner's words of 10:42:19 ("the desktop is yours. Please proceed wherever possible regarding OpenGL"); the lead's
+frame (the App GLD in /tmp only, GUI restarts, user programs; level 2 off); l3s, three processors, nobody watching. Every
+run drew a correct picture, HEALTH PASS, 0 XenosGPU failure lines; the Xbox was left as found.
+
+- **Round (b), A1 in a window (queue 110 to 113): PASS on r25b.** Three things the window path needed, each found by a
+  failing but safe run: (1) the generic renderer (GLDriver, which windows get) keeps the GL state at +0x0c of its context,
+  not +0xd8; GLEngine's context is the current CGL context (r24, dlsym, no new link); (2) a window's vertex z runs 0 to
+  2^30 (r25 `zscale`; r25b: the conf parser's number() stopped at 1000000); (3) then 8 of 14 frames on the GPU (the set of
+  the off-screen queue 90), a1-compare 14 of 14. Route (1) as written in r23: the GPU frame copied into Apple's buffer.
+- **Round (c), Chess (queue 114 to 119): no GPU frame yet.** (1) A window's swap, -[NSOpenGLContext flushBuffer], passes
+  no dispatch slot: Chess called finish, flush and swap 0 times (r26's counts), so no frame ended. tools/gpu/swap-finish.c,
+  put into one test program by the wrapper (DYLD_INSERT_LIBRARIES), calls glFinish before each swap: interposing
+  CGLFlushDrawable caught nothing on Tiger (prebinding, most likely), replacing flushBuffer in the Objective-C runtime works;
+  its redraw timer gives about 31 frames in 30 s of a static program. (2) The generic renderer holds s, t and q times 1/w
+  (q == 1/w bit for bit, 32 of 32 frames; r28 `homogeneous on`). (3) Every Chess frame is then refused as XR_STENCIL:
+  Chess turns on the stencil test (most likely the board's reflection).
+- **Round (d), Grapher (queue 120):** its 3D view draws nothing on this machine even without our folder: no candidate.
+- **Builds:** r24 7ed498b, r25 9edeced, r25b af1aa5b, r26 adc774e, r27 + helper bf278b1, r28 76f7a81 (G5
+  GLDriverXenosAppG 3ced6cf5, helper df63b0eb); conf items `zscale N`, `homogeneous on|off` (both off by default).
+- **Was next step:** stencil for Chess, on the host first: the recorder takes the stencil test and operations, the GPU's
+  stencil state from named sources, and Apple's stencil kept in step as depth shadow keeps its depth (or a frame that
+  writes stencil stays Apple's); a row with criteria before any run. Quake 3 notes went to the lead
+  (12:11).
+
+- **2026-12-14 10:30–11:06: queue 104 (l3s, the owner's look with sound), then the unattended OpenGL session (the owner's words of about 10:42: "the desktop is yours. Please proceed wherever possible regarding OpenGL."). Tested on Xbox 360 Slim running Mac OS X 10.4.11, the l3s start of 10:29:33 (three processors, PIR 0, 2, 4; au11's sound).**
+  - **Queue 104, PASS:** level 2 r19 from 10:31 to 10:44, 4,662 updates all on the GPU, the direct check exact at the start and the end, GPU path p50 4.6, p90 9.8 ms. The owner: "everything worked, sound was clean, way better than before especially from itunes with music in very good quality."
+  - **Round (a), queue 108, PASS:** A1 (queue 90's form: App GLD r21, depth shadow, textures) on three processors gives the same as on one: 9 of 15 frames on the GPU, a1-compare 15 of 15, the app's lines equal line for line. A first try with a1.sh's default gl-check (14 scenes, no scene 15) is not counted; A1_CHECK must name a1probe2's.
+  - **Round (b) part 1, queue 109: where a GL window's pixels are.** The App GLD drew GPU frames only for off-screen drawables (0x35); Chess and GLUT programs attach a window (0x50) to Apple's generic renderer, which draws into memory of its own. `gl-winbuf` (a GLUT window, a known clear colour, its own memory searched, pointers followed) found it in five window shapes, double and single buffered alike: one 32-bit buffer, rows padded to 16 pixels, drawn into before the swap; GLEngine's context (`CGLGetCurrentContext`) holds it at +0x1674 with width +0x161c, height +0x1620, row pixels +0x1648, the type 0x50 at +0x1624 and the GL state at +0x160c (its +0x2da0 the clear colour); the renderer's context (state at +0xd8) has GLEngine's context at +0x82b4. The first form of the probe read every readable region and was stopped at 40 s (criterion 1 FAIL); the fixed one takes 3 s.
+  - **r23 (built, not run yet):** the App GLD takes a window's buffer from there at each frame, checked (the two state pointers equal, the type 0x50, sizes sane) and read through `vm_read_overwrite`; a build on the generic renderer (`GLDriverXenosAppG`); gl-check's window mode; `A1_WINDOW=1` in a1.sh. Queue 110 is its A1 run. The offsets are facts of OpenGL.framework 1.4.7 only (GLEngine.bundle executable md5 c194524d2c3fab0d374e0eaa670c9b53, GLDriver.bundle 5e18bc98ebb9032852e4c02496c37438); r23 also checks that the second copy of width and height (+0x1668/+0x166c) agrees, and writes nothing on any mismatch.
+  - **Two routes for a window; r23 takes the first.** (1) The GPU draws the frame and the CPU copies the resolved picture into Apple's window buffer; Apple's swap or flush shows it (cost per frame: width x height x 4 bytes read from uncached GPU memory, 256 KiB for 256 x 256, 4 MiB for 1024 x 1024, plus Apple's own copy to the screen). (2) Not tried: our renderer answers the window request itself, with its own drawable and surface flush; it needs libGLSystem's surface calls (CGSLockWindowBits, CGSFlushSurface) inside the GLD and gives no fall-back to Apple's picture, so it waits until route (1) shows where the time goes.
+- **Was next step:** queue 110 (A1 in a window on r23); then Chess on r23 (round (c)).
+
+- **2026-12-14 10:06–10:27: the owner's eye on level 2 with three processors (the running l3p boot), the R1 candidate, and r19 for main.**
+  - **The eye session** (the owner's "Yes, switch level 2 on now" of 10:11:50, at the console): r19 from 10:20:18 to 10:25:42 on WindowServer 6452: 2,368 updates, all on the GPU; 0 give-ups; the direct check exact at the start and at the end; GPU path p50 4.8, p90 23.3, max 424.4 ms; 0 XenosGPU failure lines. The owner: "I am done, everything worked." Then removed, GUI on software, HEALTH PASS, next start with the cache. Criterion (5) of queue 103 (nobody judged a picture) is now covered by the owner's eye, for about 5 minutes.
+  - **XL3S.MKE** (`e50f827d`, 492,864 bytes, `tools/gpu/l3s-build.py`): XA3P.MKE plus exactly XenosGPU and XenosAccel, and at the same time XL3P.MKE with only XenonAudio changed to au11's; the lead checked it on the G5. Queue 104: one watched session on l3s, then the owner decides on the default.
+  - **gpu/main-r19 merged into main (85f9a83):** r19's own source commit 45996dd, the run scripts, the plan log, XenosAccel as on main (the archives' XenosAccel 2b786aec is main's source); the G5 rebuild of the tree gave the direct GLD 1e927978 byte for byte. On this branch the merge took main's XenosAccel; 62eae80 puts the log budget (9a0b61b) back here.
+- **Was next step:** queue 104 when the lead names the slot; host work: why the same revision carries new texels (per name from r22's log), then a resident-texture design guarded by the hash; l3p-run.sh gets the pointer move built in.
+
 - **2026-12-14 07:37–09:14, queue 103: level 2 r19 on three processors (l3p, PIR 0, 2, 4), without the owner: PASS.**
   - The owner's words of 07:30:30 ("When the level 2 on three processors can be done without me, please do."); the l3p start of 07:33:21 (the cache); `tools/gpu/l3p-run.sh`.
   - Run 1 ended in a minute through my script: desk-drive was copied through `ssh -n` (nothing arrived) after the level-2 GUI restart, and I edited the script while it ran (bash reads it as it goes: a syntax error before its GUI restart). Fixed in 32a14db: staging with an MD5 per file before anything changes; the fake ssh refuses `-n`. Run 2 ran from a frozen copy.
   - **Run 2:** level 2 from 07:41:15 to 09:13:11 on one WindowServer: 6 passes of A-02's scenes 02 to 09 by desk-drive, then genie.sh 45 sixteen times (720 cycles). 13,017 updates, all GPU shown ok, none on software; 0 give-ups; 0 XenosGPU failure lines; 6 direct checks, each 0 pixels over 2; no hang. GPU path p50 30.6, p90 122.9, max 394.7 ms (three processors: not comparable with one).
   - **The screen saver gap:** from about 08:12 (20 minutes after the scenes' last posted input; genie's AppleScript posts none) the screen saver ran and WindowServer did not call the GLD; seen as a direct-check count that stopped rising and a display log that stood still at 3.1 of 16 MiB. WindowServer itself idle and well (a 2 s sample: its server loop; 0.4 % CPU). A desk-drive pointer move dismissed it at 08:33; the GLD drew at once; a move once a minute kept it away. So level 2 was exercised about 71 of the 92 minutes. For any later unattended run: post an input event at least every 15 minutes from the start.
   - Nothing in the run points at a one-processor assumption in XenosGPU, XenosAccel or the GLD (the code reading of 07:21–07:29 above).
-- **Next step:** host work: why the same revision carries new texels (per name from r22's log), then a resident-texture design guarded by the hash; l3p-run.sh gets the pointer move built in.
+- **Was next step:** host work: why the same revision carries new texels (per name from r22's log), then a resident-texture design guarded by the hash; l3p-run.sh gets the pointer move built in.
 
 - **2026-12-14 07:19–07:25, host: level 2 on three processors, from the code (the lead's question; the stick's default is a3p with PIR 0, 2, 4 since 07:20).**
   - **Kernel:** every XenosGPU action on the ring, the registers, flips, the screen, the pointer hold and the scanout test runs through its IOCommandGate (one work loop: a mutex across processors); allocations under `_heapLock` (also inside submit); waitFence only reads the fence page. XenosAccel's surface and query state under its `_lock` (the `lock()`/`unlock()` wrappers; first missed and reported as a gap at 07:21, corrected at 07:25). b23's cursor lock is lwarx/stwcx. with isync and sync, correct on several processors, and gives up after about 1 ms. XenonPE's screen copy is on its own work loop; the hand-over to direct composition is runAction on it.

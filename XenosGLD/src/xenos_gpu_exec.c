@@ -96,7 +96,7 @@ const XtcCounts *xenos_gpu_exec_cache_counts(void) {
 /* Route 3's log (see xenos_gpu_exec.h): the last revision per copy source, by the cache's key words; 512 sources, the oldest
    replaced. Logging only: nothing staged or drawn depends on it. */
 enum { TEXLOG_SOURCES = 512 };
-typedef struct { uint32_t key[11], revision, used; } TexLogSource;
+typedef struct { uint32_t key[11], revision, used, hash[2]; } TexLogSource;   /* r22: hash of the texels at the last use */
 static int texLogOn;
 static XenosTexLogCounts texLog;
 static TexLogSource texLogSource[TEXLOG_SOURCES];
@@ -139,11 +139,13 @@ static void texLogMiss(const uint32_t key[11], int fromPicture, uint32_t bytes) 
   }
 }
 
-static void texLogUse(const uint32_t key[11], uint32_t revision, uint32_t bandsWrittenBefore, uint32_t bandsKeptBefore, uint32_t bytes) {
+static void texLogUse(const uint32_t key[11], uint32_t revision, uint32_t bandsWrittenBefore, uint32_t bandsKeptBefore, uint32_t bytes,
+                      const uint32_t *texels, uint32_t width, uint32_t height) {
   TexLogSource *found = NULL, *oldest = &texLogSource[0];
   const uint32_t written = texCache.counts.bandsWritten - bandsWrittenBefore, kept = texCache.counts.bandsKept - bandsKeptBefore;
-  uint32_t i;
+  uint32_t i, hash[2];
   if (written == 0 && kept == 0) return;      /* not staged through the cache (refused) */
+  xtc_hash_band(texels, width, height, hash);   /* r22: the whole source's texels, as the cache read them */
   texLog.uses++;
   texLogClock++;
   for (i = 0; i < TEXLOG_SOURCES && !found; i++) {
@@ -155,7 +157,18 @@ static void texLogUse(const uint32_t key[11], uint32_t revision, uint32_t bandsW
     memcpy(oldest->key, key, sizeof oldest->key);
     oldest->revision = revision;
     oldest->used = texLogClock;
+    oldest->hash[0] = hash[0]; oldest->hash[1] = hash[1];
     return;
+  }
+  {   /* r22 */
+    const int same = found->revision == revision, changed = found->hash[0] != hash[0] || found->hash[1] != hash[1];
+    if (changed && same) {
+      texLog.hashChangedSame++;
+      texLog.hashLastName = key[0]; texLog.hashLastPicture = key[1]; texLog.hashLastRevision = revision;
+    } else if (changed) texLog.hashChangedNew++;
+    else if (same) texLog.hashKeptSame++;
+    else texLog.hashKeptNew++;
+    found->hash[0] = hash[0]; found->hash[1] = hash[1];
   }
   if (written && found->revision == revision) {
     texLog.changedSame++;
@@ -421,7 +434,7 @@ static int drawLayersClipped(const XenosDisplayLayer *layers, uint32_t count, co
         if (xtc_use(&texCache, &key, texels, w, h, &gpu, &pitch) && xenos_2d_linear_init(src, gpu, w, h, pitch, XENOS_2D_ARGB))
           staged = 1;
         xenos_gpu_exec_seconds[0] += now() - t0;
-        if (texLogOn && !l->fromPicture) texLogUse(key.word, l->texture.revision, writtenBefore, keptBefore, w * h * 4);
+        if (texLogOn && !l->fromPicture) texLogUse(key.word, l->texture.revision, writtenBefore, keptBefore, w * h * 4, texels, w, h);
         if (texLogOn && texCache.counts.misses != missesBefore) texLogMiss(key.word, l->fromPicture, w * h * 4);
       }
     }

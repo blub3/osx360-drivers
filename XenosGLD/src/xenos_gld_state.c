@@ -47,6 +47,7 @@ void xenos_gld_read_state(const uint8_t *s, XenosGLDState *out) {
   out->polygonBack = xgs16(s + XGS_S_POLYGON_BACK);
   for (i = 0; i < 3; i++) out->targets[i] = xgs32(s + XGS_S_TARGETS + i * XGS_S_UNIT);
   for (i = 0; i < XGS_S_ENV_WORDS; i++) out->env[i] = xgs32(s + XGS_S_ENV + 4 * i);
+  out->env1 = xgs32(s + XGS_S_ENV + XGS_S_UNIT);
 }
 
 void xenos_gld_read_raster(const uint8_t *s, XenosGLDRaster *out) {

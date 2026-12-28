@@ -47,13 +47,14 @@
 #define xenos_raster_h
 #include "xenos_gld_state.h"
 #include "xenos_cmd.h"
+#include "xenos_bands.h"
 #include "xenos_state.h"
 #include "xenos_texture.h"
 #include "xenos_fragment.h"
 
 typedef enum {
   XR_OK = 0, XR_SLOT, XR_VERTICES, XR_PERSPECTIVE, XR_TEXTURE, XR_ALPHA_TEST, XR_FOG, XR_LOGIC_OP, XR_STENCIL, XR_POLYGON_MODE,
-  XR_MASK, XR_BLEND, XR_DEPTH_RANGE, XR_NO_CLEAR, XR_CLEAR, XR_TOO_MANY, XR_SIZE, XR_REASONS
+  XR_MASK, XR_BLEND, XR_DEPTH_RANGE, XR_NO_CLEAR, XR_CLEAR, XR_TOO_MANY, XR_SIZE, XR_TOO_LONG, XR_REASONS
 } XenosRasterReason;
 const char *xenos_raster_name(XenosRasterReason reason);
 
@@ -62,12 +63,16 @@ enum {
   XR_SLOT_CLEAR = 1, XR_SLOT_POLYGON = 10, XR_SLOT_TRIANGLES = 11, XR_SLOT_FAN = 12, XR_SLOT_STRIP = 13, XR_SLOT_QUADS = 14,
   XR_SLOT_QUAD_STRIP = 15, XR_SLOT_POINTERS = 18
 };
-enum { XR_MAX_VERTICES = 3 * 8192, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 32 };
+/* r31 (2026-12-14, queue 122): XR_MAX_VERTICES 3 * 8192 to 3 * 16384, as Chess's frame needs about 32,500 (its board's and its
+   reflection's quad strips as triangles); XR_GPU_VERTEX_BYTES, the GPU memory a full frame's vertices take at most (positions,
+   coordinates and the clear's rectangle, xenos_raster_vertex_bytes), 1 MiB to 2 MiB. A draw's count is 16 bits: at most 65,535. */
+enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 256,
+       XR_GPU_VERTEX_BYTES = 2 << 20 };
 /* GL's clear mask bits. */
 enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
 
 /* One window vertex: x and y from the bottom left of the drawable, z window depth, colour 0 to 1, unit 0's coordinates. */
-typedef struct { float x, y, z, w, color[4], s, t, q; } XenosRasterVertex;    /* w: the vertex's +0x0c, which is 1/w (g03p) */
+typedef struct { float x, y, z, w, color[4], s, t, q, s1, t1, q1; } XenosRasterVertex;   /* r38: s1, t1, q1 unit 1's */    /* w: the vertex's +0x0c, which is 1/w (g03p) */
 void xenos_raster_read_vertex(const uint8_t *vertex, XenosRasterVertex *out);
 
 /* What the caller hands with a drawing while unit 0's GL_TEXTURE_2D (container at state 4e00) or GL_TEXTURE_RECTANGLE_EXT
@@ -77,9 +82,22 @@ typedef struct {
   const uint8_t *container;          /* GLEngine's container (at least 0x200 bytes) */
   float unitBias;                    /* the unit's LOD bias (state 3200) */
   float envColor[4];                 /* GL_TEXTURE_ENV_COLOR of unit 0 (state 31c4) */
+  /* r38: unit 1, read only while unit 1's GL_TEXTURE_2D is on with unit 0's (state targets): its container (state 4e14), LOD
+     bias (3200 + 0x7c), environment colour (3240); container1 NULL: such drawings are refused (XT_TARGET) */
+  uint32_t id1;
+  const uint8_t *container1;
+  float unitBias1;
+  float envColor1[4];
 } XenosRasterUnit;
 /* A level of a texture the frame uses: converted at build to texture memory + offset. */
-typedef struct { uint32_t id, levelNumber, revision, offset; XenosTextureLevel level; XenosTextureBase base; } XenosRasterTexture;
+typedef struct {
+  uint32_t id, levelNumber, revision, offset; XenosTextureLevel level; XenosTextureBase base;
+  /* r39: a mip chain (levelNumber XR_CHAIN | base): levels base to top in chain[], levels 1 on from offset + mipOffset */
+  uint32_t top, mipOffset;
+  XenosTextureLevel chain[XT_MAX_LEVELS];
+  int placed;                        /* r46 (xenos_texture_place): its texels are at offset already; the build does not convert it */
+} XenosRasterTexture;
+enum { XR_CHAIN = 0x100 };
 
 typedef struct {
   XenosState state;                  /* scissor in picture rows from the top */
@@ -88,26 +106,80 @@ typedef struct {
   XenosTextureChoice choice;
   XenosFragmentKey key;
   float env[4];
+  uint32_t texture1;                 /* r38: unit 1's level (key.mode1 not 0) */
+  XenosTextureChoice choice1;
+  float env1[4];
 } XenosRasterBatch;
+/* r45 C (decision 47): a band as built so far: the shaders loaded (NULL the vertex-colour pair; else the batch whose key and
+   constants are loaded), texture constants 0 and 1 as set (the first setWords words), the last state sent. */
+typedef struct {
+  const XenosRasterBatch *loaded;
+  uint32_t fetchSet[12], setWords;
+  XenosState previous;
+  uint32_t constants[64], constantsSet;   /* r45: the fragment constants last sent in this band (constantsSet 0: none) */
+  uint32_t streams, offsetKnown, indexOffset;   /* r50d: the shared stream group set (1: two streams, 2: three; 0: none), the offset */
+} XenosRasterBandState;
+/* r45 C: one band of the finest plan (rows of 32), as its batches would build it: the words of its batches, and the last batch
+   in it (its index + 1; 0 none). */
+typedef struct { XenosRasterBandState at; uint32_t words, last; } XenosRasterStrip;
+/* One submission's words (kXenosCheckMaxWords, the kernel's limit; the GLD checks that they are equal); the strips' count at
+   most; the words kept free in each strip for what the count does not know at the time (a later depth or stencil clear changes
+   the clear's state, and with it the first batch's state changes). */
+enum { XR_PART_WORDS = 4096, XR_MAX_STRIPS = (XENOS_BANDS_MAX_SIDE + 31) / 32, XR_STRIP_MARGIN = 64 };
 typedef struct {
   uint32_t width, height;
   XenosRasterReason reason;          /* XR_OK while everything so far is taken */
   uint32_t drawn, refusedAt;         /* drawings given; the one that gave the reason, from 1 */
   int cleared, clearedDepth, usesDepth;
+  uint32_t depthLeft, depthTop, depthRight, depthBottom;   /* r49: the part the frame's depth clears defined (all of it after a full one) */
+  int clearedStencil, usesStencil;   /* S1 (2026-12-14): a stencil clear in the frame; a drawing with the stencil test */
+  uint32_t clearStencil;             /* S1: the clear's value, 8 bits */
   uint32_t clearColor;               /* ARGB */
   float clearDepth;
   uint32_t vertices, batches;
+  uint32_t bands;                    /* r45: 0 the band plan's own bands; else about this many (xenos_raster_more_bands) */
   XenosRasterVertex vertex[XR_MAX_VERTICES];   /* x, y in picture coordinates from the top left, on the 1/16 grid */
   XenosRasterBatch batch[XR_MAX_BATCHES];
   uint32_t textures, textureBytes;
   XenosRasterTexture texture[XR_MAX_TEXTURES];
   XenosTextureReason textureReason;              /* why a texture was refused (XT_OK if none was) */
+  /* r36 (2026-12-14): a frame whose first drawing comes without a colour clear starts from the drawable's present picture,
+     if the caller named it (xenos_raster_picture); the picture is then the frame's first drawing, a rectangle texture */
+  uint32_t bgAddress, bgRowBytes;
+  int bgRowsTop, background;
+  int twoUnits;                                  /* r38: a batch with two units: a third vertex stream at build */
+  XenosTextureCache textureCache;                /* r46x: shared by the frame's drawings (reset at begin) */
+  int finestDepth, finestOk;                     /* r46s: finestPlan kept for the frame (its depth word; -1: none yet) */
+  XenosBands finest;
+  double chainArea, bandArea;                    /* r41: pixels drawn from a GPU mip chain, and of them estimated within 0.05
+                                                    of a switch of GL's lambda (xenos_texture_band_share; per unit) */
+  uint8_t bgContainer[0x200];                    /* GLEngine's container layout describing the picture (xenos_texture_read) */
+  /* r45 C (decision 47): the frame counted at record time in the bands of the finest plan (xenos_raster_more_bands' last), so
+     that every band the frame has taken fits one submission: a batch that would make one too long is refused (XR_TOO_LONG)
+     and the frame taken so far still builds. strips 0: not planned yet. */
+  uint32_t strips, stripRows;
+  float lastLo, lastHi;                          /* the last batch's vertex rows, for a triangle that joins it */
+  int lastNaN;
+  uint32_t stripMembers;                         /* the batches' bands summed: more than batches when one reaches two bands */
+  uint32_t tooLongWanted, tooLongStrip;          /* XR_TOO_LONG: the words the band would have needed, and which band */
+  uint32_t keepBatches, keepCount;               /* r45: the batches before the drawing being taken, and the last one's count */
+  XenosRasterStrip strip[XR_MAX_STRIPS];
+  /* r46: stripsTake's scratch (each strip's state and words after the batch, whether the batch reaches it) */
+  XenosRasterBandState stripAfter[XR_MAX_STRIPS];
+  uint32_t stripAdd[XR_MAX_STRIPS];
+  uint8_t stripIn[XR_MAX_STRIPS];
+  uint32_t stripOwnMost[XR_MAX_STRIPS];          /* r46: an upper bound of stripOwn for any state before the band's close */
 } XenosRaster;
 
 /* GL's polygon offset unit for the GPU's depth buffer [guess: 24 bits]. */
 extern const float xenos_raster_depth_unit;
 
 void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height);
+/* r36: the drawable's present picture (32 bits a pixel, ARGB, row bytes; rowsTop: its first row is the top), named for a
+   frame that may begin without a colour clear; after xenos_raster_begin, before the first drawing. Address 0: none. */
+void xenos_raster_picture(XenosRaster *r, uint32_t address, uint32_t rowBytes, int rowsTop);
+/* The texture id that marks the picture (no GL container behind it). */
+enum { XR_BACKGROUND_ID = 0xfffffff0u };
 /* The clear slot: mask as GL's; colour, depth and the scissor from the state. Only a clear that begins the frame is taken. */
 XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs);
 /* A drawing slot with count vertices (each a 256-byte GLEngine vertex; vertices[i] points to vertex i); unit as above. */
@@ -115,6 +187,14 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
                                     const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit);
 /* The frame's end: XR_OK if the whole frame is taken (then build it), else its reason. */
 XenosRasterReason xenos_raster_end(XenosRaster *r);
+/* r45 C: the fullest strip's words (with the band's own and the margin) and the number of batches that reach more than one
+   strip is stripMembers - batches. */
+uint32_t xenos_raster_fullest_strip(const XenosRaster *r);
+/* r46: strip k's words as C counts them (its batches' words and its own, the margin included); 0 past the strips */
+uint32_t xenos_raster_strip_count(const XenosRaster *r, uint32_t k);
+/* r50: the frame's first plan: the smaller of the coarsest plan whose bands' strip counts each fit partWords and the hint's
+   (the caller's bands from the frames before; 0 or 1: the coarsest plan); returns its bands, sets r->bands */
+uint32_t xenos_raster_start_bands(XenosRaster *r, uint32_t partWords, uint32_t hint);
 
 /* Where the batch puts things: vertices (XR_VERTEX_BYTES each, then the 4 KiB resolve rectangle), the picture (tiled, rows
    of destPitch pixels, as xenos_bands plans it). The CPU addresses are for writing the vertices. */
@@ -128,19 +208,83 @@ typedef struct {
   volatile uint32_t *textureCpu;
   const uint8_t *(*memory)(void *context, uint32_t address);
   void *context;
+  int uploaded;                      /* r46 (conf `uploads once`): this frame's textures and vertices are written already (a frame
+                                        built again with more bands): the first part only checks the textures' revisions */
+  /* r46 (conf `background last`): when not 0, the frame's background (the drawable's picture, XR_BACKGROUND_ID) is read from
+     here instead of being converted: a tiled ARGB picture of the frame's size and of pitch xenos_texture_pitch(width) (the
+     previous GPU frame's picture, which the caller knows to be the drawable's bytes in the drawable's row order) */
+  uint32_t backgroundGpu;
 } XenosRasterMemory;
 /* A1b (2026-12-13): a shift in texels of the chosen level, added to s and t of every triangle drawn with NEAREST (0: none);
    set by the App GLD from its configuration ("nearest N", N/65536 texel). */
 extern double xenos_raster_nearest_offset;
+/* r49 (conf `depth part`, the play start of 2026-12-15: Quake 3's menu clears the depth of its banner's viewport only): a frame's
+   first depth clear may be of a part; a drawing with the depth test is then taken only when its scissor lies inside the parts its
+   depth clears defined (GL leaves the rest as it was, which the GPU's bands do not keep). 0: such a clear is refused (XR_CLEAR). */
+extern int xenos_raster_depth_part;
+/* r50d (conf `streams shared`): textured batches share one stream group per band and name their first vertex in VGT_INDX_OFFSET */
+extern int xenos_raster_shared_streams;
+extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: as given) */
+extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
+                                              r27: also the q of the last vertex refused as projective */
+extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */
+extern int xenos_raster_keep_constants;   /* r45 (conf `constants keep`, decision 48 b): the fragment constants not sent again
+                                             after a shader switch when they are what the band last sent (0: off) */
+/* r46 (G-2): a clock in microseconds (NULL: nothing timed); the time xenos_raster_build_part spent since the caller last zeroed
+   these: [0] the textures (the revision checks and the conversion), [1] the vertices, [2] the bands' commands; the texels
+   converted; and xenos_raster_build_uploaded, 1 when the last call wrote the textures and the vertices. */
+extern uint32_t (*xenos_raster_clock)(void);
+extern uint32_t xenos_raster_spent[3], xenos_raster_texels, xenos_raster_build_uploaded;
+extern int xenos_raster_convert_blocks;
+/* r46: the words each band of the last build took (band 0 with the first part's uploads and syncs before it), as C counts a
+   strip without its margin; for tests (test-raster compares them with C's counts at the finest plan) */
+extern uint32_t xenos_raster_band_words[XR_MAX_STRIPS];
+/* r46n (conf `count on`): C refuses a strip (XR_TOO_LONG) over this many words; XR_PART_WORDS by default. Set higher, C refuses
+   nothing as too long and xenos_raster_strip_count gives each band's whole count at the frame's end. */
+extern uint32_t xenos_raster_strip_limit;
+/* r46 (conf `margin N`): the words C adds to each strip's count before comparing with XR_PART_WORDS (XR_STRIP_MARGIN by default);
+   test-raster finds C's count without the margin equal to the built band's words, or one more */
+extern uint32_t xenos_raster_strip_margin;   /* r46 (conf `convert tile`): xenos_texture_convert_blocks (0: xenos_texture_convert) */
+extern int xenos_raster_rgb_shared;       /* r45 (conf `programs shared`, decision 48 b): RGB batches on the RGBA program (0: off) */
+extern int xenos_raster_lod_gpu;           /* gpulod (decision 61): conf `lod gpu`, default off */
+extern int xenos_raster_mip_gpu;           /* r39: XT_PERSPECTIVE drawings with the GPU's mip chain (conf `mipmaps gpu`) */
+extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */
 /* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);
 uint32_t xenos_raster_texture_bytes(const XenosRaster *r);
 /* Writes the vertices and the whole batch (every band: clear, the batches, resolve; then the picture made visible to the CPU).
    Returns the number of words, 0 on overflow, too little vertex memory or a frame not taken. */
+/* r44: why the last build (or part) gave 0: XR_BUILD_FRAME the frame refused, not cleared or its vertices too large;
+   TEXTURE_ROOM the texture memory; PLAN no band plan, or the band past the last; REVISION / CHAIN_REVISION a level changed since
+   its drawing; UPLOAD_OVERFLOW the uploads' synchronisation did not fit; SHADERS a fragment program not built; BAND_OVERFLOW one
+   band's commands longer than one submission, xenos_raster_build_batch the first batch that did not fit (batches: the band's end).
+   Set by every build; read under the caller's lock. */
+enum { XR_BUILD_OK, XR_BUILD_FRAME, XR_BUILD_TEXTURE_ROOM, XR_BUILD_PLAN, XR_BUILD_REVISION, XR_BUILD_CHAIN_REVISION,
+       XR_BUILD_UPLOAD_OVERFLOW, XR_BUILD_SHADERS, XR_BUILD_BAND_OVERFLOW };
+extern uint32_t xenos_raster_build_why, xenos_raster_build_batch;
+
+/* r45: the frame's band plan (its own, or more bands after xenos_raster_more_bands), for the build and the picture's copy alike.
+   0 if no plan fits. */
+int xenos_raster_plan(const XenosRaster *r, XenosBands *plan);
+/* r45: a band longer than one submission (XR_BUILD_BAND_OVERFLOW): plan the frame again with about twice the bands, down to bands
+   of 32 rows; each band builds only the batches whose rows touch it. 1 if there are more bands now (build again from band 0),
+   0 if the bands are already the smallest. */
+int xenos_raster_more_bands(XenosRaster *r);
+
 uint32_t xenos_raster_build(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd);
 /* The same over several submissions, split between bands: call with *band 0 for the first part (it writes the vertices and the
    textures), then with the *band it left, each part in its own command buffer submitted after the one before, until *band is the
    plan's band count (the last part makes the picture visible). Returns the part's words; 0 if not even one band fits, or as above.
    [guess, not seen on hardware: memory written and synced in an earlier submission stays valid for the later ones] */
 uint32_t xenos_raster_build_part(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *band);
+/* r50f (conf `split N`): as xenos_raster_build_part, and with xenos_raster_split_words not 0 a band may also be split between two
+   of its batches: when its piece in this part would pass xenos_raster_split_words words (its close counted) or the part's room, the
+   part ends after the batch before, with no resolve, and *batch names the batch it stopped at; the next part (call with the same
+   *band and *batch) sets the band's surface, viewport, scissor, shaders and state again (HiZ off, as every band), draws the rest
+   in the EDRAM the piece before left and resolves. A piece holds at least one batch. Start a frame with *band and *batch 0.
+   [rows 216 and 221, 0.0.6d8 under the full screen: EDRAM kept its colour and depth between two submissions, 600 of 600 frames;
+   another client's submission in between is not guarded against: the GLD counts the gaps in the fence sequence] */
+extern uint32_t xenos_raster_split_words;
+extern uint32_t xenos_raster_split_pieces;   /* pieces ended without a resolve, since the caller last zeroed it */
+uint32_t xenos_raster_build_split(const XenosRaster *r, const XenosRasterMemory *m, XenosCmd *cmd, uint32_t *band, uint32_t *batch);
 #endif

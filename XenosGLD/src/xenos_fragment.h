@@ -8,7 +8,8 @@
  * RGBA or RGB, and (G-05, 2026-12-04) the other base formats as xenos_texture converts them: LUMINANCE (L, L, L, 1) and
  * LUMINANCE_ALPHA (L, L, L, A) give GL's tables exactly the RGB and RGBA shaders; ALPHA (the colour stays the fragment's) and
  * INTENSITY (I, I, I, I; its alpha follows the colour's formula in BLEND and ADD) have shaders of their own. DECAL is undefined
- * in GL for those four and not made. Not yet (the caller refuses them by name): COMBINE, more than one unit, fog, colour sum.
+ * in GL for those four and not made. Not yet (the caller refuses them by name): COMBINE, a third unit, fog, colour sum. Two units
+ * (r38, 2026-12-14): unit 1's environment over unit 0's result, unit 0 not ADD (GL clamps between the units), no trilinear.
  *
  * The pair: a vertex shader that fetches position (x, y, z, w) and colour (r, g, b, a) from vertex fetch constant 60 (8 floats
  * a vertex, as libxenos' vertex-colour shader) and the texture coordinates (s, t) from constant 61 (2 floats, as the display
@@ -35,9 +36,15 @@ enum { XF_REPLACE = 0x1e01, XF_MODULATE = 0x2100, XF_DECAL = 0x2101, XF_BLEND = 
 typedef enum { XF_BASE_RGBA = 0, XF_BASE_RGB = 1, XF_BASE_ALPHA = 2, XF_BASE_INTENSITY = 3 } XenosFragmentBase;
 /* trilinear: the texel is GL's blend of two levels (G-05): texture constant 0 the nearer level, 1 the next, pixel shader constant
    1 (x) the fraction of the next one. */
-typedef struct { uint32_t mode; XenosFragmentBase base; uint32_t trilinear; } XenosFragmentKey;
+/* r38 (2026-12-14): two units: mode1 is unit 1's mode (0: one unit), base1 its texture's base; GL 1.5's chain, unit 1's
+   environment applied to unit 0's result. Not with trilinear. */
+typedef struct { uint32_t mode; XenosFragmentBase base; uint32_t trilinear; uint32_t mode1; XenosFragmentBase base1; } XenosFragmentKey;
 
 enum { XF_PROGRAM = 0x10130403 };          /* 4 VS registers, 5 PS registers, both resources, two interpolators */
+/* r38, two units: 5 VS registers, 8 PS registers, both resources, three interpolators [guess: the published a2xx fields as
+   XF_PROGRAM's, not run on hardware]. Pixel registers: r0 colour, r1 (s0, t0), r2 (s1, t1), r3 and r4 the texels (fetch
+   slots 0 and 1), r5 unit 0's result, r6 work, r7 unit 1's result. Constants: 0 unit 0's environment colour, 2 unit 1's. */
+enum { XF_PROGRAM2 = 0x10230704 };
 enum { XF_CONSTANT_BASE = 256 };
 
 /* 1 if the key is one this form makes. */
@@ -54,4 +61,8 @@ int xenos_fragment_load(XenosCmd *cmd, XenosFragmentKey key, const float environ
 /* The two halves of it: the pair and the program control word; the group of constants (environment colour, trilinear fraction). */
 int xenos_fragment_load_shaders(XenosCmd *cmd, XenosFragmentKey key);
 void xenos_fragment_constants(XenosCmd *cmd, const float environment[4], float fraction);
+/* r38: the vertex shader of two units (a third stream, vertex fetch constant 62, into interpolator 2), and the constants
+   with unit 1's environment colour (constant 2). */
+const XenosShader *xenos_fragment_vertex_shader2(void);
+void xenos_fragment_constants2(XenosCmd *cmd, const float environment[4], const float environment1[4]);
 #endif

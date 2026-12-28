@@ -183,6 +183,10 @@ gcc $sdk -std=c99 -Wall -framework GLUT -framework OpenGL -framework Application
 # B-06, first form: the texture cache on its own (GPU copies in plain memory, every use compared word for word)
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-texture-cache" "$src/test/test-texture-cache.c" "$src/src/xenos_texture_cache.c"
 "$out/t/test-texture-cache"
+# r46 (2026-12-15, G-2): the App GLD's texture copies kept between frames (conf `cache N`), against a simulated area
+gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -o "$out/t/test-texture-place" "$src/test/test-texture-place.c" \
+  "$src/src/xenos_texture_place.c" "$src/src/xenos_texture.c" "$check"/xenos_cmd.o
+"$out/t/test-texture-place"
 # B-02, second form (b06): the pointer XenosGPU draws into the screen surface (XenosDrawnPointer.h, the kernel's pure part)
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/t/test-drawn-pointer" \
   "$1/XenosGPU/test/test-drawn-pointer.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o \
@@ -191,10 +195,12 @@ $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFounda
 "$out/t/test-drawn-pointer"
 # G-03, first form (2026-12-04): the rasterization core against the GPU model and GL's rules (frames of coloured triangles)
 gcc $sdk -std=c99 -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/test-raster" "$src/test/test-raster.c" \
-  "$src/src/xenos_raster.c" "$src/src/xenos_texture.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" \
-  "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o \
+  "$src/src/xenos_raster.c" "$src/src/xenos_texture.c" "$src/src/xenos_texture_place.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" \
+  "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o \
   "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-raster"
+XR_STREAMS=1 "$out/t/test-raster"                                                # r50d: with `streams shared`
+XR_STREAMS=1 XR_SPLIT=600 "$out/t/test-raster"                                    # r50f: every band over 600 words split, EDRAM kept
 # G-04, first form (2026-12-04): GL's texture environment as generated pixel shaders, run by the model
 gcc $sdk -std=c99 -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/test-fragment" "$src/test/test-fragment.c" \
   "$src/src/xenos_fragment.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o "$check"/xenos_state.o \
@@ -218,28 +224,54 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-gld-slots" "
 sh "$src/src/gld_slot_stubs.sh" 8 64 app > "$out/app_stubs.s"
 gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/app_stubs.o" "$out/app_stubs.s"
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/test-gld-app" \
-  "$src/test/test-gld-app.c" "$src/src/xenos_gld_app.c" "$src/src/xenos_app_policy.c" "$src/src/xenos_gld_slots.c" "$src/src/xenos_raster.c" \
+  "$src/test/test-gld-app.c" "$src/src/xenos_gld_app.c" "$src/src/xenos_app_policy.c" "$src/src/xenos_gld_slots.c" "$src/src/xenos_raster.c" "$src/src/xenos_raster_queue.c" \
   "$src/src/xenos_texture.c" "$src/src/xenos_fragment.c" "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" \
   "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o \
   "$check"/XenosCommandCheck.o "$out/app_stubs.o"
-"$out/t/test-gld-app"
+TEST_RECORD="$out/t/record-3.bin" "$out/t/test-gld-app"
+TEST_RASTER_THREAD=1 TEST_RECORD="$out/t/record-3t.bin" "$out/t/test-gld-app"   # r48: the same checks with `raster thread`
+TEST_RASTER_THREAD=2 TEST_RECORD="$out/t/record-3p.bin" "$out/t/test-gld-app"   # r48c: and with `raster pipeline`
+TEST_RASTER_THREAD=3 TEST_RECORD="$out/t/record-3q.bin" "$out/t/test-gld-app"   # r48f: and with `raster pair`
+# r46s: a recorded frame (test-gld-app's record 3) played again by raster-replay: every answer and the end's counts the same
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/raster-replay" \
+  "$1/tools/gpu/raster-replay.c" "$src/src/xenos_raster.c" "$src/src/xenos_raster_queue.c" "$src/src/xenos_texture.c" "$src/src/xenos_texture_place.c" "$src/src/xenos_fragment.c" \
+  "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o "$check"/xenos_state.o \
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
+"$out/t/raster-replay" "$out/t/record-3.bin" 7680 3 > "$out/t/replay-3.txt"; cat "$out/t/replay-3.txt"
+grep -q '^answers that differ: 0 ' "$out/t/replay-3.txt" && grep -q '(the same)' "$out/t/replay-3.txt" && echo "raster-replay: PASS" || echo "raster-replay: FAIL"
 # G-07's app variant (GLDriverXenosApp, 2026-12-12): the logging GLD with the app stubs and hooks, for the programs
 # /Library/OSX360/XenosGLDApp.conf names (off without it); and the hooks' pure parts' test
 I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
 mkdir -p "$out/app"
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/app/alog.o" "$src/src/xenos_gld_log.c"
-for f in xenos_gld_app xenos_app_policy xenos_raster xenos_texture xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
+for f in xenos_gld_app xenos_app_policy xenos_raster xenos_raster_queue xenos_texture xenos_texture_place xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
   gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -c -o "$out/app/$f.o" "$src/src/$f.c"
 done
 for f in xenos_bands xenos_band_tests; do gcc $sdk -std=gnu99 -O2 $I -c -o "$out/app/$f.o" "$1/libxenos/$f.c"; done
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosApp" \
   "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" "$out"/app/*.o "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
-  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o \
+  "$check"/xenos_2d.o "$check"/xenos_2d_probe.o   # r46v: the full-screen copy
 nm -u "$out/GLDriverXenosApp" | grep -v "^_\(dyld\|_\)" > "$out/app/undefined.txt" || true
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-conf" "$src/test/test-app-conf.c" "$out/app/xenos_app_conf.o" \
   "$out/app/xenos_bands.o" "$out/app/xenos_band_tests.o" "$check"/xenos_cmd.o "$check"/xenos_state.o "$check"/xenos_shader.o \
   "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/test-app-conf"
+# r34 (2026-12-14): which GLEngine context a window is read from (xenos_app_engine.h)
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-app-engine" "$src/test/test-app-engine.c"
+"$out/t/test-app-engine"
+# r23 (2026-12-14): the same app variant on Apple's generic renderer (GLDriver, 0x20200), which windows get: GLDriverXenosAppG
+# (in a renderer folder without Apple's GLDriver.bundle, as chess-gen.sh's)
+generic=/System/Library/Frameworks/OpenGL.framework/Resources/GLDriver.bundle/GLDriver
+mkdir -p "$out/app-g"   # r24: the generic renderer keeps the GL state at +0x0c of its context (GLRendererFloat: +0xd8)
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$generic\" -DXENOS_GLD_STATE_AT=0x0c -c -o "$out/app-g/generic-log.o" "$src/src/xenos_gld_log.c"
+for f in xenos_gld_app xenos_gld_app_gpu; do gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_STATE_AT=0x0c -c -o "$out/app-g/$f.o" "$src/src/$f.c"; done
+gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -framework IOKit -framework CoreFoundation -o "$out/GLDriverXenosAppG" \
+  "$out/stubs.o" "$out/slots.o" "$out/app_stubs.o" $(ls "$out"/app/*.o | grep -v -e /alog.o -e /xenos_gld_app.o -e /xenos_gld_app_gpu.o) "$out"/app-g/*.o \
+  "$check"/xenos_gld_state.o "$check"/xenos_cmd.o "$check"/xenos_state.o \
+  "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/xenos_client.o "$check"/XenosCommandCheck.o \
+  "$check"/xenos_2d.o "$check"/xenos_2d_probe.o   # r46v: the full-screen copy
+nm -u "$out/GLDriverXenosAppG" | grep -v "^_\(dyld\|_\)" | diff - "$out/app/undefined.txt" > /dev/null && echo "app G: PASS, the same imports as GLDriverXenosApp" || echo "app G: FAIL, other imports"
 
 # The rectangle build (r1): on GLDriver, the rectangle limit raised, drawings kept from GLDriver, a CPU painter.
 ro="$out/rect"; mkdir -p "$ro"
@@ -298,7 +330,7 @@ gcc $sdk -std=gnu99 -Wall -Wextra -I "$1/include" -I "$1/libxenos" -I "$1/XenosG
 # The same with a stock path that does not exist (step 4.1b: GLEngine must drop it).
 $cc -DXENOS_GLD_STOCK=\"/nonexistent/GLDriver\" -c -o "$out/refuse.o" "$src/src/xenos_gld_log.c"
 gcc $sdk -bundle -Wl,-exported_symbols_list,"$src/exports.txt" -o "$out/GLDriverXenosRefuse" "$out/stubs.o" "$out/refuse.o"
-gcc $sdk -std=c99 -Wall -framework OpenGL -o "$out/gl-check" "$1/tools/gpu/gl-check.c"
+gcc $sdk -std=c99 -Wall -framework OpenGL -framework GLUT -o "$out/gl-check" "$1/tools/gpu/gl-check.c"
 
 # Tests: the same objects with another stock path and log folder; the limits are the real ones.
 gcc $sdk -x assembler -force_cpusubtype_ALL -c -o "$out/t/fake.o" "$src/test/fake_stock.s"

@@ -290,6 +290,11 @@ static void cacheReport(int when) {
           (unsigned)g->uses, (unsigned)g->first, (unsigned)g->changedSame, (unsigned)g->changedNew, (unsigned)g->keptSame,
           g->keptSameBytes / 1048576.0, (unsigned)g->keptNew, (unsigned)g->lastName, (unsigned)g->lastPicture, (unsigned)g->lastRevision,
           (unsigned)g->lastWas, (unsigned)g->lastBands);
+    if (g)
+      SAY("display: texlog hash (r22): texels changed at the same revision %u, at a new one %u; equal at the same revision %u, "
+          "at a new one %u; last same-revision change: name %u picture 0x%08x revision %u\n", (unsigned)g->hashChangedSame,
+          (unsigned)g->hashChangedNew, (unsigned)g->hashKeptSame, (unsigned)g->hashKeptNew, (unsigned)g->hashLastName,
+          (unsigned)g->hashLastPicture, (unsigned)g->hashLastRevision);
     if (xenos_compose_whole_textures)
       SAY("display: whole (r15): %u whole textures copied, %u layers shared a copy, %u left as parts\n",
           (unsigned)display.counts.wholeTaken, (unsigned)display.counts.wholeShared, (unsigned)display.counts.wholeNot);
