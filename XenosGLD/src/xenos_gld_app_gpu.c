@@ -10,6 +10,7 @@
 #include "xenos_2d.h"
 #include "XenosGPUProtocol.h"   /* r46v: the screen operations */
 #include "XenosCommandCheck.h"
+#include "xenos_app_fs.h"   /* r52 (decision 94): b1, b2, c1 */
 #include <libkern/OSAtomic.h>   /* r49b */
 #include <fcntl.h>
 #include <stdio.h>
@@ -378,9 +379,38 @@ static kern_return_t waitFence(uint32_t sequence, uint32_t *completed, uint32_t 
 }
 
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
+/* r52: xenos_app_fs.h's operations are XenosGPU's */
+typedef char xenosAppFsOperations[XAF_ATTACH == kXenosGPUScreenAttach && XAF_PRESENT == kXenosGPUScreenPresent &&
+                                  XAF_DETACH == kXenosGPUScreenDetach && XAF_STATUS == kXenosGPUScreenStatus ? 1 : -1];
+static int screenCall(void *ctx, uint32_t operation, uint32_t argument, uint32_t *value) {
+  return (int)xenos_screen((XenosClient *)ctx, operation, argument, value);
+}
+
+/* r52 (c1, gpusys's review of 12-28): the submission's words asked again after the attach and after the full screen ends
+   (xenos_client.h's rule); before r52 they were read once, before any attach, so the attached client's larger number
+   (XenosGPUSubmitWordsFullScreenOnly) never reached the frame's parts. A frame being built keeps the number it began with. */
+static void wordsAgain(void) {
+  uint32_t now;
+  if (!conf.submitKernel || clientState != 1) return;
+  now = xenos_submit_words(&client);
+  if (!xenos_app_fs_words_changed(partWords, now)) return;
+  partWords = now;
+  if (!conf.count && !conf.splitWords) xenos_raster_strip_limit = partWords;
+  note("app submit words again", partWords, xenos_raster_strip_limit);
+}
+
+/* r52 (b1): the full screen given up while the status may say attached: detach (2 detached, 1 not attached, 0 refused) */
+static void fsRelease(void) {
+  note("app fullscreen given up, detach", (uint32_t)xenos_app_fs_release(screenCall, &client), fsFrames);
+  wordsAgain();
+}
+
 /* r46w: the attach was ended (the watchdog or a detach): attach again from the next GPU frame on, at most kFsAgainMost times */
 static int ended(uint32_t why) {
+  uint32_t status = 0;
   note("app fullscreen ended", why, fsFrames);
+  xenos_screen(&client, kXenosGPUScreenStatus, 0, &status);   /* r52 (c1): a status of 0 ends libxenos's attached number */
+  wordsAgain();
   fsState = ++fsAgain > kFsAgainMost ? -1 : 0;
   fsSeen = (uint32_t)conf.fullScreen;                /* no second wait for the N-th frame */
   return 0;
@@ -405,6 +435,7 @@ static int failedAnswer(const char *what, uint32_t kr, uint32_t a, uint32_t b) {
   }
   fsState = -1;
   note(what, a, b);
+  fsRelease();                                       /* r52 (b1) */
   return 0;
 }
 
@@ -428,8 +459,15 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
     kr = xenos_screen(&client, kXenosGPUScreenAttach, kXenosFullScreenAttach, &fsBack);
     if ((uint32_t)kr == kFsBusy && fsAgain > 0) return 0;   /* r46w: the way back of the last end is not done: the next frame */
     if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen attach refused", (uint32_t)kr, fsBack); return 0; }
+    if (!xenos_app_fs_back_ok(fsBack)) {           /* r52 (b1): 0 or not 4 KiB aligned is no back buffer (K10: a fence number) */
+      fsState = -1;
+      note("app fullscreen attach no buffer", fsBack, fsAgain);
+      fsRelease();
+      return 0;
+    }
     fsState = 1;
     note("app fullscreen attached", fsBack, fsAgain);
+    wordsAgain();                                    /* r52 (c1) */
   }
   if (!xenos_2d_surface_init(&src, pictureGpu, width, height) || !xenos_2d_surface_init(&dst, fsBack, kFsWidth, kFsHeight)) return 0;
   dst.format = XENOS_2D_SCANOUT;
@@ -609,7 +647,8 @@ static int draw(uint32_t context, XenosRaster *r) {
     if (found == NULL || !found->address || found->width != r->width || found->height != r->height) goto done;
     d = *found;
   }
-  if (conf.count) {
+  const uint32_t splitNow = xenos_app_fs_split_words(conf.splitWords, fsState);   /* r52 (b2): split only while attached */
+  if (conf.count || conf.splitWords) {               /* r52 (b2): under `split` too, which drops such frames while not attached */
     /* r46n: the frame's bands as C counted them to its end (with their own words and the margin): the fullest, its band, the
        bands, the batches; a frame whose fullest band is over one submission is not drawn (1 in the last word) */
     static uint32_t countFrames;
@@ -618,15 +657,15 @@ static int draw(uint32_t context, XenosRaster *r) {
       const uint32_t w = xenos_raster_strip_count(r, k);
       if (w > most) { most = w; at = k; }
     }
-    {
+    if (conf.count) {
       const uint32_t w[7] = {context, countFrames++, most, at, r->strips, r->batches, most > partWords};
       if (say) say('D', "app count", w, 7);
     }
-    if (most > partWords && conf.splitWords) {
+    if (xenos_app_fs_frame(most, partWords, splitNow) == XAF_FRAME_SPLIT) {
       /* r50f: such a frame is drawn with its band split over submissions: counted and noted as the frames over were */
       static uint32_t overSplit;
       if (overSplit++ % 60 == 0) note("app frame over a submission split", overSplit, most | at << 24);
-    } else if (most > partWords) {
+    } else if (xenos_app_fs_frame(most, partWords, splitNow) == XAF_FRAME_DROP) {
       /* r50 (row 201: 1,246 frames of Q3DM0's start dropped so in 113 s, strip 7 at about 8,060 words): counted, noted at the
          first and every 60th: the frames so dropped, the fullest strip's words, its strip */
       static uint32_t over;
@@ -680,7 +719,7 @@ static int draw(uint32_t context, XenosRaster *r) {
     uint32_t words;
     xenos_cmd_init(&cmd, (uint32_t *)work.cpu, partWords);   /* r46p */
     if (conf.times) t0 = nowMicroseconds();
-    words = conf.splitWords ? xenos_raster_build_split(r, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(r, &m, &cmd, &band);
+    words = splitNow ? xenos_raster_build_split(r, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(r, &m, &cmd, &band);
     written |= (int)xenos_raster_build_uploaded;
     if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
     const int moved = band > from || (band == from && batchAt > fromBatch);   /* r50f */
