@@ -133,6 +133,31 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 04:14 to 04:25: why the demo ran at 17.5 fps on mf2, the two late refusals, the next merge test (host only)
+
+- **The cause of 17.8 against 26.7 fps: the full-screen keys, not the code.** mf2's archive leaves out
+  `XenosGPUFullScreenTest` and `XenosGPUFullScreenUser` by design (row 206), so every mf2 demo logged "app fullscreen
+  attach refused e00002e2" (kIOReturnNotPermitted from the client's regular attach path, which writes no kernel line) and
+  drew windowed: no "present handed", no hidden window. mf2's XenosGPU executable is ft6's (bc7172f2), which gave 28.5 fps
+  with the keys (row 205); r64 (0.0.6d10, keys present) gave 26.7. Both r64 and mf2 logged "app submit words 1e00"
+  (7,680), and the first mf2 demo was as slow as the next three, so neither the submit size nor the state after a run is
+  the cause. Times words (frames 21 on, means): r64 wall 20.3 ms, gap 12.3 ms; mf2 wall 22.2 ms, gap 32.3 ms. The GL
+  calls cost about the same; the 20 ms more lie between frames, outside the GLD's calls (Apple's flush of a shown window:
+  an inference). Row 231's 28.0 fps was taken from a run with the keys and could not be met on mf2: my error in writing it.
+- **The two late refusals:** reason 13 (XR_NO_CLEAR) for frame 3, 2.5 s in, the loading picture drawn before the
+  level's first clear and with no earlier picture to use as background. Under `raster pair` the check runs on the player
+  thread, so it shows as late. The same two lines are in 8 of the 9 demo logs of 12-27, row 205's own included. They are
+  by design: the GPU path needs a cleared frame. Row 231's "0 late refusals" was unreachable too. No Xbox measurement is
+  needed; the next row allows at most 2, all reason d at frame 3.
+- **Next merge test: proposed as queue row 236.** mf3's boot (row 233, keys absent, as main ships), after row 233's
+  reading. The GLD comes from one pushed merge of gpusys/main-d11 into gpu/main-appgld. The mark is at least 16.9 fps
+  (mf2's best 17.8 less 5 %, the same windowed path), with exactly one refused full-screen attach. Row 231's desktop part
+  runs first, on the boot's one start. The full-screen path (28 fps) of the merged code needs a boot with the keys
+  (XFO11); that is not a condition for main.
+- Next step: on the lead's word, push the merge commit for row 236 (gpu/main-merged), build it on the G5, and write its
+  MD5s into the row; then the frozen copies and dry runs. Later: the per-drawing split of the live map's version 3
+  recording (demo-1227-1954) on the host and the G5.
+
 ### 2026-12-27 19:08 to 20:06: rows 231 and 234 on mf2 (boot 19:06:14, XenosGPU 0.0.6d8, three processors)
 
 - **Row 231 FAILED as written** (no merge tonight). (1) PASS. (2) demo-1227-1916 on AppG 08bbc71d: 1260 frames, pictures
