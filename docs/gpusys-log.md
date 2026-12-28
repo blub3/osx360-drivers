@@ -10,6 +10,16 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 08:29: main (4815bc5, 0.0.6d11 merged on the owner's word of 08:26:10) merged into my two branches
+
+- Main's tree `9e3e417e` equals gpusys/main-d11 2a816ca's (`git diff 2a816ca origin/main` empty).
+- Merge commits, no rebase, each changing no file:
+  - `gpusys/submit-free-race` `e00a64f` (tree `65b2cb4e` as before);
+  - `gpusys/present-priority` `dd97452` (tree `5b57cc52` as before).
+- XH13.MKE stays as built. The kext's inputs (Makefile, XenosGPU without test/, common, include, libxenos) are the same
+  between its source fb77fd1 and e00a64f: 0 files differ. The same holds for XPP2.MKE between 12be772 and dd97452.
+  The trees did not change, so the host tests' results stand without a new run.
+
 ## 2026-12-28, 08:27: row 241's part 2 written (gpu's sampler)
 
 - gpu built the sampler (`gpu/xenos-driver` `5c7e08f`: q3-demo-run.sh `5905b884` with `Q3_DEMO_GPU_SAMPLE=1`,
