@@ -10,6 +10,79 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 04:14 to 04:33: the race K3 fixed on `gpusys/submit-free-race` (0.0.6d12), XH12.MKE, queue row 237 (the lead's word of 04:15)
+
+- **The lead's word (04:15):** fix the race of K3 on a branch of its own, cut from `gpusys/main-d11`'s tip (the merge
+  candidate stays `2a816ca`). With it: a host test that fails before and passes after, a clean G5 build, the imports
+  compared, and a queue row proposal. Anything in 0.0.6d11 that bears on gpu's 17.5 fps on `mf2` against 26.7 on `r64`
+  goes into `coordination/notes/gpu.md`. No Xbox, no stick.
+- **The race (K3, 12-27 18:46):**
+  - A submission takes the caller's allocations under the heap lock, then lets the lock go for the check and the
+    drain (up to 100 ms).
+  - It noted its fence on the allocations only after the ring words.
+  - A free (`freeMemory`) or a close (`freeAllMemory`, then the reaper) of another thread in between went through. The
+    batch then reached the GPU with pages that were free or already another client's. This has been so since step 1.4.
+- **The branch** `gpusys/submit-free-race` (pushed), two commits:
+  - **`c177651`:** the bookkeeping moves into the new `XenosGPU/src/XenosSubmitHold.h`, as static inline functions and
+    templates without kernel headers, the way `XenosFullScreen.h` is written. They are the
+    snapshot (now with each region's handle, `_submitHandles`), a hold between the drain and the first ring word that
+    does nothing yet, the note after the ring words, the free's busy rule, the reaper's rule and the fence
+    arithmetic. The kernel calls them in its old order.
+    - The new `XenosGPU/test/test-submit-hold.cpp` runs a free, a free with the pages taken by another client, a
+      close, a close with a mapping still held, and a free of an allocation the batch does not use. It runs each at
+      every point where the submission does not hold the heap lock.
+    - **On this commit: 61 checks, 20 failures (15 batches ran with a freed allocation): FAIL**, as it should before
+      the fix.
+    - G5 clean build `hold1b-src`: exit 0, 0 warnings, executable `74b0e61b`.
+    - A first try did not compile: in the kernel SDK `UInt32` is `unsigned long`, so `UInt32 *` does not match the
+      header's `uint32_t *`. `_submitHandles` is a `uint32_t *` since.
+  - **`32eb3b6` (0.0.6d12):** the hold is now real. Under the heap lock, it notes the fence the batch will write
+    (`_fenceSubmitted + 1`; all fences are taken under the command gate, and none between the hold and the fence) on
+    every allocation the batch uses. It does so only if each one still has the snapshot's handle and owner and is no
+    zombie. Otherwise it holds none, and the batch is refused with kIOReturnNotFound, the lost handle in detail, and
+    the line "refused a batch of N words: allocation H was freed or closed during the submission" (five a boot).
+    Nothing of the batch is written. The note after the ring words only reports the fixed scanout reservation.
+    - **Host:** test-submit-hold **73 checks, 0 failures: PASS.**
+    - Mutants (scratchpad only, not committed): a hold that checks but does not mark gives 12 failures; one that marks
+      but does not check gives 12.
+    - One without the zombie test gives 0 failures: the owner test covers it, since `freeAllMemory` sets the owner to
+      NULL together with the zombie flag.
+    - test-submit-limit 51 and test-full-screen 97: PASS.
+    - **G5:** two clean builds (`hold2-src`, `hold2b-src`, KEXT_VERSION 0.0.6d12): exit 0, 0 warnings, the same bytes.
+      Executable `69b1e9f64273d97129edf5d907148c4b`, 361,936 bytes. Plist `3ca5977f`, which differs from 0.0.6d11's
+      built plist only in the version.
+    - **Imports** 418, the same set as `d11-src`'s 0.0.6d11 (`c6f7879e`). No 64-bit division, no weak or coalesced
+      symbol, the same sections.
+- **XH12.MKE** `451ead20a991ffc2f77efc7ac764dc99`, 508,384 bytes, at G5 `~/osx360-build/gpusys/h12/`:
+  - It is XL3S.MKE (`e50f827d`) with XenosGPU's executable and plist replaced by `mkext_edit.py`; the other 9 kexts are
+    byte-identical.
+  - The plist is XMF3's with CFBundleVersion 0.0.6d12 (`de2c6001`), so the four test keys are absent, as on `mf3`.
+  - The G5's mkextunpack gives 20 files and 10 executables. Against XL3S and against XMF3, only XenosGPU's two files
+    differ.
+  - The inputs and the archive are in `gpu-work/gpusys-h12/` (never committed).
+- **Queue row 237** (proposed, 04:31): one boot of XH12 after row 233 has passed, with criteria P1 to P7 as row 233 and
+  P8 (the health suite's submissions accepted, 0 lines of the hold's refusal).
+  - The boot does not show the race itself: no client of ours frees during its own submission. The host test stays
+    the evidence for the fix.
+  - The scripts `h12-part0.sh` and `h12-boot.sh` (from mf3's) are not written yet.
+- **For gpu** (`coordination/notes/gpu.md`, 04:31):
+  - The kernel agrees with gpu's reading of 04:22. Without `XenosGPUFullScreenTest`, the game's attach takes the
+    screen surface's path, which answers it `e00002e2` (`XenosGPUClient.cpp:99-131`).
+  - On `fo11`'s archive, the App GLD at `bfc31ce` still reads 7,680 words: it reads the size once, before its first
+    attach. To use the 15,360, it must read the size again after each attach and after each end.
+  - The App GLD does not reach the race by the paths read: its frees come after `presentIdle()`.
+- **Not changed:** the merge candidate `2a816ca`, `gpusys/main-d11`, this branch's kernel.
+- **Seen in passing, not fixed (not asked):**
+  - **K9:** an allocation is in the table with its handle and owner from `allocateMemory`'s unlock
+    (`XenosGPU_Memory.cpp:142`) until its zeroing ends (`:155-159`) and `memory` is set (`:172`).
+    - The snapshot takes it, so a batch of another thread of the same client can name pages that are not zeroed yet.
+      They may still hold another client's freed data.
+    - Skipping an allocation whose `memory` is still NULL in `xenosSubmitSnapshot` would close it. The same host model
+      fits a test.
+    - This is read from the code; nothing has shown it.
+  - The fence `_fenceSubmitted + 1` is 0 after 2^32 fences, and a hold of 0 counts as complete. This was so before
+    as well (`++`). At a thousand fences a second it would take 49 days of uptime.
+
 ## 2026-12-27, 19:01: row 233's part 0 on `l3t`: PASS 11 of 11 (the lead's word of 19:00)
 
 - The lead's word: the desk free, the owner at the console and told of two short checks. `mf3-part0.sh --run` from
@@ -1729,6 +1802,11 @@ queue row 233 proposes one boot of it.
 3. **The lead's two pieces of 18:46** (host and G5 only, stop above 65 % of the 5-hour window): (1) the kernel's side
    of a misbehaving or dying full-screen client: done (above, K1 to K8). (2) open: a queue row for a night on
    `fo11`'s archive (0.0.6d11 with both keys), with what must hold before the keys can be on in the default's archive.
-4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build.
+4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build
+   (still absent at `bfc31ce`: the note of 12-28 04:31 in `coordination/notes/gpu.md`).
+5. **The race fix K3** (`gpusys/submit-free-race` `32eb3b6`, XenosGPU 0.0.6d12, XH12.MKE `451ead20`): queue row 237,
+   proposed for a boot after row 233. When the lead orders it: write `h12-part0.sh` and `h12-boot.sh` from mf3's and
+   dry-run them behind fakes. It goes to main after 0.0.6d11, as a merge of its own. K9 (the zeroing window) waits
+   for the lead's word.
 
 Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
