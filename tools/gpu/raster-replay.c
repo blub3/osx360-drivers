@@ -166,6 +166,10 @@ static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
   m.vertexGpu = 0x10000000; m.vertexCpu = vertexMemory; m.vertexBytes = 32u << 20;
   m.pictureGpu = 0x18000000;
   m.memory = memoryAt;
+  /* 2026-12-28: RASTER_REPLAY_CACHED=1, the textures as the GLD's texture cache (`cache N`, xtp_place) holds them after the
+     first frame: placed, so the later plays time the build without their conversions; the vertices are written every play,
+     as in the game (hashes from play 0, which converts) */
+  if (play > 0 && getenv("RASTER_REPLAY_CACHED")) { uint32_t k; for (k = 0; k < R->textures; k++) R->texture[k].placed = 1; }
   if (R->textureBytes) { m.textureGpu = 0x20000000; m.textureCpu = textureMemory; m.textureBytes = R->textureBytes + (4u << 20); }
   if (play == 0) words = parts = again = 0;
   while (band < plan.bands) {
