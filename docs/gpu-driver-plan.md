@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-28 21:39 to 22:11: decision 109 (r53f, r53g, r53h), and where a frame's time goes in live play
+### 2026-12-28 21:39 to 22:28: decision 109 (r53f, r53g, r53h), and where a frame's time goes in live play
 
 - **Decision 109** (the lead, 21:39): first (c) the GLD sees the watchdog's end, then (b) `depthfree` with depth writes at
   z 0 for the frame as a whole, then (a)'s round (the G5 reference); one change per build and per round.
@@ -179,7 +179,7 @@ Newest first.
   of that gap lay inside the back end but outside the GLD's hooked calls. **Inferred, not measured on Q3DM1:** the play's
   extra time is GL work around the frame's end (Apple's own swap after the end call, which runs in every case, and the
   back end's state calls before the first hooked call), not the game's server or bots, as the 12-27 entry guessed.
-- **Proposed to the lead (one step):** `swap skip` (a conf key, off by default): on a GPU frame while attached, the end
+- **Was proposed (22:11), dropped at 22:23 by the sample (row 264, below):** `swap skip` (a conf key, off by default): on a GPU frame while attached, the end
   call (finish, flush or swap) answers itself and Apple's swap does not run (its result is never seen: the windows are
   hidden and the GLD presents). Expected: the gap falls by the swap's time, at most the 19 ms row 230 places in the back
   end outside the calls (demo: bk 26 against calls about 20 ms in row 262, so about 6 ms there); Q3DM1 45.8 ms to 30 to
@@ -188,10 +188,27 @@ Newest first.
   unchanged, pictures 20, 50, 80 equal, the prompt's capture 1400 unchanged (Apple's frames after a GPU frame). Before
   the build, one look settles the inference at no risk: Tiger's `sample` of the game during a demo round (the swap's
   stack share).
-- Next step (22:11): (1) r53g's G5 products, then its commit and the menu-wait row (the end seen on an Apple frame, the game's
-  window in the screenshot); (2) r53h on r53g, G5 build, its demo row; (3) r53f's `record 20` round and gl-replay of
-  picture 20; (4) the `swap skip` proposal by the lead's answer; (5) the owner's next play, KEEP 1, on the owner's words,
-  never with `depthfree`; (6) the G5's test-raster passes into rows 256 and 259.
+- **Decision 110** (the lead, 22:1x): the G5's cross-check passes one build at a time, at nice 19, queued; product
+  builds first. Done at 22:15 by a queue script in the thread's G5 folder (pass-queue.sh: the oldest build's test-raster
+  runs, every other build's stands by SIGSTOP; their CPU times checked standing). None of r53d to r53g was superseded
+  without a hardware row, so none dropped.
+- **Row 263 (22:15) sampled nothing** (the watcher's wait used `seq`; Tiger has none); fixed, tested on sshd (983 samples).
+- **Row 264 (22:18 to 22:20, r53e, the demo with Tiger's `sample` on the game for 10 s, 865 samples; 1651f2ea): the swap
+  is not the gap.** The game thread by place: the GLD's hooks 35.5 % (`queue same`'s memcmp in xenos_raster_queue_draw
+  8.3 %), Apple's GL outside the GLD in the back end 16.0 %, Quake 3's back end 6.2 %, **the swap 0.9 %**, the cgame in
+  Quake 3's interpreted VM 24.9 %, sound 13.7 % (the music track read from the pk3 by blocking `read()` 8.0 %, mixing
+  5.7 %), other 2.9 %. The demo's gap (36 %) matches the cgame VM and the sound (38.6 %; shares, inferred). Live play was
+  not sampled (a live map by script needs the owner's words); row 230's live `com_speeds` (Q3DM0) had sv 2, cl 4 and bk
+  74 of 85 ms, so there the gap is mostly inside Quake 3's back end before the frame's first hooked call: not yet placed.
+  `swap skip` dropped; nothing proposed yet (the lead's rule).
+- **Row 265 (22:24 to 22:27, r53g 183abb4e, AppG a37e55a4): E1 to E5 PASS.** The kernel's watchdog ended the attach at the
+  key prompt (22:26:10); the GLD saw it on the next Apple frame (about 0.2 s), ended (reason a) and showed the windows
+  again; the screenshot shows the game's key prompt in its window (row 262: the desktop alone). Pictures 20, 50, 80 equal
+  in rows 47 to 479; 28.1 fps. The attach again after such an end rests on the host test.
+- Next step (22:28): (1) r53h (G5 build from 22:25), its commit and its demo row with `depthfree` on (decision 109 (b));
+  (2) (a)'s round: `record 20` and gl-replay of picture 20; (3) where the live gap goes: a sample during live play needs
+  the owner's words (a live map by script, or during the owner's own play); (4) the owner's next play, KEEP 1, on the
+  owner's words, never with `depthfree`; (5) the G5's test-raster passes (queued) into rows 256, 259 and 265.
 
 ### 2026-12-28 16:24 to 19:46: rows 238, 239, 250 and 251 on fo11; r53, r53b, r53c (decisions 103 to 105); row 252 prepared
 
