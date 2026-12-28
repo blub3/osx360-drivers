@@ -1,0 +1,37 @@
+/* test-app-fs.c (App GLD r52, decision 94): xenos_app_fs.h's rules against a fake screen. Host and G5. */
+#include "xenos_app_fs.h"
+#include <stdio.h>
+
+static int checks, failures;
+#define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
+
+/* the fake screen: a status, whether the status call and the detach answer, and the calls seen */
+typedef struct { uint32_t status; int statusFails, detachFails, statusCalls, detachCalls, otherCalls; } Fake;
+static int fake(void *ctx, uint32_t operation, uint32_t argument, uint32_t *value) {
+  Fake *f = (Fake *)ctx;
+  (void)argument;
+  if (operation == XAF_STATUS) { f->statusCalls++; if (f->statusFails) return 5; if (value) *value = f->status; return 0; }
+  if (operation == XAF_DETACH) { f->detachCalls++; if (f->detachFails) return 5; f->status = 0; return 0; }
+  f->otherCalls++;
+  return 0;
+}
+
+int main(void) {
+  uint32_t i;
+  /* b1: the back buffer */
+  CHECK(!xenos_app_fs_back_ok(0));
+  CHECK(!xenos_app_fs_back_ok(21718));               /* row 241's seed fence number of 12-28 */
+  CHECK(!xenos_app_fs_back_ok(0x1000u + 4));
+  CHECK(xenos_app_fs_back_ok(0x1000u));
+  CHECK(xenos_app_fs_back_ok(0x0E000000u));
+  for (i = 1; i < 4096; i++) CHECK(!xenos_app_fs_back_ok(0x0E000000u + i));
+  /* b1: the give-up: attached (1) and shown (2) detach, not attached does nothing, failures answer 0 */
+  { Fake f = {1, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_release(fake, &f) == 2); CHECK(f.detachCalls == 1 && f.status == 0); }
+  { Fake f = {2, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_release(fake, &f) == 2); CHECK(f.detachCalls == 1); }
+  { Fake f = {0, 0, 0, 0, 0, 0}; CHECK(xenos_app_fs_release(fake, &f) == 1); CHECK(f.detachCalls == 0 && f.statusCalls == 1); }
+  { Fake f = {1, 1, 0, 0, 0, 0}; CHECK(xenos_app_fs_release(fake, &f) == 0); CHECK(f.detachCalls == 0); }
+  { Fake f = {1, 0, 1, 0, 0, 0}; CHECK(xenos_app_fs_release(fake, &f) == 0); CHECK(f.detachCalls == 1); }
+  { Fake f = {1, 0, 0, 0, 0, 0}; xenos_app_fs_release(fake, &f); CHECK(xenos_app_fs_release(fake, &f) == 1); CHECK(f.detachCalls == 1 && f.otherCalls == 0); }
+  printf("test-app-fs: %s (%d checks, %d failures)\n", failures ? "FAIL" : "PASS", checks, failures);
+  return failures != 0;
+}

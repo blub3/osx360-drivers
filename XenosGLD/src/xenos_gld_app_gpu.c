@@ -9,6 +9,7 @@
 #include "xenos_2d.h"
 #include "XenosGPUProtocol.h"   /* r46v: the screen operations */
 #include "XenosCommandCheck.h"
+#include "xenos_app_fs.h"   /* r52 (decision 94): b1, b2, c1 */
 #include <libkern/OSAtomic.h>   /* r49b */
 #include <fcntl.h>
 #include <stdio.h>
@@ -377,6 +378,18 @@ static kern_return_t waitFence(uint32_t sequence, uint32_t *completed, uint32_t 
 }
 
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
+/* r52: xenos_app_fs.h's operations are XenosGPU's */
+typedef char xenosAppFsOperations[XAF_ATTACH == kXenosGPUScreenAttach && XAF_PRESENT == kXenosGPUScreenPresent &&
+                                  XAF_DETACH == kXenosGPUScreenDetach && XAF_STATUS == kXenosGPUScreenStatus ? 1 : -1];
+static int screenCall(void *ctx, uint32_t operation, uint32_t argument, uint32_t *value) {
+  return (int)xenos_screen((XenosClient *)ctx, operation, argument, value);
+}
+
+/* r52 (b1): the full screen given up while the status may say attached: detach (2 detached, 1 not attached, 0 refused) */
+static void fsRelease(void) {
+  note("app fullscreen given up, detach", (uint32_t)xenos_app_fs_release(screenCall, &client), fsFrames);
+}
+
 /* r46w: the attach was ended (the watchdog or a detach): attach again from the next GPU frame on, at most kFsAgainMost times */
 static int ended(uint32_t why) {
   note("app fullscreen ended", why, fsFrames);
@@ -404,6 +417,7 @@ static int failedAnswer(const char *what, uint32_t kr, uint32_t a, uint32_t b) {
   }
   fsState = -1;
   note(what, a, b);
+  fsRelease();                                       /* r52 (b1) */
   return 0;
 }
 
@@ -427,6 +441,12 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
     kr = xenos_screen(&client, kXenosGPUScreenAttach, kXenosFullScreenAttach, &fsBack);
     if ((uint32_t)kr == kFsBusy && fsAgain > 0) return 0;   /* r46w: the way back of the last end is not done: the next frame */
     if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen attach refused", (uint32_t)kr, fsBack); return 0; }
+    if (!xenos_app_fs_back_ok(fsBack)) {           /* r52 (b1): 0 or not 4 KiB aligned is no back buffer (K10: a fence number) */
+      fsState = -1;
+      note("app fullscreen attach no buffer", fsBack, fsAgain);
+      fsRelease();
+      return 0;
+    }
     fsState = 1;
     note("app fullscreen attached", fsBack, fsAgain);
   }
