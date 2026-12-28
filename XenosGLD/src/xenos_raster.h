@@ -143,6 +143,7 @@ typedef struct {
   uint32_t textures, textureBytes;
   XenosRasterTexture texture[XR_MAX_TEXTURES];
   XenosTextureReason textureReason;              /* why a texture was refused (XT_OK if none was) */
+  uint32_t noClearAt;                /* r53d: which check gave XR_NO_CLEAR (XR_NC_*), 0 if none */
   /* r36 (2026-12-14): a frame whose first drawing comes without a colour clear starts from the drawable's present picture,
      if the caller named it (xenos_raster_picture); the picture is then the frame's first drawing, a rectangle texture */
   uint32_t bgAddress, bgRowBytes;
@@ -232,6 +233,8 @@ extern int xenos_raster_depth_part;
 /* r50d (conf `streams shared`): textured batches share one stream group per band and name their first vertex in VGT_INDX_OFFSET */
 extern int xenos_raster_shared_streams;
 extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: as given) */
+/* r53d (row 252's first start: every frame Apple's with XR_NO_CLEAR, the check not known): which of the five checks refused */
+enum { XR_NC_STENCIL = 1, XR_NC_DEPTH = 2, XR_NC_DEPTH_PART = 3, XR_NC_BACKGROUND = 4, XR_NC_END = 5 };
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */
 extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */

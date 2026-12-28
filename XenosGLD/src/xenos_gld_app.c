@@ -598,6 +598,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
           memcpy(&words[5], &xenos_raster_refused_z, 4);   /* r25: the z's float bits; r27: the q's */
         if (x->frame->reason == XR_TEXTURE && x->frame->textureReason == XT_PROJECTIVE)
           memcpy(&words[6], &xenos_raster_refused_w, 4);   /* r28: and its 1/w */
+        if (x->frame->reason == XR_NO_CLEAR) words[5] = x->frame->noClearAt;   /* r53d: which check (XR_NC_*) */
         hooks.line('D', "app apple frame", words, 7);
       }
     }

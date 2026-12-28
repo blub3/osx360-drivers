@@ -8,6 +8,7 @@ int xenos_raster_depth_part;                    /* r49 */
 int xenos_raster_shared_streams;               /* r50d */
 enum { kRegIndexOffset = 0x2102 };             /* r50d: VGT_INDX_OFFSET (the command checker's plain registers) */
 float xenos_raster_refused_z, xenos_raster_refused_w;
+static uint32_t noClearSite;                   /* r53d: the site of the last XR_NO_CLEAR returned, for refuse() */
 int xenos_raster_homogeneous;
 int xenos_raster_mip_gpu;
 int xenos_raster_lod_gpu;                    /* gpulod (decision 61): the GPU chooses the level for every mipmapped drawing */
@@ -115,6 +116,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->vertices = r->batches = 0;
   r->textures = r->textureBytes = 0;
   r->textureReason = XT_OK;
+  r->noClearAt = 0;                              /* r53d */
   r->bgAddress = r->bgRowBytes = 0;
   r->bgRowsTop = r->background = 0;
   r->twoUnits = 0;
@@ -181,6 +183,7 @@ static XenosRasterReason refuse(XenosRaster *r, XenosRasterReason reason) {
   if (r->reason == XR_OK) {
     r->reason = reason;
     r->refusedAt = r->drawn;
+    if (reason == XR_NO_CLEAR) r->noClearAt = noClearSite;   /* r53d */
   }
   return reason;
 }
@@ -344,7 +347,7 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
     if (rs->stencilFunc < 0x200 || rs->stencilFunc > 0x207 || fail < 0 || zfail < 0 || pass < 0) return XR_STENCIL;
     if (rs->backStencilFunc != rs->stencilFunc || rs->backStencilFail != rs->stencilFail ||
         rs->backStencilDepthFail != rs->stencilDepthFail || rs->backStencilPass != rs->stencilPass) return XR_STENCIL;
-    if (!r->clearedStencil) return XR_NO_CLEAR;
+    if (!r->clearedStencil) { noClearSite = XR_NC_STENCIL; return XR_NO_CLEAR; }
     out->stencil = 1;
     out->stencilFunc = (uint8_t)(rs->stencilFunc - 0x200);
     out->stencilFail = (uint8_t)fail; out->stencilDepthFail = (uint8_t)zfail; out->stencilPass = (uint8_t)pass;
@@ -386,11 +389,11 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
   }
   if (s->depthTest) {
     if (rs->depthFunc < 0x200 || rs->depthFunc > 0x207) return XR_DEPTH_RANGE;
-    if (!r->clearedDepth) return XR_NO_CLEAR;
+    if (!r->clearedDepth) { noClearSite = XR_NC_DEPTH; return XR_NO_CLEAR; }
     if (r->depthLeft != 0 || r->depthTop != 0 || r->depthRight != r->width || r->depthBottom != r->height) {
       uint32_t l, t, rt, b;                     /* r49: a part's depth only: the drawing's scissor inside it */
       scissorRect(r, s, &l, &t, &rt, &b);
-      if (l < r->depthLeft || t < r->depthTop || rt > r->depthRight || b > r->depthBottom) return XR_NO_CLEAR;
+      if (l < r->depthLeft || t < r->depthTop || rt > r->depthRight || b > r->depthBottom) { noClearSite = XR_NC_DEPTH_PART; return XR_NO_CLEAR; }
     }
     out->depthTest = 1;
     out->depthWrite = rs->depthMask ? 1 : 0;
@@ -580,7 +583,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
   if (r->reason != XR_OK) return r->reason;
   if (!r->cleared) {
     XenosRasterReason why0;
-    if (!r->bgAddress) return refuse(r, XR_NO_CLEAR);
+    if (!r->bgAddress) { noClearSite = XR_NC_BACKGROUND; return refuse(r, XR_NO_CLEAR); }
     r->cleared = r->background = 1;              /* r36: the picture first, then this drawing */
     r->drawn--;                                  /* the picture's drawing counts as this one: drawn stays as GL's count */
     if ((why0 = drawPicture(r, s, rs)) != XR_OK) return why0;
@@ -800,7 +803,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
 }
 
 XenosRasterReason xenos_raster_end(XenosRaster *r) {
-  if (r->reason == XR_OK && !r->cleared) refuse(r, XR_NO_CLEAR);
+  if (r->reason == XR_OK && !r->cleared) { noClearSite = XR_NC_END; refuse(r, XR_NO_CLEAR); }
   return r->reason;
 }
 

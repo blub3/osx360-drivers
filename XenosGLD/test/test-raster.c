@@ -1207,6 +1207,7 @@ static void reasons(void) {
   CASE("fog", s.fog = 1, XR_SLOT_QUADS, 4, XR_FOG);
   CASE("logic op", s.logicOp = 1, XR_SLOT_QUADS, 4, XR_LOGIC_OP);
   CASE("stencil without a stencil clear", s.stencilTest = 1, XR_SLOT_QUADS, 4, XR_NO_CLEAR);
+  expect(gRaster.noClearAt == XR_NC_STENCIL, "r53d: the stencil check named", gRaster.noClearAt, XR_NC_STENCIL);
   CASE("polygon mode line", s.polygonFront = 0x1b01, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
   CASE("back polygon mode point", s.polygonBack = 0x1b00, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
   CASE("colour mask without alpha (S1)", s.colorMask = 0xE, XR_SLOT_QUADS, 4, XR_OK);
@@ -1260,8 +1261,10 @@ static void reasons(void) {
   plainState(&s, &rs);
   xenos_raster_begin(&gRaster, 64, 64);
   expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_NO_CLEAR && gRaster.refusedAt == 1, "no clear first", gRaster.reason, 0);
+  expect(gRaster.noClearAt == XR_NC_BACKGROUND, "r53d: no clear first: the background check named", gRaster.noClearAt, XR_NC_BACKGROUND);
   xenos_raster_begin(&gRaster, 64, 64);
   expect(xenos_raster_end(&gRaster) == XR_NO_CLEAR, "nothing at all", gRaster.reason, 0);
+  expect(gRaster.noClearAt == XR_NC_END, "r53d: nothing at all: the end check named", gRaster.noClearAt, XR_NC_END);
   xenos_raster_begin(&gRaster, 64, 64);
   xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
   xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL);
@@ -1277,6 +1280,7 @@ static void reasons(void) {
   xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
   s.depthTest = 1;
   expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_NO_CLEAR, "depth without a depth clear", gRaster.reason, 0);
+  expect(gRaster.noClearAt == XR_NC_DEPTH, "r53d: the depth check named", gRaster.noClearAt, XR_NC_DEPTH);
   xenos_raster_begin(&gRaster, 64, 64);
   xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
   expect(xenos_raster_clear(&gRaster, XR_CLEAR_DEPTH, &s, &rs) == XR_OK && xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_OK,
@@ -1583,6 +1587,7 @@ int main(void) {
     xenos_raster_begin(&gRaster, 64, 64);
     xenos_raster_picture(&gRaster, kBgAddress, 64 * 4 - 4, 1);
     expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r36: short rows: XR_NO_CLEAR", 0, 0);
+    expect(gRaster.noClearAt == XR_NC_BACKGROUND, "r53d: short rows: the background check named", gRaster.noClearAt, XR_NC_BACKGROUND);
     xenos_raster_begin(&gRaster, 64, 64);
     xenos_raster_picture(&gRaster, kBgAddress, 64 * 4, 1);
     const XenosRasterReason first = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL);
@@ -1592,6 +1597,7 @@ int main(void) {
            "r36: the picture is the first batch", gRaster.batches, gRaster.vertices);
     s.depthTest = 1;
     expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r36: depth without its clear", 0, 0);
+    expect(gRaster.noClearAt == XR_NC_DEPTH, "r53d: after a drawing, the depth check named", gRaster.noClearAt, XR_NC_DEPTH);
     gBgBytes = malloc((size_t)(640 * 4 + 8) * 480);
     gBackground = 1;
     for (int phase = 0; phase < 4; phase++) {   /* r46: phases 2 and 3 as 0 and 1 with the background from a copy (gLast) */
