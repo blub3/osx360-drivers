@@ -19,12 +19,15 @@
 //  A1 (decision 50): a submission may have up to _submitLimit words, at most kXenosCheckLimitWords (7,680), so that
 //  prefix, words and suffix fit in the drained ring (XenosSubmitLimit.h); the property XenosGPUSubmitWords says it.
 //  0.0.6d11: with XenosGPUSubmitWordsFullScreenOnly, more than 7,680 only from the attached full-screen client.
+//  0.0.6d14: with XenosGPUPresentPriority, after step 3 the desktop's present first when the present timer has fallen
+//  K busy ticks behind (XenosPresentPriority.h, test-present-priority.cpp); off without the key.
 //
 
 #include "XenosGPU.hpp"
 #include "XenosCommandCheck.h"
 #include "XenosSubmitLimit.h"
 #include "XenosSubmitHold.h"
+#include "XenosPresentPriority.h"
 #include <IOKit/IODeviceMemory.h>
 
 static const UInt32 kFenceSwap8In32 = 2;
@@ -217,6 +220,20 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
   if (poll == kSubmitDrainPolls) {
     return kIOReturnBusy;
   }
+  // 0.0.6d14: present priority (XenosPresentPriority.h). With XenosGPUPresentPriority, the desktop's present first when
+  // the timer has found the ring busy at K ticks in a row; then the ring drained again. Before the hold, so the hold's
+  // sequence is taken after the present's fence.
+  if (xenosPresentDue(self->_presentPriority, self->_busyRun, !self->_fullScreen && !self->_flipOn)) {
+    self->presentDesktop();
+    self->_busyRun = 0;
+    self->_priorityPresents++;
+    for (poll = 0; poll < kSubmitDrainPolls && !self->ringDrained(); poll++) {
+      IODelay(10);
+    }
+    if (poll == kSubmitDrainPolls) {
+      return kIOReturnBusy;
+    }
+  }
 
   // The hold (XenosSubmitHold.h), right before the first ring word. sequence is the fence this batch writes: every fence
   // is taken under the command gate, and nothing between here and the fence takes one.
@@ -294,6 +311,7 @@ void XenosGPU::drainPublish(void) {
   setProperty("XenosGPUDrainLongestUS", (unsigned long long)_drainBoot.longestUS, 32);
   setProperty("XenosGPUFullScreenAttaches", (unsigned long long)_fsAttaches, 32);
   setProperty("XenosGPUFullScreenRefusals", (unsigned long long)_fsRefusalTotal, 32);
+  if (_presentPriority != 0) setProperty("XenosGPUPriorityPresents", (unsigned long long)_priorityPresents, 32);   // 0.0.6d14
 }
 
 IOReturn XenosGPU::submitCommands(void *owner, UInt32 handle, UInt32 offset, UInt32 words, UInt32 *sequence,
