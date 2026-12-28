@@ -11,6 +11,8 @@
 //       display state the present relies on, the fence,
 //    5. note the fence sequence on every allocation the batch references, so none of them can be
 //       freed (or handed to someone else) before the GPU is done with it.
+//  The bookkeeping of steps 1, 3 and 5 against a free or a close of another thread is XenosSubmitHold.h's (the hold,
+//  between 3 and 4), with the host test test-submit-hold.cpp.
 //
 //  A1 (decision 50): a submission may have up to _submitLimit words, at most kXenosCheckLimitWords (7,680), so that
 //  prefix, words and suffix fit in the drained ring (XenosSubmitLimit.h); the property XenosGPUSubmitWords says it.
@@ -20,6 +22,7 @@
 #include "XenosGPU.hpp"
 #include "XenosCommandCheck.h"
 #include "XenosSubmitLimit.h"
+#include "XenosSubmitHold.h"
 #include <IOKit/IODeviceMemory.h>
 
 static const UInt32 kFenceSwap8In32 = 2;
@@ -43,7 +46,7 @@ static const UInt16 kSavedRegisters[kXenosSavedRegisters] = {
 };
 
 bool XenosGPU::fenceCompleted(UInt32 sequence) {
-  return sequence == 0 || _fence == NULL || (SInt32)(_fence[kXenosGPUFenceWordSequence] - sequence) >= 0;
+  return _fence == NULL || xenosFenceDone(_fence[kXenosGPUFenceWordSequence], sequence);
 }
 
 IOReturn XenosGPU::initSubmit(void) {
@@ -56,9 +59,11 @@ IOReturn XenosGPU::initSubmit(void) {
   _submitWords = (UInt32 *)IOMalloc(_submitCapacity * sizeof(UInt32));
   _submitRegions = IOMalloc(kXenosGPUMaxAllocations * sizeof(XenosCheckRegion));
   _submitSlots = (UInt16 *)IOMalloc(kXenosGPUMaxAllocations * sizeof(UInt16));
+  _submitHandles = (uint32_t *)IOMalloc(kXenosGPUMaxAllocations * sizeof(uint32_t));
   _submitUsed = (UInt8 *)IOMalloc(kXenosGPUMaxAllocations);
   _submitted = _refused = 0;
-  if (_submitWords == NULL || _submitRegions == NULL || _submitSlots == NULL || _submitUsed == NULL) {
+  if (_submitWords == NULL || _submitRegions == NULL || _submitSlots == NULL || _submitHandles == NULL ||
+      _submitUsed == NULL) {
     freeSubmit();
     return kIOReturnNoMemory;
   }
@@ -77,6 +82,10 @@ void XenosGPU::freeSubmit(void) {
   if (_submitSlots != NULL) {
     IOFree(_submitSlots, kXenosGPUMaxAllocations * sizeof(UInt16));
     _submitSlots = NULL;
+  }
+  if (_submitHandles != NULL) {
+    IOFree(_submitHandles, kXenosGPUMaxAllocations * sizeof(uint32_t));
+    _submitHandles = NULL;
   }
   if (_submitUsed != NULL) {
     IOFree(_submitUsed, kXenosGPUMaxAllocations);
@@ -155,16 +164,9 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
   source->release();
 
   XenosCheckRegion *regions = (XenosCheckRegion *)self->_submitRegions;
-  UInt32 regionCount = 0;
   IOLockLock(self->_heapLock);
-  for (UInt32 i = 0; i < kXenosGPUMaxAllocations; i++) {
-    XenosGPUAllocation *allocation = &self->_allocations[i];
-    if (allocation->handle != 0 && allocation->owner == request->owner && !allocation->zombie) {
-      regions[regionCount].base = (uint32_t)allocation->phys;
-      regions[regionCount].size = allocation->pages * kXenosGPUPageSize;
-      self->_submitSlots[regionCount++] = (UInt16)i;
-    }
-  }
+  UInt32 regionCount = xenosSubmitSnapshot(self->_allocations, kXenosGPUMaxAllocations, request->owner, kXenosGPUPageSize,
+                                           regions, self->_submitSlots, self->_submitHandles);
   IOLockUnlock(self->_heapLock);
   // The scanout tests may draw into the second buffer only while it is not shown; the screen surface (B-01) is drawn
   // into while it is shown.
@@ -172,12 +174,14 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
       regionCount < kXenosGPUMaxAllocations) {
     regions[regionCount].base = self->_flipBuffer;
     regions[regionCount].size = kXenosFramebufferLength;
+    self->_submitHandles[regionCount] = 0;
     self->_submitSlots[regionCount++] = kXenosGPUMaxAllocations;  // fixed scanout reservation, no heap slot
   }
   // The full-screen test (XenosGPU_FullScreen.cpp): the desktop's own buffer is the program's other buffer.
   if (self->_fullScreen && self->_scanoutTestOwner == request->owner && regionCount < kXenosGPUMaxAllocations) {
     regions[regionCount].base = (uint32_t)self->_scanoutPhys;
     regions[regionCount].size = kXenosFramebufferLength;
+    self->_submitHandles[regionCount] = 0;
     self->_submitSlots[regionCount++] = kXenosGPUMaxAllocations;
   }
 
@@ -212,6 +216,23 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
     return kIOReturnBusy;
   }
 
+  // The hold (XenosSubmitHold.h), right before the first ring word. sequence is the fence this batch writes: every fence
+  // is taken under the command gate, and nothing between here and the fence takes one.
+  const UInt32 sequence = self->_fenceSubmitted + 1;
+  IOLockLock(self->_heapLock);
+  const UInt32 stop = xenosSubmitHold(self->_allocations, request->owner, self->_submitSlots, self->_submitHandles,
+                                      self->_submitUsed, regionCount, (UInt16)kXenosGPUMaxAllocations, sequence);
+  IOLockUnlock(self->_heapLock);
+  if (stop != regionCount) {
+    request->detail = self->_submitHandles[stop];
+    if (++self->_submitLostRefusals <= 5) {
+      IOLog("XenosGPU: refused a batch of %lu words: allocation %lu was freed or closed during the submission "
+            "(refusal %lu)\n", (unsigned long)request->words, (unsigned long)request->detail,
+            (unsigned long)self->_submitLostRefusals);
+    }
+    return kIOReturnNotFound;
+  }
+
   // 4. Prefix, batch, display state, fence.
   const UInt32 ringStart = self->_ringWrite;
   self->ringPacket0(kWaitUntil, 1);
@@ -231,7 +252,7 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
     self->ring(self->_savedRegisters[i]);
   }
   self->initDisplayState();
-  UInt32 sequence = ++self->_fenceSubmitted;
+  self->_fenceSubmitted = sequence;
   self->ringPacket3(CP_MEM_WRITE, 2);
   self->ring((UInt32)self->_fencePhys | kFenceSwap8In32);
   self->ring(sequence);
@@ -248,12 +269,9 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
 
   // 5. Every referenced allocation stays allocated until this fence.
   IOLockLock(self->_heapLock);
-  for (UInt32 i = 0; i < regionCount; i++) {
-    if (self->_submitUsed[i]) {
-      UInt16 slot = self->_submitSlots[i];
-      if (slot == kXenosGPUMaxAllocations) self->_scanoutTestFence = sequence;
-      else self->_allocations[slot].lastUse = sequence;
-    }
+  if (xenosSubmitAfterRing(self->_allocations, self->_submitSlots, self->_submitUsed, regionCount,
+                           (UInt16)kXenosGPUMaxAllocations, sequence)) {
+    self->_scanoutTestFence = sequence;
   }
   IOLockUnlock(self->_heapLock);
   request->sequence = sequence;

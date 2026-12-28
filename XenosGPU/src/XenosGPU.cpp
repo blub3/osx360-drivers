@@ -70,6 +70,7 @@ bool XenosGPU::start(IOService *provider) {
   // finding: back-to-back large batches of a windowed client starve the desktop's present); off by default.
   _submitFullScreenOnly = (getProperty("XenosGPUSubmitWordsFullScreenOnly") == kOSBooleanTrue);
   _submitWideRefusals = 0;
+  _submitLostRefusals = 0;
   _ringWords = kXenosRingWords32K;
   _reservedPhys = 0;
   _heapReserved = 0x10000;
@@ -88,6 +89,7 @@ bool XenosGPU::start(IOService *provider) {
   _submitWords = NULL;
   _submitRegions = NULL;
   _submitSlots = NULL;
+  _submitHandles = NULL;
   _submitUsed = NULL;
   _submitted = _refused = 0;
   _displayStateWords = _submitLimit = 0;
