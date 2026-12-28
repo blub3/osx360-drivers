@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**12:41 (2026-12-28): the lead's pairs reading checked (entry below): it fits with the marks, but a Tiger-thread count and a core-0 reading fit too; `o1n` (o1p without the observer) proposed as the separating run, after row 242's photo.** **12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
+**14:39 (2026-12-28): o1n built (entry below): `XO1N.MKE` `aa9a6d50`, next20.sh `95aed059`, dry runs 13 of 13, `o1n.MD5SUMS` `f7b1548b`, queue row 246 proposed.** Open: the lead's verification and `stick-o1n.sh`; Tiger's checks of `XO1N.MKE` under a claim on a running boot (`o1n-tiger-check.sh`); the stick sitting; the owner's words. The Xbox still hangs: nothing on it until the owner's photos and power cycle. **12:41 (2026-12-28): the lead's pairs reading checked (entry below): it fits with the marks, but a Tiger-thread count and a core-0 reading fit too; `o1n` (o1p without the observer) proposed as the separating run, after row 242's photo.** **12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
 
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
 
@@ -734,6 +734,26 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: o1n built: `XO1N.MKE`, next20.sh and its dry kit, queue row 246 (host and G5 only; written 14:39 by `date`; the lead's order of 14:27)
+
+- **`XO1N.MKE` `aa9a6d50c60c6aae7249bf4a42e6b0f6`**, 510,464 bytes (`session-baseline/2026-12-28-o1n/`, `mk-xo1n.py`; a copy in the G5's `osx360-build/platform/o1n-mkext/`):
+  - `XO1P.MKE` (`28663e0e`) with only XenonPlatform's plist changed: `XenonHangWatchObserver` (1) removed (`Info.plist.o1n` `87f1c762`); the executable d27 `eeb39827` unchanged;
+  - mkext-diff.py: only that plist differs, 0 imports added or dropped, RESULT ok;
+  - the personality keys of all 8 kexts (decision 34): XenonPE 38 to 37, only that key gone;
+  - Leopard's `mkextunpack` on the G5: `diff -r` shows only the two plist lines.
+- **What it does [read, d27's source]:** XenonPE.cpp reads observer PIR 0, so `XenonSMPInstallRelease` installs the plain release loop without the dispatch, and PIR 1 parks in it at low priority. All three `XenonHangWatchObserver*` properties are set only inside `if (sObsPIR != 0)` (XenonPE_HangWatch.cpp), so on o1n none exists. `XenonHangWatchLive` and the marks are unchanged.
+- **next20.sh `95aed059`** (from next18 `c7dcf9a4` by `tools-o1n/o1nfix.py`, every edit count-asserted; 88 changed lines):
+  - gates: the hang watch's properties there and no observer property, RCPUS without PIR 1, hw.ncpu 6;
+  - no arm, O1 or O2; O4 always judged;
+  - O3 becomes L3, a start check at five up: `XenonHangWatchLive` (per hardware PIR) rising on PIR 0, 2, 3, 4, 5, PIR 1 0/0 in both reads, availcpu 5 in both. A FAIL means NO GO;
+  - R1 after the run, the row's void line: av=5 and c1=0/0 in every recorder line from GO. In D24f, T12b and T10 the recorder ended before the stop list, so the END cannot fail R1 falsely.
+- **The dry kit** `2026-12-28-o1ndry` (`run-dry-20.sh`): the fake writes the XenonPE properties d27 shows without the key and runs the runner's own grep pipelines on them.
+  - 13 of 13 as intended: pass; hang; r3refuse; ncpu5, obs1, hwread and rcpus1 (nothing done); o4bad (not started); livedead, parklive and avail4 (L3 FAIL, NO GO); pir1ran and avdrop (R1 FAIL).
+  - In none of them were an arm, a perl timing or a device move sent.
+- **Also made:** `o1n-tiger-check.sh` `3ce562a0` (from o1p's, with XO1P as the control; not dry-run; it loads nothing) and `start-o1n.txt` `f98d68c4`. `o1n.MD5SUMS` `f7b1548b`: 42 of 42 OK, all read-only. The 30 helpers are identical to row 245's kit.
+- **Every FAIL the script only records, against row 246's void list:** each start check is a gate, and R1 is in the void list. Recorded and not void: the PerProcTable read, kextstat, D1c, D0's read-back, the screen saver, fires during the run, the health check after the END.
+- **Not yet met on real hardware:** the no-observer gate and L3's reads (the live part, as for row 245).
 
 ## 2026-12-28: the lead's pairs reading checked against every run (host only; written 12:41 by `date`; the lead's job of 12:28)
 
