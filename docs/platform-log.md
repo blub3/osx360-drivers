@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**11:28 (2026-12-28): o1p (row 242) RUNS (VOID as written; GO 11:06:55, the storm to 18:06:55, platform's quiet claim). Both follow-up kits are ready and verified by the lead (o1p2 and ks1b, 38 of 38 each, 11:27). Row 245, the formally valid repeat of row 242 with next18.sh, is written (proposed). Row 243's void line stays (the lead, 11:27)** (entries below). Next: at O1's RESULT line, the release, one read of the PIR words, the END report, and row 245's "what row 242's void run adds".
+**12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
 
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
 
@@ -734,6 +734,27 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: o1p (row 242) HUNG after 80.0 min, void as written (written 12:28 by `date`)
+
+- **The hang** [measured, `session-baseline/2026-12-28-o1p/O1/`, copied to the G5 `osx360-build/platform/records/2026-12-28-o1p/O1`]:
+  - five from 11:06:02; the last ping reply 12:26:01; the runner's STOP 12:26:30 (no heartbeat for 31 s); RESULT O1 HANG, exit 3. That is 80.0 min from five up (GO 11:06:55);
+  - 2,322 bursts, 29.0 a minute (Kc 28.9), the last at 12:25:47 (B2323 fork 6);
+  - the hang watch fired 0 times in 849 reads;
+  - the recorder's last line, 12:25:47: the decrementer counts (per_proc +0x824) of logical 0, 2, 3, 4, 5 all rose in its last second (c2 954616 to 954812, c3 957077 to 957295, c4 958211 to 958397, c5 950953 to 951079); logical 1 read 0/0 from five up to the end;
+  - the screen saver ran (ss=1);
+  - SSH failed from 12:26:01: the fires poll's connect timed out at 12:26:01, 12:26:11 and 12:26:21, and the ping's last reply was 12:26:01.
+- **After it:** nothing done to the Xbox; no local process contacts it; platform's claim stays quiet until the owner's two photos (30 s apart) and the power cycle. The stick's default is still `o1p`. The PIR read owed after END is not possible.
+- **Reading the photos** (this boot's PerProcTable, `ppt-run.txt`):
+  - the lock word names the holder by its per_proc page: 0x00366 PIR 0, 0x0139c PIR 2, 0x01200 PIR 3, 0x01202 PIR 4, 0x0120b PIR 5. 0x013c1 (logical 1) cannot hold it. The low byte is place × 16 + stage;
+  - the observer's passes in the two photos tell whether it ran on or stood with Tiger;
+  - slots 0 and 2 give PIR 0's and PIR 2's last decrementers;
+  - the live row gives all five threads' last PC and LR.
+- **As evidence only** (void as written; the owner decides how it counts):
+  - P2's outcome: a hang with core 0, the device core, running one Tiger thread and PIR 1 only the observer, so the device core's second Tiger thread is not needed for the hang (H1 refuted, as evidence);
+  - 80.0 min lies inside the base's spread (4.6, 33.7, 58.1). At the base mean of 32.1 min a run lasts 80 min without a hang 8.3 % of the time: no sign of a delay;
+  - the holder from the photos decides the rest of P2's reading.
+  - Rows 242 and 245 say so; row 245 (the repeat with next18.sh) stays proposed.
 
 ## 2026-12-28: the corrected O3 for both kits, and ks1 against row 243's void list (the lead's word of 11:16; written 11:26 by `date`)
 
