@@ -85,7 +85,8 @@ fi
 # q3config.cfg at its quit; the script puts the file back byte for byte after it, as always.
 # Q3_DEMO_RECORD=N (row 230's follow-up, the lead's decision 87): the conf word `record N`, the GLD's raster recording of
 # frame N (version 3, with `lod`), for tools/gpu/raster-replay.c; copied here and removed from the Xbox after the game.
-case ${Q3_DEMO_RECORD:-} in "") ;; [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) CONF="$CONF;record $Q3_DEMO_RECORD";; *) echo "Q3_DEMO_RECORD 1 to 999"; exit 2;; esac
+# (2026-12-28, row 262: up to 9999, so a frame of the menu after the demo can be recorded)
+case ${Q3_DEMO_RECORD:-} in "") ;; [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]) CONF="$CONF;record $Q3_DEMO_RECORD";; *) echo "Q3_DEMO_RECORD 1 to 9999"; exit 2;; esac
 case ${Q3_DEMO_PRIMITIVES:-} in "") ;; [0-3]) EXTRA="$EXTRA +set r_primitives $Q3_DEMO_PRIMITIVES";; *) echo "Q3_DEMO_PRIMITIVES 0 to 3"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
