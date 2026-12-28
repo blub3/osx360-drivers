@@ -29,7 +29,7 @@ if [ "$MENU" != 0 ]; then case $MENU in [3-5][0-9]|60) EXTRA=; AFTER=$MENU;; *) 
 # fs-props (G5 paths and MD5s below; both only read) and q3-gpu-sample.sh copied to /tmp/gs; one read of each before the game
 # and after it has quit, and from before its start to after its quit one sample a second "T N S" (time, the desktop's frames,
 # XenosGPUDrainSubmits) in gpu-samples.txt; the desktop's presents a second over the span where the drain submits rise. All
-# removed afterwards. The sampler opens a regular client twice a second (no allocation, no submission), in both rows alike.
+# removed afterwards. The sampler opens a regular client once a second (xenos-gpu status; fs-props reads the registry only), in both rows alike.
 GS=${Q3_DEMO_GPU_SAMPLE:-0}; case $GS in 0|1) ;; *) echo "Q3_DEMO_GPU_SAMPLE 0 or 1"; exit 2;; esac
 XG=osx360-build/gpusys/r64t2/xenos-gpu; XGMD5=6ac90631268025295f352e4197119b67
 FP=osx360-build/gpusys/fo11/tools/fs-props; FPMD5=00463bb14df774d866d32faa9da6d800
@@ -68,8 +68,16 @@ OWNER=${Q3_MENU_OWNER:-}
 if [ -n "$OWNER" ]; then log "1) attended: the owner's word: $OWNER"
 else
 log "1) nobody at the console?"
-idle=$(xbox 'ss=$(ps -axco command | grep -c "^ScreenSaverEngine$"); i=$(ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"); echo "$ss $i"'); echo "screen saver, idle s: $idle" | tee -a "$out/check.txt"
-if [ $DRY = 0 ]; then set -- $idle; [ "${1:-0}" -ge 1 ] || [ "${2:-0}" -ge 600 ] || { log "the console is in use: nothing done"; exit 1; }; fi
+# 2026-12-28 (the lead's question after row 244): step 3 makes its own pointer move when the screen saver could start
+# during the run (idle 900 s or more; Tiger starts it at 1,200 s whatever the setting) and writes its time and the idle
+# before it to /var/tmp/q3-demo-move. The idle check also passes when there was no input since that move ("own move"),
+# and the move came after at least 600 s of idle: the console's idle since then is the script's, not a person's.
+idle=$(xbox 'ss=$(ps -axco command | grep -c "^ScreenSaverEngine$"); i=$(ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"); echo "$ss $i $(date +%s) $(cat /var/tmp/q3-demo-move 2>/dev/null)"'); echo "screen saver, idle s, now, own move, idle before it: $idle" | tee -a "$out/check.txt"
+if [ $DRY = 0 ]; then set -- $idle
+  own=0; [ -n "${4:-}" ] && [ "${5:-0}" -ge 600 ] && [ "${2:-0}" -ge $(( ${3:-0} - ${4:-0} - 2 )) ] && own=1
+  [ "${1:-0}" -ge 1 ] || [ "${2:-0}" -ge 600 ] || [ $own = 1 ] || { log "the console is in use: nothing done"; exit 1; }
+  [ $own = 1 ] && [ "${2:-0}" -lt 600 ] && log "no input since this script's own move $(( ${3:-0} - ${4:-0} )) s ago (after ${5:-0} s of idle)"
+fi
 fi
 log "2) helpers, the settings file's copy"
 xbox "mkdir -p /tmp/q3 /tmp/sw && ps -axco command | grep -qx Quake3 && { echo 'Quake3 runs: stopped'; exit 1; }; [ -f \"$CFG\" ] && cp -p \"$CFG\" /tmp/q3/q3config.before && md5 -q /tmp/q3/q3config.before | sed 's/^/q3config before: /'" | tee -a "$out/check.txt"
@@ -82,8 +90,8 @@ if [ $DRY = 1 ]; then echo "DRY copy g5:$APP to xbox:/tmp/q3/f-chk/GLDriverXenos
 fi
 pf=$(xbox "GL_RESOURCES=/tmp/q3/f-chk/ /tmp/q3/pfcheck 2>&1 | head -6; rm -rf /tmp/q3/f-chk"); echo "$pf" | tee -a "$out/check.txt"
 [ $DRY = 1 ] || echo "$pf" | grep -q '^context made' || { log "pfcheck with this GLD made no context: nothing staged, stopped"; xbox "rm -rf /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/sw"; exit 1; }
-log "3) the screen saver ended by a pointer move, if it runs"
-xbox 'if ps -axco command | grep -qx ScreenSaverEngine; then /tmp/sw/saver-wake; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; ps -axco command | grep -qx ScreenSaverEngine || break; done; fi; echo "screen saver now: $(ps -axco command | grep -c "^ScreenSaverEngine$")"' | tee -a "$out/check.txt"
+log "3) the screen saver ended by a pointer move, if it runs or could start during the run (idle 900 s or more)"
+xbox 'b=$(ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"); if ps -axco command | grep -qx ScreenSaverEngine || [ "$b" -ge 900 ]; then /tmp/sw/saver-wake; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; ps -axco command | grep -qx ScreenSaverEngine || break; done; echo "$(date +%s) $b" > /var/tmp/q3-demo-move; echo "own pointer move (idle was $b s)"; fi; echo "screen saver now: $(ps -axco command | grep -c "^ScreenSaverEngine$")"' | tee -a "$out/check.txt"
 xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; echo captures before: \$(wc -l < /tmp/q3/caps-before); ls /var/tmp/xenos-record.*.bin 2>/dev/null | sort > /tmp/q3/recs-before; echo records before: \$(wc -l < /tmp/q3/recs-before)" | tee -a "$out/check.txt"
 if [ $GS = 1 ]; then
   log "3b) gpusys's two reads before the game; the sampler started (once a second: time, frames, drain submits)"
