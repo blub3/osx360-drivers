@@ -319,7 +319,10 @@ static void copiersStart(void) {
   note("app copiers", conf.copiers, xenos_app_copiers_start(conf.copiers));
 }
 
-static int ready(uint32_t pictureBytes) {
+/* r53b: the client opened once (the kernel's submission words read then); 1 if open. Since r53b also called from a frame
+   dropped for its size under `fsdrop`: the drop comes before ready(), so a game whose frames were all dropped never opened
+   the client (row 250 (A): no "app client" line) and kept the built-in 4,096 words. */
+static int clientOpen(void) {
   if (clientState == 0) {
     clientState = -1;
     if (xenos_open(&client) == KERN_SUCCESS) {
@@ -333,7 +336,11 @@ static int ready(uint32_t pictureBytes) {
       note("app submit words", partWords, xenos_raster_strip_limit);
     }
   }
-  if (clientState != 1) return 0;
+  return clientState == 1;
+}
+
+static int ready(uint32_t pictureBytes) {
+  if (!clientOpen()) return 0;
   if (picture.size < pictureBytes) {
     if (picture.size) xenos_free(&client, &picture);
     memset(&picture, 0, sizeof picture);
@@ -678,7 +685,7 @@ static int draw(uint32_t context, XenosRaster *r) {
       if (over++ % 60 == 0) note("app frame over a submission", over, most | at << 24);
       /* r53 (`fsdrop`): this frame counts toward `fullscreen N`; when the attach is due it comes now, without a picture, and
          the next frame is built with the attached client's words (c1). Not with the presenter thread (its own attach). */
-      if (conf.fsDrop && conf.fullScreen && conf.rowsTop && !conf.presentThread && fsState == 0 &&
+      if (conf.fsDrop && conf.fullScreen && conf.rowsTop && !conf.presentThread && fsState == 0 && clientOpen() &&   /* r53b */
           xenos_app_fs_attach_on_drop(1, fsState, ++fsSeen, (uint32_t)conf.fullScreen) && fsAttach())
         note("app fullscreen attached on a dropped frame", partWords, fsSeen);
       last.valid = 0;                                  /* the drawable keeps the last picture, but no frame of it is known */
@@ -890,6 +897,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   if (text != NULL) { why = xenos_app_conf_parse(text, program, &conf); free(text); }
   note(why == XAC_OK ? "app on" : "app off", (uint32_t)why, conf.badLine);
   if (why != XAC_OK) return 0;
+  partWords = xenos_app_fs_words_cap(partWords, conf.fsDropCap, 0);   /* r53b: `fsdrop N` before the client opens too */
   memset(&hooks, 0, sizeof hooks);
   hooks.memory = memoryOf;
   hooks.drawable = drawableOf;

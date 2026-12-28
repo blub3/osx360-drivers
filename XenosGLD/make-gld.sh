@@ -200,7 +200,11 @@ gcc $sdk -std=c99 -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1
   "$check"/xenos_state.o "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 # Decision 103 (2026-12-28): MAKE_GLD_RASTER=side runs the three passes in the background, two at once (the G5's two CPUs),
 # the third after the first; the rest of the build and the products go on meanwhile; their results are judged at the end.
-if [ "${MAKE_GLD_RASTER:-}" = side ]; then
+if [ "${MAKE_GLD_RASTER:-}" = none ]; then
+  # Decision 103: only for a build whose test-raster inputs are byte-identical to a commit whose G5 passes ran or run (the row
+  # names that commit and the diff); never for a merge.
+  echo "test-raster: NOT RUN (MAKE_GLD_RASTER=none)"
+elif [ "${MAKE_GLD_RASTER:-}" = side ]; then
   r="$out/t/raster"
   { "$out/t/test-raster" > "$r-1.txt" 2>&1 && echo 0 > "$r-1.rc" || echo 1 > "$r-1.rc"
     XR_STREAMS=1 XR_SPLIT=600 "$out/t/test-raster" > "$r-3.txt" 2>&1 && echo 0 > "$r-3.rc" || echo 1 > "$r-3.rc"; } &
