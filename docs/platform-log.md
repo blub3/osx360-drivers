@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**11:26 (2026-12-28): o1p (row 242) RUNS (VOID as written; GO 11:06:55, the storm to 18:06:55, platform's quiet claim). Both follow-up kits are ready, host only: o1p's repeat `2026-12-28-o1p2` (next18.sh) and ks1 `2026-12-28-ks1b` (next19.sh), each with the corrected O3 and its dry runs; row 243 has a void line added before any run** (entry below). Next: at O1's RESULT line, the release, one read of the PIR words, the END report.
+**11:28 (2026-12-28): o1p (row 242) RUNS (VOID as written; GO 11:06:55, the storm to 18:06:55, platform's quiet claim). Both follow-up kits are ready and verified by the lead (o1p2 and ks1b, 38 of 38 each, 11:27). Row 245, the formally valid repeat of row 242 with next18.sh, is written (proposed). Row 243's void line stays (the lead, 11:27)** (entries below). Next: at O1's RESULT line, the release, one read of the PIR words, the END report, and row 245's "what row 242's void run adds".
 
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
 
