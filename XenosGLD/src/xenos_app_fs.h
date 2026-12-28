@@ -8,6 +8,10 @@
  *     a fence number is 4 KiB aligned only by chance (1 in 4,096), and then the kernel's check refuses the copy's resolve
  *     target, which gives the full screen up by the rule below. Whenever the full screen is given up while the status says
  *     attached (1) or shown (2), the client detaches: before r52 the process held the screen surface until it ended.
+ * b2: `split` (r50f) keeps a band's EDRAM tile from one submission to the next. That holds only while the full screen is
+ *     attached (gpusys's rows 216 and 221); on the desktop the kernel's present draws through EDRAM between submissions
+ *     and takes no fence, so the fence-gap count cannot see it. So a frame is split only while attached; otherwise a frame
+ *     whose fullest band is over one submission is dropped, as `count on` drops it.
  */
 
 #ifndef xenos_app_fs_h
@@ -33,6 +37,19 @@ static inline int xenos_app_fs_release(XenosAppScreenCall call, void *ctx) {
   if (call(ctx, XAF_STATUS, 0, &status) != 0) return 0;
   if (status == 0) return 1;
   return call(ctx, XAF_DETACH, 0, 0) == 0 ? 2 : 0;
+}
+
+/* b2: the split threshold to use for this frame: the conf's, only while the full screen is attached (fsState 1) */
+static inline uint32_t xenos_app_fs_split_words(uint32_t splitWords, int fsState) {
+  return fsState == 1 ? splitWords : 0;
+}
+
+/* b2: a frame whose fullest band has `most` words: 0 drawn by parts as usual, 1 drawn split over submissions,
+   2 dropped (not drawn on the GPU: over one submission and no split) */
+enum { XAF_FRAME_PARTS = 0, XAF_FRAME_SPLIT = 1, XAF_FRAME_DROP = 2 };
+static inline int xenos_app_fs_frame(uint32_t most, uint32_t partWords, uint32_t splitNow) {
+  if (most <= partWords) return XAF_FRAME_PARTS;
+  return splitNow ? XAF_FRAME_SPLIT : XAF_FRAME_DROP;
 }
 
 #endif

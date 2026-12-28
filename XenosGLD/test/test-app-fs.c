@@ -32,6 +32,17 @@ int main(void) {
   { Fake f = {1, 1, 0, 0, 0, 0}; CHECK(xenos_app_fs_release(fake, &f) == 0); CHECK(f.detachCalls == 0); }
   { Fake f = {1, 0, 1, 0, 0, 0}; CHECK(xenos_app_fs_release(fake, &f) == 0); CHECK(f.detachCalls == 1); }
   { Fake f = {1, 0, 0, 0, 0, 0}; xenos_app_fs_release(fake, &f); CHECK(xenos_app_fs_release(fake, &f) == 1); CHECK(f.detachCalls == 1 && f.otherCalls == 0); }
+  /* b2: split only while attached */
+  CHECK(xenos_app_fs_split_words(1500, 1) == 1500);
+  CHECK(xenos_app_fs_split_words(1500, 0) == 0);
+  CHECK(xenos_app_fs_split_words(1500, -1) == 0);
+  CHECK(xenos_app_fs_split_words(0, 1) == 0);
+  /* b2: the frame: row 234's fullest strip 8,081 at 7,680 words */
+  CHECK(xenos_app_fs_frame(7680, 7680, 0) == XAF_FRAME_PARTS);
+  CHECK(xenos_app_fs_frame(7680, 7680, 1500) == XAF_FRAME_PARTS);
+  CHECK(xenos_app_fs_frame(8081, 7680, 1500) == XAF_FRAME_SPLIT);
+  CHECK(xenos_app_fs_frame(8081, 7680, xenos_app_fs_split_words(1500, -1)) == XAF_FRAME_DROP);
+  CHECK(xenos_app_fs_frame(8081, 7680, xenos_app_fs_split_words(1500, 1)) == XAF_FRAME_SPLIT);
   printf("test-app-fs: %s (%d checks, %d failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

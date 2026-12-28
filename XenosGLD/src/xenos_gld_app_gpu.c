@@ -628,7 +628,8 @@ static int draw(uint32_t context, XenosRaster *r) {
     if (found == NULL || !found->address || found->width != r->width || found->height != r->height) goto done;
     d = *found;
   }
-  if (conf.count) {
+  const uint32_t splitNow = xenos_app_fs_split_words(conf.splitWords, fsState);   /* r52 (b2): split only while attached */
+  if (conf.count || conf.splitWords) {               /* r52 (b2): under `split` too, which drops such frames while not attached */
     /* r46n: the frame's bands as C counted them to its end (with their own words and the margin): the fullest, its band, the
        bands, the batches; a frame whose fullest band is over one submission is not drawn (1 in the last word) */
     static uint32_t countFrames;
@@ -637,15 +638,15 @@ static int draw(uint32_t context, XenosRaster *r) {
       const uint32_t w = xenos_raster_strip_count(r, k);
       if (w > most) { most = w; at = k; }
     }
-    {
+    if (conf.count) {
       const uint32_t w[7] = {context, countFrames++, most, at, r->strips, r->batches, most > partWords};
       if (say) say('D', "app count", w, 7);
     }
-    if (most > partWords && conf.splitWords) {
+    if (xenos_app_fs_frame(most, partWords, splitNow) == XAF_FRAME_SPLIT) {
       /* r50f: such a frame is drawn with its band split over submissions: counted and noted as the frames over were */
       static uint32_t overSplit;
       if (overSplit++ % 60 == 0) note("app frame over a submission split", overSplit, most | at << 24);
-    } else if (most > partWords) {
+    } else if (xenos_app_fs_frame(most, partWords, splitNow) == XAF_FRAME_DROP) {
       /* r50 (row 201: 1,246 frames of Q3DM0's start dropped so in 113 s, strip 7 at about 8,060 words): counted, noted at the
          first and every 60th: the frames so dropped, the fullest strip's words, its strip */
       static uint32_t over;
@@ -699,7 +700,7 @@ static int draw(uint32_t context, XenosRaster *r) {
     uint32_t words;
     xenos_cmd_init(&cmd, (uint32_t *)work.cpu, partWords);   /* r46p */
     if (conf.times) t0 = nowMicroseconds();
-    words = conf.splitWords ? xenos_raster_build_split(r, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(r, &m, &cmd, &band);
+    words = splitNow ? xenos_raster_build_split(r, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(r, &m, &cmd, &band);
     written |= (int)xenos_raster_build_uploaded;
     if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
     const int moved = band > from || (band == from && batchAt > fromBatch);   /* r50f */
