@@ -134,6 +134,7 @@ private:
   bool                      _ring64K;       // 0.0.6d10: the personality key XenosGPURing64K (decision 73), off by default
   bool                      _submitFullScreenOnly;   // 0.0.6d11: the key XenosGPUSubmitWordsFullScreenOnly, off by default
   UInt32                    _submitWideRefusals;     // 0.0.6d11: submits refused above the others' limit (5 logged a boot)
+  UInt32                    _submitLostRefusals;     // 0.0.6d12: submits refused at the hold (XenosSubmitHold.h; 5 logged a boot)
   IOPhysicalAddress         _reservedPhys;  // 0.0.6d10: the GPU heap's reserved part (marker, vertices, fence, ...)
   UInt32                    _heapReserved;  // 0.0.6d10: its bytes, which the GPU memory manager leaves out
   IOBufferMemoryDescriptor  *_markerDesc;
@@ -191,6 +192,7 @@ private:
   UInt32                    *_submitWords;
   void                      *_submitRegions;
   UInt16                    *_submitSlots;
+  uint32_t                  *_submitHandles;      // 0.0.6d12: each region's handle at the snapshot (XenosSubmitHold.h)
   UInt8                     *_submitUsed;
   UInt32                    _submitted;
   UInt32                    _refused;
@@ -218,6 +220,8 @@ private:
   UInt32                    _presentMS;
   UInt32                    _busyTicks;
   UInt32                    _busyRun;
+  UInt32                    _presentPriority;      // 0.0.6d14: K of XenosGPUPresentPriority, 0 off (XenosPresentPriority.h)
+  UInt32                    _priorityPresents;     // 0.0.6d14: the desktop presents drawn by a submission this boot
   bool                      _stallLogged;
 
   // Hang detection: the ring read pointer standing still for kHangMS while work is queued, measured
@@ -415,6 +419,7 @@ private:
   // XenosGPU.cpp
   void present(IOTimerEventSource *sender);
   void recordPresent(void);
+  void presentDesktop(void);                        // 0.0.6d14: the timer's present on a drained ring, also for a submission
   IOReturn callPlatform(const char *function);
 };
 

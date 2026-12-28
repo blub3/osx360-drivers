@@ -11,6 +11,7 @@
 
 #include "XenosGPU.hpp"
 #include "XenosReadbackGuard.h"
+#include "XenosSubmitHold.h"
 #include <IOKit/IOPlatformExpert.h>
 
 static const UInt32 kFlipPages = 2048;        // 8 MiB
@@ -194,8 +195,8 @@ IOReturn XenosGPU::freeMemory(void *owner, UInt32 handle, bool force) {
       IOLockUnlock(_heapLock);
       return kIOReturnNotPermitted;
     }
-    if (!force && ((allocation->memory != NULL && allocation->memory->getRetainCount() > 1) ||
-                   !fenceCompleted(allocation->lastUse))) {
+    if (xenosFreeBusy(force, allocation->memory != NULL && allocation->memory->getRetainCount() > 1,
+                      fenceCompleted(allocation->lastUse))) {
       IOLockUnlock(_heapLock);
       return kIOReturnBusy;
     }
@@ -244,8 +245,9 @@ void XenosGPU::reapZombies(void) {
     IOLockLock(_heapLock);
     for (UInt32 i = 0; i < kXenosGPUMaxAllocations; i++) {
       XenosGPUAllocation *allocation = &_allocations[i];
-      if (allocation->handle != 0 && allocation->zombie && fenceCompleted(allocation->lastUse) &&
-          (allocation->memory == NULL || allocation->memory->getRetainCount() == 1)) {
+      if (allocation->handle != 0 &&
+          xenosReapable(allocation->zombie, allocation->memory != NULL && allocation->memory->getRetainCount() > 1,
+                        fenceCompleted(allocation->lastUse))) {
         handle = allocation->handle;
         break;
       }

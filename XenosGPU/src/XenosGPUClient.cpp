@@ -96,9 +96,20 @@ IOReturn XenosGPUClient::scanoutTest(void *operation, void *fence, void *, void 
 // XenosGPUScreenTest; the other operations are checked against the owner in the kernel.
 IOReturn XenosGPUClient::screen(void *operation, void *argument, void *value, void *, void *, void *) {
   const UInt32 op = (UInt32)(uintptr_t)operation;
-  // The full-screen test (XenosGPU_FullScreen.cpp): only with XenosGPUFullScreenTest; without it, the attach as before.
-  if (op == kXenosGPUScreenAttach && ((UInt32)(uintptr_t)argument & kXenosFullScreenAttach) != 0 &&
-      _gpu->getProperty("XenosGPUFullScreenTest") == kOSBooleanTrue) {
+  // The full-screen test (XenosGPU_FullScreen.cpp): only with XenosGPUFullScreenTest. 0.0.6d13 (K10): without the key a
+  // full-screen attach is refused, no longer taken as the screen surface's (XenosFullScreen.h, xenosFullScreenAttachRoute).
+  const int route = op != kXenosGPUScreenAttach ? kXenosAttachScreenSurface :
+      xenosFullScreenAttachRoute(((UInt32)(uintptr_t)argument & kXenosFullScreenAttach) != 0,
+                                 _gpu->getProperty("XenosGPUFullScreenTest") == kOSBooleanTrue);
+  if (route == kXenosAttachRefused) {
+    if (gFullScreenAttachRefusals < 20) {
+      gFullScreenAttachRefusals++;
+      IOLog("XenosGPU: full screen attach refused for pid %d: XenosGPUFullScreenTest is not true\n", proc_selfpid());
+    }
+    *(UInt32 *)value = 0;
+    return kIOReturnNotPermitted;
+  }
+  if (route == kXenosAttachFullScreen) {
     *(UInt32 *)value = 0;
     const bool userKey = _gpu->getProperty("XenosGPUFullScreenUser") == kOSBooleanTrue;
     // 0.0.6d8: the right read now, for the calling task (XenosFullScreen.h, xenosFullScreenMayAttach).
