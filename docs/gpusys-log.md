@@ -10,6 +10,17 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 20:58 to 20:59: row 258's step 1 (Tiger's check of XST1.MKE) PASSED
+
+- On the lead's word of 20:57, on the fo11 boot of 19:57:05 under my claim, with the desk free before and after.
+  The frozen `st1-tiger-check.sh` (`4e6b7e0b`) ran 20:58:58 to 20:59:21: T1 to T7 PASS.
+- The copies were eecc3c4e and XL3S e50f827d: 20 files each, the same names, and only XenosGPU's plist and executable
+  differ (af75aaad).
+- XenosGPU's plist against XL3S's: the version 0.0.5 -> 0.0.6d15, and the same five true keys in XH13's order.
+- `kextload -n -t` was valid for the old and the new kext, and so was the link check. The no-load link with 34 loaded
+  kexts given: exit 0, 0 error lines, XenosGPU's symbol file 287,828 bytes.
+- Nothing was loaded (fo11's XenosGPU 0.0.6d11 stays). Record: gpu-work/gpusys-st1-tiger/tiger-check.txt.
+
 ## 2026-12-28, 20:47 to 20:55: main 01045e1 merged into my branches; queue row 258 for XenosGPU 0.0.6d15
 
 - Main is `01045e1`: XenosAccel 0.0.5d1 merged on the owner's "Yes, merge it" (desk log 20:46:47). Merged into
@@ -2484,9 +2495,9 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 Main is `01045e1` (XenosAccel 0.0.5d1 merged at 20:46 on the owner's words, on rows 249 and 255).
 
 1. **Row 258 (XenosGPU 0.0.6d15, the stall line only on a standstill):** the lead proposes it to the owner on 12-29.
-   - Step 1 first, under my claim on a running boot, not during a play or a measurement:
-     `bash gpu-work/gpusys-st1-frozen/XenosGPU/test/st1-tiger-check.sh`.
-   - Then the lead's staging and the owner's eject start of `st1`; then `st1-run.sh --run` first on that boot.
+   - Step 1, Tiger's check, PASSED at 20:59 on the fo11 boot; the lead's staging side is ready (ST1.ELF 77df2bd5).
+   - Next: the owner's go and eject start of `st1`; then, first on that boot, `ST1_KIND=<the prediction> bash
+     gpu-work/gpusys-st1-frozen/XenosGPU/test/st1-run.sh --run`.
 2. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 3. **Open, not started:** K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
