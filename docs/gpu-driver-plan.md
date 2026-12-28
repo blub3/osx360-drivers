@@ -177,10 +177,14 @@ Newest first.
   - q3-play-stage.sh gets TIMES and QUEUE arguments (9d71955, a2244da).
   - Runner frozen as gpu-work/frozen/d252; dry run 0 ssh calls.
   - Criteria M1 to M7 in the row; starts only on the owner's words.
-- Next step: (1) row 252 on the owner's words, its counts into the row, one line to the lead; (2) picture 50 of row 251 (a)
-  on this computer (a raster replay with frames dropped before the attach), then r53d and its demo round by the night order
-  of 17:15; (3) decision 105's scripted rows (the worst case with the fixed build, the typical case) once the fault is fixed;
-  (4) merge main f6f902e into gpu/queue-same before any merge request.
+- **19:50: picture 50 explained, no fault.** The cap of 1,100 words dropped GPU frames 0 to 29 (demo frames 42 to 71, the
+  "app count" lines' last word 1). Picture 50 is GPU frame 8, never drawn, so its capture is the window's old contents.
+  Picture 80, the only capture after the attach, is equal. Row 253 (round 2) captures frame 72, the first frame drawn after
+  the attach (`Q3_DEMO_CAPTURE`, 0129c23b), under fsdrop 1100 and fsdrop on; frozen d253, dry run 0 ssh calls.
+- Next step: (1) row 252 on the owner's words, on the fo11 boot after gpusys's row 249 on ak1; its counts into the row
+  (play-stretches.py in the scratchpad), one line to the lead; (2) row 253 after it, if the lead says the night order covers
+  the new boot; (3) decision 105's scripted rows (the worst case with r53c, the typical case); (4) merge main f6f902e into
+  gpu/queue-same before any merge request.
 
 ### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
 
