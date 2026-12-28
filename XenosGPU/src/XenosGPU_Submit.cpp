@@ -7,12 +7,14 @@
 //    1. copy the words once into a kernel buffer (the client cannot change them afterwards),
 //    2. check them against the client's allocations (XenosCommandCheck.c),
 //    3. wait until the ring is drained (the present also only draws on a drained ring),
+//       then the hold (0.0.6d12): note the fence sequence the batch will write on every allocation it
+//       references, so none of them can be freed (or handed to someone else) before the GPU is done with
+//       it, or refuse the batch if one of them was freed or closed since step 1,
 //    4. write: wait for idle, zero all fetch constants, the client's words, wait for idle, the
 //       display state the present relies on, the fence,
-//    5. note the fence sequence on every allocation the batch references, so none of them can be
-//       freed (or handed to someone else) before the GPU is done with it.
-//  The bookkeeping of steps 1, 3 and 5 against a free or a close of another thread is XenosSubmitHold.h's (the hold,
-//  between 3 and 4), with the host test test-submit-hold.cpp.
+//    5. the fence of the fixed scanout reservation, if the batch uses it.
+//  Through 0.0.6d11 the note of step 3 came only after step 4, and a free or a close of another thread in between went
+//  through (the race K3). The bookkeeping is XenosSubmitHold.h's, with the host test test-submit-hold.cpp.
 //
 //  A1 (decision 50): a submission may have up to _submitLimit words, at most kXenosCheckLimitWords (7,680), so that
 //  prefix, words and suffix fit in the drained ring (XenosSubmitLimit.h); the property XenosGPUSubmitWords says it.
@@ -267,13 +269,11 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
           (unsigned long)request->words, (unsigned long)written, (unsigned long)expected);
   }
 
-  // 5. Every referenced allocation stays allocated until this fence.
-  IOLockLock(self->_heapLock);
+  // 5. The fixed reservation's fence; the heap's allocations are held since the hold.
   if (xenosSubmitAfterRing(self->_allocations, self->_submitSlots, self->_submitUsed, regionCount,
                            (UInt16)kXenosGPUMaxAllocations, sequence)) {
     self->_scanoutTestFence = sequence;
   }
-  IOLockUnlock(self->_heapLock);
   request->sequence = sequence;
   return kIOReturnSuccess;
 }
