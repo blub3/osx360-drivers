@@ -46,6 +46,8 @@ Newest first. Clock times from `date`.
   - docs (4): 3 added by main. 1 is gpu's (`docs/gpu-driver-plan.md`, last `f6b0657`, on gpu's branches).
   - The rest, behind main only: `README.md` and 1 libxenos file, both held by main. Also `XenosGLD/make-gld.sh`, gpu's
     (last `64d1bdd`, on gpu's branches).
+  - In all (counted from the per-file list): 46 behind main only, 19 gpu's work on gpu's branches, 10 mine (9 XenosAccel
+    files and `gs1-part0.sh`). Commit `77a5fa1`'s message says 50, 21 and 9: wrong, by a count by hand.
   - So, to propose on a clean branch later: my XenosAccel commits (`575068e` with `e21113e`, `27a5231`, `62eae80`) and
     `30ab9c6`. Everything else is behind main or is gpu's and on gpu's branches.
 
