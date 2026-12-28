@@ -202,9 +202,15 @@ Newest first.
     is Apple's in all four starts after its first seconds; the first start differs by those early frames (and so by the
     attach whose end it never saw). Which frames those early ones are (the intro, the first menu screens) is not known.
   - Decision 107: row 252 is recorded with both starts as they were (the first FAILED M1 to M3, the second PASS).
-- Next step (20:21): (1) row 253 (claimed 20:19, waiting for the console to be free; covered by the lead's reading of the
-  owner's words); (2) the first-start fault above, on this computer; (3) decision 105's worst-case row 254 (r53c, q3dm0,
-  fsdrop on) after row 253 passes, on the owner's words; (4) merge main f6f902e into gpu/queue-same before any merge request.
+- **Row 253 (round 2) RAN 20:27:41 to 20:31:31:** R1 PASS, (a)'s picture 72 (the first frame drawn after the attach on 30
+  dropped frames) equal to (b)'s; R2, R3, R5 PASS; R4 FAIL as written for (a) only, 26.6 fps against 27.0 (its attach 2.5 s
+  later, after 30 dropped frames); (a) 28.22 and (b) 29.60 presented a second.
+- The owner's "Yes, keep my progress" (about 20:21): q3-play-install.sh KEEP 1 (fb473236). Tonight's played q3config is
+  gone (put back after each start, /tmp/q3play removed).
+- main 3ae4d45 merged into gpu/xenos-driver (40479050) and gpu/queue-same (da154632).
+- Next step (20:33): (1) the first-start fault on this computer: the NO_CLEAR check named in "app apple frame" (r53d), then
+  how a GLD that missed the end learns it; (2) row 254 (the worst case) on the lead's word after row 253's R4 miss and the
+  owner's words; (3) a frozen play runner with KEEP 1 before the owner's next play.
 
 ### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
 
