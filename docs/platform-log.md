@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:49 (2026-12-28): K's next attempt prepared** (Kc on this boot by 08:35, Kf on a fresh boot), dry runs passed. It waits for the owner's own words (entry below).
+
 **06:39 (2026-12-28): K and Kb NO GO; row 235 ends without a run.** Kb failed D0 (refused 1, left by K's end path). The Xbox is released on one processor. A next K needs a fresh boot and the owner's words (entry below).
 
 **06:32 (2026-12-28): K NO GO at the start** (H1: this boot lost its early kernel lines). K2 is prepared and waits for the lead's word (entry below). Row 202 is judged: B.
@@ -716,6 +718,23 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: K's next attempt prepared, for this boot (Kc) and a fresh one (Kf) (06:41 to 06:49 by `date`; host only)
+
+- **The kit** (`session-baseline/2026-12-28-k/`, `kc.MD5SUMS`):
+  - `next15.sh` `539847c1`: the way back is always `devirq show`;
+  - `pick-r3.sh` `d5500908`: the boot's record picks `r3-start.sh` `cfca8db1` or `r3-start-k.sh` `b0e149cd`;
+  - for this boot, `devirq-check-kb.py` `2a266ba4`: D0 also accepts exactly K's refused 1.
+  - The text is in row 235's proposal, and the commands in `start-k.txt`.
+- **Dry runs:** D0 judges 5 of 5 on the real d0 records, `pick-r3.sh` 5 of 5 on I2's and K's records, `next15.sh` 6 of 6 behind the fake ssh. No `devirq 0` or `devirq 3` was sent in any case.
+- **H1's limit on this boot:** the bound reaches 600 s at about 08:42 (I2's night rate). Start by 08:35.
+- **My view after case B (a proposal):**
+  - **K first,** on whichever boot the owner chooses. It is the only run that decides in two hours. If the base is unchanged (mean 19.15 min), a hang within 120 min has a chance of 99.8 %, and no hang 0.19 %. Its answer says how to read every later time, I2's 249.7 min first.
+  - **The other candidates are judged by a hang that does not come:** switch C on top of the move, and the device interrupts on PIR 5. PIR 5's core has no second Tiger thread, PIR 4 runs only the observer, so H1 predicts no hang there; that is the sharpest test of H1. But against I2's one hang at 249.7 min, a night of 420 min without a hang has a chance of about 19 % (e^(−420/249.7)) even if nothing helped. Either needs two or three nights to mean much [i].
+  - **After K1** (the base still fast): switch C against the fast base, the device interrupts on PIR 0, 120 min. That decides like K does: whether holding the holder's sibling at low priority removes the hang. Then the PIR 5 move over nights.
+  - **After K2:** the base is measured again before anything else.
+  - **The census** answers H2, which B refuted by the row's text. It is cheap but not first.
+  - Switch C and the PIR 5 move each need a build and an archive (a stick change); K needs neither.
 
 ## 2026-12-28: Kb NO GO at D0; row 235 ends without a run (06:37 to 06:39 by `date`)
 
