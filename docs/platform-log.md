@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**11:10 (2026-12-28): o1p (row 242) RUNS, VOID as written (O3 failed; the lead's word of 11:07: it runs on unchanged as evidence)**: GO 11:06:55, the storm to 18:06:55, under platform's quiet claim (entry below). Next: at the RESULT line, the release with what still runs, one read of the PIR words owed after END, the report to the lead with the row's report as the lead wrote it; then the corrected O3 and its dry run as a new kit version, host only. After a hang nothing on the Xbox until the owner's two photos and power cycle.
+**11:26 (2026-12-28): o1p (row 242) RUNS (VOID as written; GO 11:06:55, the storm to 18:06:55, platform's quiet claim). Both follow-up kits are ready, host only: o1p's repeat `2026-12-28-o1p2` (next18.sh) and ks1 `2026-12-28-ks1b` (next19.sh), each with the corrected O3 and its dry runs; row 243 has a void line added before any run** (entry below). Next: at O1's RESULT line, the release, one read of the PIR words, the END report.
 
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
 
@@ -734,6 +734,30 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: the corrected O3 for both kits, and ks1 against row 243's void list (the lead's word of 11:16; written 11:26 by `date`)
+
+Host only. New folders; the frozen o1p kit and everything the running O1 reads are unchanged (`o1p.MD5SUMS` 11 of 11, next16.sh `cac6df98`, fires.sh `d435784f`, checked 11:26).
+
+- **The corrected O3** (`tools-o3fix/o3fix.py` `e2aa88c5`; the same 38 changed lines in both scripts):
+  - Before anything: hw.ncpu must be 6. XenonSMP numbers logical processors densely over the thread mask (`XenonSMPLogicalForPIR`), so logical n is PIR n only with all six PIRs in it; else FAIL, nothing done.
+  - The observer's slots are logical 0, 1, 2. Slot k wants PIR k if Tiger runs it, else "-" with its d standing, in both reads.
+  - `XenonHangWatchLive` ("in all/longest" per measured PIR; the real form `72322710/13119 0/0 0/0 0/0 0/0 0/0` from today's H6 reads) is read with O3's two reads. Every Tiger PIR's live time must rise; the observer's must stay 0/0. This measures PIR 3, 4 and 5 at the start too, which the slots cannot.
+  - An O3 FAIL, or no O3 line within 40 s, stops the run before GO: D1 not run, NO GO, the way back, no storm.
+- **o1p's repeat:** `session-baseline/2026-12-28-o1p2`, `next18.sh` `c7dcf9a4`, run O1R, `start-o1r.txt` `cce897aa`, `o1p2.MD5SUMS` `cf1589ba` (38 files, read-only). The archive and entry are o1p's.
+  - Dry runs 9 of 9 as intended (`2026-12-28-o1p2dry`, `run-dry-18.sh`). The fake (`tools-o3fix/fakefix.py` `954f4fa6`) answers by the source's mapping: slot k = the k-th set bit of the mask, live time rising only for the PIRs Tiger runs.
+  - pass: O3 PASS, slots 0 - 2 with d +20 +0 +20, live +x +0 +x +x +x +x; the storm to its end. hang and r3refuse as before.
+  - Mask 0x3d (hw.ncpu 5), an i2 boot, RCPUS holding PIR 1: FAIL, nothing done.
+  - PIR 3's live time standing, the old fake's slots 0 2 3, the observer's PIR drawing: O3 FAIL, then NO GO, the way back, no storm (no devirq.go, the storm never started).
+  - In every case: 0 device-interrupt moves sent, the kit's own copy.
+  - On real data: today's o1p O3 reads give slots PASS (0, -, 2) under the new check, and the old expectation gives the Xbox's FAIL again. Kc's real reads give PASS with ks1's 0 1 2. No real live line exists from an O3 read yet; the live part rests on the source, H6's real form and the fake.
+- **ks1 against row 243's void list:**
+  - In next17.sh only O3's FAIL is just recorded (O4 also, but only with `O4_GATE=0`, which no start sets). Every other FAIL stops before GO: the early guards, O6, O4, O1, O2, S0 and D0 as NOT STARTED; H1 to H6 in r3-start; K0, D1b, D2 and the watch's fires as NO GO.
+  - Row 243 named only S0's FAIL as void, which falls short of row 242's form. I added a void line before any run: the start checks (O1 to O6, S0, H1 to H6, D0, K0, D1b, D2), hw.ncpu not 6, the observer not PIR 4, or a move read.
+  - The slot question: for ks1 the slots logical 0, 1, 2 are PIR 0, 1, 2, all Tiger's. Kc's real O3 on the same layout read "pirs 0 1 2" with hw.ncpu 6, so the old expectation was right there.
+  - Still, `next19.sh` (`d9c17a94`, `2026-12-28-ks1b`, `start-s1.txt` `dc0fd636`, `ks1b.MD5SUMS` `93c4165b`, 38 files, read-only) carries the corrected O3. With it the live part shows PIR 3 and 5 at the start, and an O3 FAIL stops the run.
+  - d28 counts the stamp's drawing into the same live time; the observer writes no Tiger PIR's record, so PIR 4 stays 0/0.
+  - Dry runs 11 of 11 as intended (`2026-12-28-ks1bdry`, `run-dry-19.sh`): next17's eight; hw.ncpu 5 (FAIL, nothing done); PIR 5's live time standing and PIR 4's moving (O3 FAIL, NO GO). The pass case at `STAMPEVERY=30` wrote 10 T1 reads, and `s0.txt`, `stamps.txt` and `o3.txt` were in the G5 upload.
 
 ## 2026-12-28: o1p (row 242) started: GO 11:06:55, up to 420 min (written 11:07 by `date`)
 
