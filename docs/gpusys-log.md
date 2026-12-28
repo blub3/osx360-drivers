@@ -10,7 +10,7 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-28, 04:14 to 04:33: the race K3 fixed on `gpusys/submit-free-race` (0.0.6d12), XH12.MKE, queue row 237 (the lead's word of 04:15)
+## 2026-12-28, 04:14 to 04:35: the race K3 fixed on `gpusys/submit-free-race` (0.0.6d12), XH12.MKE, queue row 237 (the lead's word of 04:15)
 
 - **The lead's word (04:15):** fix the race of K3 on a branch of its own, cut from `gpusys/main-d11`'s tip (the merge
   candidate stays `2a816ca`). With it: a host test that fails before and passes after, a clean G5 build, the imports
@@ -80,7 +80,7 @@ Newest first. Clock times from `date`.
     - Skipping an allocation whose `memory` is still NULL in `xenosSubmitSnapshot` would close it. The same host model
       fits a test.
     - This is read from the code; nothing has shown it.
-  - **K10 (the lead's question of 04:3x, on main's key set):** an attach with bit 0 is meant to be refused without
+  - **K10 (the lead's question, received after 04:33 and answered 04:35, on main's key set):** an attach with bit 0 is meant to be refused without
     `XenosGPUFullScreenTest`. Risky features stay off by default, and "without it, the attach as before" is the code's
     own comment (`XenosGPUClient.cpp:99-101`).
     - But "as before" is the screen surface's attach (`:124-131`), which ignores bit 0. On XL3S, XMF2 and XMF3
