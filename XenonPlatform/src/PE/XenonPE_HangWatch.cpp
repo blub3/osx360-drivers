@@ -68,6 +68,7 @@ static const UInt32 kXenonObsMailbox      = 0x07E00F80;   // XenonSMP.cpp's mail
 static const UInt32 kXenonObsLoop         = 0x07E00060;   // the waiting loop's first word
 static const UInt32 kXenonObsInterval     = 1U << 23;     // 0.168 s of time base a pass
 static const UInt32 kXenonObsFrozenLimit  = 1000000;      // time base reads without a change
+static const UInt32 kXenonObsStampInterval = 498750;      // d28: 10.0 ms of time base between the observer's stamps
 static const UInt32 kXenonObsRefresh      = 64;           // a full redraw every 64 passes (about 11 s)
 static const UInt32 kXenonObsCodeMax      = 0x2000 - XHW_OBS_STUB_WORDS * 4;
 static const UInt32 kXenonObsPhysLimit    = 0x20000000;   // 512 MiB: every address the observer uses
@@ -87,6 +88,7 @@ static const char    *sObsWhy       = "not armed";
 static UInt32         sObsWordVA[XHW_OBS_WORDS];
 static UInt32         sObsCodeBytes = 0;
 static UInt32         sObsRearms    = 0;    // arms after the first (each stops the observer first)
+static bool           sStampsBad    = false; // d28: XenonHangWatchStamps was set, but not 0 to 3 (then off)
 static struct xhw_lt  sLt;                  // d21: test (C)'s block, built here, then written to XHW_LT_BLOCK
 static bool           sLtOn         = false; // d21: XenonHangWatchLockTestOn (plist)
 static UInt32         sLtRuns       = 0;    // tests started since boot
@@ -634,7 +636,19 @@ void XenonPE::setupHangWatch(void) {
   xhw_marks_on   = 1;
   // d19: the observer's thread, if setupSMP installed its dispatch; its rows are kept from the copy.
   sObsPIR        = gXenonSMPObserverPIR;
-  xhw_keep_extra = (sObsPIR != 0) ? XHW_OBS_ROWS : 0;
+  // d28: the stamp row (xenon_hw.h), XenonHangWatchStamps 1 Tiger's threads, 2 the observer, 3 both;
+  // absent or 0: no row, as d27. It is the keep span's top row, so the copy leaves it alone too.
+  OSNumber *stampsKey = OSDynamicCast(OSNumber, getProperty("XenonHangWatchStamps"));
+  xhw.stamp_parts = 0;
+  sStampsBad      = false;
+  if (stampsKey != NULL) {
+    if (stampsKey->unsigned32BitValue() <= XHW_STAMP_ALL) {
+      xhw.stamp_parts = stampsKey->unsigned32BitValue();
+    } else {
+      sStampsBad = true;
+    }
+  }
+  xhw_keep_extra = ((sObsPIR != 0) ? XHW_OBS_ROWS : 0) + ((xhw.stamp_parts != 0) ? 1 : 0);
   sObsWhy        = (sObsPIR != 0) ? "not armed" : "off";
   // d20: the named words now, at boot: the symbol table is freed after the linker's jettison, and an
   // arm after that read freed memory (T6's O1, 2026-12-10).
@@ -656,8 +670,9 @@ void XenonPE::setupHangWatch(void) {
   XESYSLOG("Hang watch installed on perfIntHook at 0x%08lx: record %s at 0x%X, font %p, sinks %s",
            (unsigned long) sHangHookAddr, _hangRecordMap != NULL ? "mapped" : "not mapped",
            kXenonHangRecordBase, _isoFont, _hangWatchSinks ? "on" : "off");
-  XESYSLOG("Hang watch d24 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u; lock test %s): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
+  XESYSLOG("Hang watch d24 (status row at every check, kept from the screen copy; live row: cells, PC every %u decrementers; observer PIR %u; lock test %s; d28 stamps %u%s): hook 0x%08lx, PerProcTable 0x%08lx, panicstr %p, debugger_cpu %p, "
            "debugger_sync %p, probe %s (cpu_signal %p)", (unsigned) XHW_LIVE_PC_EVERY, (unsigned) sObsPIR, sLtOn ? "on" : "off",
+           (unsigned) xhw.stamp_parts, sStampsBad ? ", the key not 0 to 3" : "",
            (unsigned long) xhw.self_addr, (unsigned long) xhw.perproc_table, xhw.panicstr_p,
            xhw.debugger_cpu_p, xhw.debugger_sync_p, xhw.probe_on ? "on" : "off", sHangCpuSignal);
 }
@@ -766,6 +781,23 @@ void XenonPE::publishHangWatch(void) {
     }
   }
   setProperty("XenonHangWatchLive", live);
+  // d28: the stamp row: the key's value, and the observer's stamps drawn and its latest.
+  if (xhw.stamp_parts != 0 || sStampsBad) {
+    char stamps[128];
+    UInt32 sn = 0, sl = 0;
+    if (sObsArmed && (xhw.stamp_parts & XHW_STAMP_OBS) != 0) {
+      sn = ml_phys_read(XHW_OBS_BLOCK + __builtin_offsetof(struct xhw_obs, stamps));
+      sl = ml_phys_read(XHW_OBS_BLOCK + __builtin_offsetof(struct xhw_obs, stamp));
+    }
+    if (sStampsBad) {
+      snprintf(stamps, sizeof(stamps), "off: the key is not 0 to 3");
+    } else {
+      snprintf(stamps, sizeof(stamps), "%u: Tiger's threads %s, the observer %s; observer stamps %u, last %08x",
+               (unsigned) xhw.stamp_parts, xhw.stamp_glyph != 0 ? "drawing" : ((xhw.stamp_parts & XHW_STAMP_TIGER) ? "not yet" : "off"),
+               (xhw.stamp_parts & XHW_STAMP_OBS) ? (sObsArmed ? "armed" : "not armed") : "off", (unsigned) sn, (unsigned) sl);
+    }
+    setProperty("XenonHangWatchStamps", stamps);
+  }
   char copy[24];
   snprintf(copy, sizeof(copy), "%u/%u", xhw.copy_ticks, xhw.copy_max);
   setProperty("XenonHangWatchLiveCopy", copy);
@@ -964,6 +996,22 @@ const char *XenonPE::hangWatchObserverArm(void) {
   sObs.mailbox      = kXenonObsMailbox + sObsPIR * 4;
   sObs.loop         = kXenonObsLoop;
   sObs.phys_limit   = kXenonObsPhysLimit;
+  // d28: the observer's stamp in its own PIR's group of the stamp row (XHW_STAMP_OBS); 0: no stamp, as d27.
+  if ((xhw.stamp_parts & XHW_STAMP_OBS) != 0) {
+    sObs.stamp_iv  = kXenonObsStampInterval;
+    sObs.stamp_y   = xhw_stamp_top(y0, 16);
+    sObs.stamp_col = sObsPIR * XHW_LIVE_COLS + XHW_STAMP_COL;
+    if (sObs.stamp_col + XHW_STAMP_LEN > sObs.columns) {
+      return "the observer's stamp lies outside the row";
+    }
+    for (UInt32 y = sObs.stamp_y; y < sObs.stamp_y + 16; y++) {
+      for (UInt32 x = 16 + sObs.stamp_col * 8; x < 16 + (sObs.stamp_col + XHW_STAMP_LEN) * 8; x++) {
+        if (xhw_obs_tiled(x, y, width) >= kXenosFramebufferLength / 4) {
+          return "the stamp row's pixel lies outside the scanout";
+        }
+      }
+    }
+  }
   for (UInt32 i = 0; i < sizeof(sObs.fontcopy); i++) {   // the first 128 glyphs
     sObs.fontcopy[i] = _isoFont[i];
   }

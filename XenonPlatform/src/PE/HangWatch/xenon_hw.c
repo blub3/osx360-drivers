@@ -888,7 +888,8 @@ void xhw_obs_rows(unsigned int status_top, unsigned int font_h, unsigned int *y)
 
 /* d18: the PC field, from the processor's own decrementer hook: every XHW_LIVE_PC_EVERY-th call draws
  * the characters that differ from what is on the screen. */
-void xhw_live_pc(unsigned int pir, unsigned int srr0, unsigned int srr1, unsigned int lr)
+void xhw_live_pc(unsigned int pir, unsigned int srr0, unsigned int srr1, unsigned int lr,
+                 unsigned int tbu, unsigned int tbl)
 {
     struct xhw_mark *m;
     char f[XHW_LIVE_PC_LEN];
@@ -912,7 +913,40 @@ void xhw_live_pc(unsigned int pir, unsigned int srr0, unsigned int srr1, unsigne
                            XHW_LIVE_TEXT, XHW_LIVE_BACK);
         }
     }
+    if (xhw.stamp_glyph != 0) {                         /* d28: the stamp, with the PC field */
+        xhw_stamp_text(f, xhw_stamp_of(tbu, tbl));
+        for (i = 0; i < XHW_STAMP_LEN; i++) {
+            if (m->live_ts[i] != f[i]) {
+                m->live_ts[i] = f[i];
+                xhw.stamp_glyph(pir * XHW_LIVE_COLS + XHW_STAMP_COL + i, (unsigned char) f[i],
+                                XHW_LIVE_FG, XHW_LIVE_BACK);
+            }
+        }
+    }
     xhw_live_cost(m, t0);
+}
+
+/* d28: a stamp: the time base's bits 16 to 47 (1.314 ms a unit at 49.875 MHz), without 64-bit arithmetic. */
+unsigned int xhw_stamp_of(unsigned int tbu, unsigned int tbl)
+{
+    return (tbu << XHW_STAMP_SHIFT) | (tbl >> XHW_STAMP_SHIFT);
+}
+
+/* d28: its XHW_STAMP_LEN hex digits, not terminated. */
+void xhw_stamp_text(char *f, unsigned int stamp)
+{
+    unsigned int k;
+
+    for (k = 0; k < XHW_STAMP_LEN; k++) {
+        f[k] = "0123456789abcdef"[(stamp >> (4 * (XHW_STAMP_LEN - 1 - k))) & 0xf];
+    }
+}
+
+/* d28: the stamp row's top pixel row: the keep span's top, xhw_keep_extra rows above the live row (it
+ * counts the stamp row itself, and the observer's rows below it if the observer is on). */
+unsigned int xhw_stamp_top(unsigned int status_top, unsigned int font_h)
+{
+    return xhw_live_top(status_top, font_h) - font_h * xhw_keep_extra;
 }
 
 /* d18: the copy cell: the PIR of the processor beginning a band, XHW_LIVE_NONE after the band. Only the
@@ -1111,7 +1145,7 @@ int xenon_hw_hook(int type, void *ssp, unsigned int dsisr, unsigned long long da
     srr1 = R32(ssp, XHW_SAVE_SRR1_LO);
     lr   = R32(ssp, XHW_SAVE_LR_LO);
     xhw_note2(&xhw_cpus[cpu], tbl, srr0, srr1, lr, thread, pid, name);
-    xhw_live_pc(pir, srr0, srr1, lr);                   /* d18: every XHW_LIVE_PC_EVERY-th */
+    xhw_live_pc(pir, srr0, srr1, lr, tbu, tbl);         /* d18: every XHW_LIVE_PC_EVERY-th; d28: + stamp */
 
     now  = xhw_period(tbu, tbl, xhw.shift);
     seen = xhw.period;

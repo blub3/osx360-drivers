@@ -87,6 +87,20 @@
  *     per_proc address (mfsprg rD,0) instead of 1 (XenonPE_HangWatch.cpp); the observer names the
  *     holder's PIR from it ('p': the per_proc's physical address, 'v': its virtual address).
  *
+ * d28 (2026-12-28, docs/platform-log.md "d28"): the stamp row, behind the key XenonHangWatchStamps (a
+ *     number; absent or 0: off, and the build is d27), so a photo after a stop orders the threads'
+ *     last moments (Kc: the observer stopped together with Tiger, on I2 77 s after it):
+ *   - one more text row, the keep span's top: above the observer's rows, or above the live row
+ *     without the observer (xhw_stamp_top; xhw_keep_extra counts it); per PIR p, from column
+ *     XHW_LIVE_COLS * p, "<p> s <stamp>": the time base's bits 16 to 47 as 8 hex digits (1.314 ms a
+ *     unit, wrapping after 65 days), '-' until the first stamp;
+ *   - 1 (XHW_STAMP_TIGER): each Tiger thread draws its stamp with its PC field, every
+ *     XHW_LIVE_PC_EVERY-th decrementer, from that decrementer's own time base; only the changed
+ *     digits; the time is counted in the live row's cost (XenonHangWatchLive);
+ *   - 2 (XHW_STAMP_OBS): the observer cuts its wait into pieces of stamp_iv ticks (10 ms) and
+ *     draws its stamp between them in its own PIR's group; its rate r counts the spins of the pieces;
+ *   - 3: both.
+ *
  * Kernel rules: no new import (perfIntHook and interrupt() are found at run time), no 64-bit
  * division, no lock, no allocation, no logging at interrupt time.
  */
@@ -147,7 +161,8 @@ struct xhw_mark {
     unsigned int          live_ticks; /* d18: time base ticks spent drawing this PIR's cell and field */
     unsigned int          live_max;   /* d18: the longest single draw */
     char                  live_pc[20];/* d18: the PC field as drawn */
-    unsigned int          pad[17];
+    char                  live_ts[12];/* d28: this PIR's stamp as drawn (XHW_STAMP_LEN characters) */
+    unsigned int          pad[14];
 } __attribute__((aligned(128)));
 
 struct xhw_state {
@@ -186,6 +201,10 @@ struct xhw_state {
     void                (*live_glyph)(unsigned int col, unsigned int ch, unsigned int fg, unsigned int bg);
     volatile unsigned int copy_cell;                 /* d18: the copy cell's character */
     unsigned int          copy_ticks, copy_max;      /* d18: time drawing it (interrupts may be on) */
+    /* d28: the stamp row (XenonHangWatchStamps); stamp_glyph draws one character of it, 0 unless the
+     * key's bit XHW_STAMP_TIGER is set and the row was blanked */
+    unsigned int          stamp_parts;
+    void                (*stamp_glyph)(unsigned int col, unsigned int ch, unsigned int fg, unsigned int bg);
 };
 
 /* d18: the live row (see the header comment). */
@@ -206,6 +225,13 @@ struct xhw_state {
 #define XHW_LIVE_MAGENTA    0xFFA000A0u   /* the copy cell in a band */
 #define XHW_LIVE_TEXT       0xFFFFD040u   /* the PC field: the status row's colours */
 #define XHW_LIVE_BACK       0xFF102040u
+/* d28: the stamp row (see the header comment): per PIR p, "<p> s <8 hex digits>" from column XHW_LIVE_COLS * p */
+#define XHW_STAMP_COL       4
+#define XHW_STAMP_LEN       8
+#define XHW_STAMP_SHIFT     16           /* a stamp counts 2^16 time base ticks: 1.314 ms at 49.875 MHz */
+#define XHW_STAMP_TIGER     1u           /* XenonHangWatchStamps' bits: Tiger's threads stamp at the PC field */
+#define XHW_STAMP_OBS       2u           /* the observer stamps in its wait */
+#define XHW_STAMP_ALL       3u
 
 /* d19: the observer (see the header comment). Addresses are physical; unsigned long is 32 bits in the
  * kernel and holds a host pointer in the host test. */
@@ -297,6 +323,12 @@ struct xhw_obs {
     unsigned short        want[XHW_OBS_ROWS][XHW_OBS_COLS];   /* this pass's cells */
     unsigned short        shadow[XHW_OBS_ROWS][XHW_OBS_COLS]; /* the cells as drawn */
     unsigned char         fontcopy[XHW_OBS_GLYPHS * 16];
+    /* d28: the observer's stamp (XHW_STAMP_OBS), appended so that no older offset moves */
+    unsigned int          stamp_iv;      /* time base ticks between stamps in the wait; 0: none */
+    unsigned int          stamp_y;       /* the stamp row's top pixel row */
+    unsigned int          stamp_col;     /* the first digit's column: XHW_LIVE_COLS * pir + XHW_STAMP_COL */
+    volatile unsigned int stamp, stamps; /* written by the observer: the latest stamp, the stamps drawn */
+    unsigned char         stamp_shadow[XHW_STAMP_LEN];
 };
 
 extern struct xhw_cpu   xhw_cpus[XHW_MAX_CPUS];
@@ -463,7 +495,11 @@ void         xhw_obs_rows(unsigned int status_top, unsigned int font_h, unsigned
 unsigned int xhw_live_class(unsigned int vector);                                                     /* d18 */
 void         xhw_live_pc_text(char *f, unsigned int srr0, unsigned int srr1, unsigned int lr);        /* d18 */
 void         xhw_live_cell(unsigned int pir, unsigned int ch);                                        /* d18 */
-void         xhw_live_pc(unsigned int pir, unsigned int srr0, unsigned int srr1, unsigned int lr);    /* d18 */
+void         xhw_live_pc(unsigned int pir, unsigned int srr0, unsigned int srr1, unsigned int lr,
+                         unsigned int tbu, unsigned int tbl);   /* d18; d28: the decrementer's time base */
+unsigned int xhw_stamp_of(unsigned int tbu, unsigned int tbl);                                       /* d28 */
+void         xhw_stamp_text(char *f, unsigned int stamp);                                            /* d28 */
+unsigned int xhw_stamp_top(unsigned int status_top, unsigned int font_h);                            /* d28 */
 void         xhw_live_copy(unsigned int pir);                                                         /* d18 */
 unsigned int xhw_period(unsigned int tbu, unsigned int tbl, unsigned int shift);
 int          xhw_period_ahead(unsigned int now, unsigned int seen);                                   /* d19 */
@@ -475,6 +511,8 @@ unsigned int xhw_obs_tiled(unsigned int x, unsigned int y, unsigned int width); 
 void         xhw_obs_main(struct xhw_obs *o);   /* d19: never returns except through o->stop */
 void         xhw_obs_end(void);                 /* d19: marks the end of xhw_obs_main's code */
 void         xhw_obs_pass(struct xhw_obs *o, unsigned int tb, unsigned int spins, unsigned int frozen); /* host */
+void         xhw_obs_stamp_host(struct xhw_obs *o, unsigned int stamp);   /* d28: host test only */
+unsigned int xhw_obs_sub_iv(unsigned int iv, unsigned int stamp_iv, unsigned int elapsed);   /* d28: host test only */
 #ifdef XHW_HOST_TEST
 extern unsigned long xhw_obs_host_base;         /* d20: added to a physical address read at run time */
 #endif

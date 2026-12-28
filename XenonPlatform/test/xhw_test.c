@@ -45,6 +45,13 @@
  *      stack and the GPU heap; the value of XenonHangWatchLockTest (PIRs of 3 to 5, at least two; flags;
  *      log2 16 to 29, 0 meaning 28); the text while running (no loss judged) and when done (the sum of the
  *      takes minus the counter), with either counter word.
+ *  14. d28: the stamp row: a stamp from the time base's two words (bits 16 to 47), its 8 digits; the row at
+ *      the keep span's top (720p: 592 above the observer's four rows, 656 without the observer; d27's span
+ *      without the key); Tiger's stamp drawn with the PC field only, its changed digits only, at PIR * 25 +
+ *      4, its time in the live row's cost; nothing drawn while the row is off; the observer's stamp in its
+ *      own group, read back from a scanout, only its changed digits, nothing else touched; the wait's pieces
+ *      (17 of at most 10 ms in a pass, summing to the pass; one without the stamp); the block's new words
+ *      after every d27 word, the mark still one 128-byte line.
  *   (Compile with test/xhw_test.c src/PE/HangWatch/xenon_hw.c src/PE/HangWatch/xenon_hw_obs.c.)
  * Exit 0 when all pass.
  */
@@ -88,6 +95,20 @@ static void live_rec(unsigned int col, unsigned int ch, unsigned int fg, unsigne
     xhw_test_tb += 7;
 }
 
+/* d28: the same for the stamp row */
+static unsigned int stamp_n, stamp_col[64], stamp_ch[64], stamp_fg[64];
+static void stamp_rec(unsigned int col, unsigned int ch, unsigned int fg, unsigned int bg)
+{
+    (void) bg;
+    if (stamp_n < 64) {
+        stamp_col[stamp_n] = col;
+        stamp_ch[stamp_n] = ch;
+        stamp_fg[stamp_n] = fg;
+    }
+    stamp_n++;
+    xhw_test_tb += 7;
+}
+
 
 /* d19: the observer's scanout, read back through a synthetic font (glyph rows unique per character). */
 #define OBS_W 1280
@@ -106,9 +127,9 @@ static void obs_font_init(void)
 }
 
 /* The character in a cell (0 if no glyph matches) and its foreground (the back colour if blank). */
-static unsigned int obs_cell(const struct xhw_obs *o, unsigned int row, unsigned int col, unsigned int *fg)
+static unsigned int obs_cell_y(const struct xhw_obs *o, unsigned int y0, unsigned int col, unsigned int *fg)
 {
-    unsigned int x0 = 16 + col * 8, y0 = o->y[row], gy, gx, c, bits[16], v;
+    unsigned int x0 = 16 + col * 8, gy, gx, c, bits[16], v;
     *fg = o->c_back;
     for (gy = 0; gy < 16; gy++) {
         bits[gy] = 0;
@@ -128,6 +149,11 @@ static unsigned int obs_cell(const struct xhw_obs *o, unsigned int row, unsigned
         }
     }
     return 0;
+}
+
+static unsigned int obs_cell(const struct xhw_obs *o, unsigned int row, unsigned int col, unsigned int *fg)
+{
+    return obs_cell_y(o, o->y[row], col, fg);
 }
 
 static void obs_text(const struct xhw_obs *o, unsigned int row, unsigned int col, unsigned int n, char *out)
@@ -417,7 +443,7 @@ int main(void)
         memset(xhw_marks, 0, sizeof(xhw_marks));
         live_n = 0;
         xhw_live_cell(2, 'P');
-        xhw_live_pc(2, 1, 0, 2);
+        xhw_live_pc(2, 1, 0, 2, 0, 0);
         xhw_live_copy(2);
         CHECK(live_n == 0, "nothing drawn while the live row is off (%u)", live_n);
         xhw.live_glyph = live_rec;
@@ -434,15 +460,15 @@ int main(void)
         CHECK(live_n == 2 && live_ch[1] == '.' && live_bg[1] == XHW_LIVE_GREY, "back to '.', grey; PIR 9 ignored (%u)", live_n);
         live_n = 0;
         for (lo = 0; lo < 15; lo++) {
-            xhw_live_pc(0, 0x0009b2c4, 0, 0x00093a10);
+            xhw_live_pc(0, 0x0009b2c4, 0, 0x00093a10, 0, 0);
         }
         CHECK(live_n == 0, "15 decrementers: no PC drawn (%u)", live_n);
-        xhw_live_pc(0, 0x0009b2c4, 0, 0x00093a10);
+        xhw_live_pc(0, 0x0009b2c4, 0, 0x00093a10, 0, 0);
         CHECK(live_n == 19 && live_col[0] == 4 && live_ch[0] == 'k' && live_col[18] == 22 && live_ch[18] == '0' &&
               live_fg[2] == XHW_LIVE_TEXT, "the 16th: all 19 characters at columns 4 to 22 (%u)", live_n);
         live_n = 0;
         for (lo = 0; lo < 16; lo++) {
-            xhw_live_pc(0, 0x0009b2d8, 0, 0x00093a10);
+            xhw_live_pc(0, 0x0009b2d8, 0, 0x00093a10, 0, 0);
         }
         CHECK(live_n == 2 && live_col[0] == 4 + 8 && live_ch[0] == 'd' && live_col[1] == 4 + 9 && live_ch[1] == '8',
               "the next 16th: only the 2 changed digits (%u)", live_n);
@@ -901,6 +927,146 @@ int main(void)
             bad[4] = xhw_lm_group_wait[4]; bad[5] = 0x60000000u;
             CHECK(xhw_lm_build_a(0xa2e20u, bad, 0x00360580u, sa) == 0, "d24: a wait loop without its b -12 is refused");
         }
+    }
+
+
+    /* 14. d28: the stamp row */
+    {
+        char f[20];
+        unsigned int lo = 0, hi = 0, y0 = 0, y1 = 0, ry[XHW_OBS_ROWS], i, x, y, ok, fg, n, el, sum, c;
+        static struct xhw_obs sb;
+        struct xhw_obs *o = &sb;
+        unsigned int *snap;
+
+        CHECK(xhw_stamp_of(0x00000012, 0x3456789a) == 0x00123456 && xhw_stamp_of(1, 0) == 0x00010000 &&
+              xhw_stamp_of(0xffffffffu, 0xffff0000u) == 0xffffffffu, "a stamp: the time base's bits 16 to 47");
+        xhw_stamp_text(f, 0x0001a2b3);
+        f[XHW_STAMP_LEN] = 0;
+        CHECK(strcmp(f, "0001a2b3") == 0, "its digits: '%s'", f);
+        CHECK(XHW_LIVE_COLS * (XHW_MAX_CPUS - 1) + XHW_STAMP_COL + XHW_STAMP_LEN <= (1280 - 32) / 8,
+              "six groups fit 720p's 156 columns");
+
+        xhw_row_span(720, 16, &y0, &y1);
+        xhw_keep_extra = XHW_OBS_ROWS + 1;
+        xhw_obs_rows(y0, 16, ry);
+        CHECK(xhw_keep_span(720, 16, &lo, &hi) && lo == 592 && hi == 704 && xhw_stamp_top(y0, 16) == 592 &&
+              ry[0] == 608 && ry[3] == 656 && xhw_live_top(y0, 16) == 672,
+              "with the observer: stamp row %u (span %u..%u), observer rows %u to %u, live %u", xhw_stamp_top(y0, 16), lo, hi,
+              ry[0], ry[3], xhw_live_top(y0, 16));
+        xhw_keep_extra = 1;
+        CHECK(xhw_keep_span(720, 16, &lo, &hi) && lo == 656 && hi == 704 && xhw_stamp_top(y0, 16) == 656,
+              "without the observer: stamp row %u, span %u..%u", xhw_stamp_top(y0, 16), lo, hi);
+        xhw_keep_extra = XHW_OBS_ROWS + 1;
+        xhw_row_span(1080, 16, &y0, &y1);
+        CHECK(xhw_keep_span(1080, 16, &lo, &hi) && lo == xhw_stamp_top(y0, 16) && lo + 16 * 5 == xhw_live_top(y0, 16),
+              "at 1080p the stamp row is the span's top too (%u)", lo);
+        xhw_keep_extra = 0;
+
+        /* Tiger's threads */
+        memset(&xhw, 0, sizeof(xhw));
+        memset(xhw_marks, 0, sizeof(xhw_marks));
+        for (i = 0; i < XHW_MAX_CPUS; i++) memset(xhw_marks[i].live_ts, '-', XHW_STAMP_LEN);
+        xhw.stamp_parts = XHW_STAMP_ALL;
+        xhw.stamp_glyph = stamp_rec;
+        live_n = 0; stamp_n = 0;
+        for (i = 0; i < 16; i++) xhw_live_pc(1, 0x0009b2c4, 0, 0x00093a10, 0x12, 0x34560000);
+        CHECK(live_n == 0 && stamp_n == 0, "nothing drawn while the live row is off (%u, %u)", live_n, stamp_n);
+        xhw.live_glyph = live_rec;
+        xhw_test_tb = 5000;
+        for (i = 0; i < 15; i++) xhw_live_pc(1, 0x0009b2c4, 0, 0x00093a10, 0x12, 0x34560000);
+        CHECK(stamp_n == 0, "15 decrementers: no stamp (%u)", stamp_n);
+        xhw_live_pc(1, 0x0009b2c4, 0, 0x00093a10, 0x12, 0x34560000);
+        for (ok = (stamp_n == 8), i = 0; i < 8 && i < stamp_n; i++) {
+            ok &= (stamp_col[i] == 25 + 4 + i && stamp_ch[i] == (unsigned) "00123456"[i] && stamp_fg[i] == XHW_LIVE_FG);
+        }
+        CHECK(ok && live_n == 19, "the 16th: PIR 1's stamp 00123456 at columns 29 to 36, with its PC field (%u, %u)", stamp_n, live_n);
+        CHECK(xhw_marks[1].live_ticks == (19 + 8) * 7 && xhw_marks[1].live_max == (19 + 8) * 7,
+              "the stamp counted in the live row's cost: %u", xhw_marks[1].live_ticks);
+        stamp_n = 0; live_n = 0;
+        for (i = 0; i < 16; i++) xhw_live_pc(1, 0x0009b2c4, 0, 0x00093a10, 0x12, 0x34570000);
+        CHECK(stamp_n == 1 && stamp_col[0] == 25 + 4 + 7 && stamp_ch[0] == '7' && live_n == 0,
+              "the next 16th: only the changed digit (%u at %u), the same PC not redrawn (%u)", stamp_n, stamp_col[0], live_n);
+        xhw.stamp_glyph = 0;
+        stamp_n = 0; live_n = 0;
+        for (i = 0; i < 16; i++) xhw_live_pc(1, 0x0009b2d8, 0, 0x00093a10, 0x13, 0);
+        CHECK(stamp_n == 0 && live_n == 2, "the row off: no stamp, the PC field as d27 (%u, %u)", stamp_n, live_n);
+        memset(&xhw, 0, sizeof(xhw));
+
+        /* the observer: its stamp in a 1280x720 scanout, in its own group (PIR 4: columns 104 to 111) */
+        obs_font_init();
+        obs_fb = malloc(sizeof(unsigned int) * 0x200000);
+        snap = malloc(sizeof(unsigned int) * 0x200000);
+        CHECK(obs_fb != NULL && snap != NULL, "the scanout");
+        if (obs_fb != NULL && snap != NULL) {
+            for (i = 0; i < 0x200000; i++) obs_fb[i] = 0x5EB7;
+            memset(o, 0, sizeof(*o));
+            o->pir = 4; o->fb = (unsigned long) obs_fb; o->width = OBS_W; o->columns = 156;
+            o->font = (unsigned long) obs_font;
+            o->c_fg[0] = 0xA0; o->c_fg[1] = 0xA1; o->c_fg[2] = 0xA2; o->c_fg[3] = 0xA3; o->c_back = 0xB0;
+            xhw_keep_extra = XHW_OBS_ROWS + 1;
+            o->stamp_iv = 498750;
+            o->stamp_y = xhw_stamp_top(688, 16);
+            o->stamp_col = 4 * XHW_LIVE_COLS + XHW_STAMP_COL;
+            xhw_keep_extra = 0;
+            for (y = 592; y < 608; y++) for (x = 0; x < OBS_W; x++) obs_fb[xhw_obs_tiled(x, y, OBS_W)] = 0xB0;
+            memcpy(snap, obs_fb, sizeof(unsigned int) * 0x200000);
+            xhw_obs_stamp_host(o, 0x0001a2b3);
+            for (i = 0; i < 8; i++) {
+                c = obs_cell_y(o, 592, 104 + i, &fg);
+                f[i] = (c == 0) ? '?' : (char) c;
+            }
+            f[8] = 0;
+            CHECK(strcmp(f, "0001a2b3") == 0 && fg == 0xA1 && o->stamp == 0x0001a2b3 && o->stamps == 1,
+                  "the observer's first stamp at row 592, columns 104 to 111: '%s', white", f);
+            for (n = 0, i = 0; i < 0x200000; i++) n += (obs_fb[i] != snap[i]);
+            for (ok = 1, y = 0; y < 720 && ok; y++) {
+                for (x = 0; x < OBS_W; x++) {
+                    i = xhw_obs_tiled(x, y, OBS_W);
+                    if (obs_fb[i] != snap[i] && !(y >= 592 && y < 608 && x >= 16 + 104 * 8 && x < 16 + 112 * 8)) {
+                        ok = 0;
+                        break;
+                    }
+                }
+            }
+            CHECK(ok && n > 0, "nothing drawn outside its 8 cells (%u pixels changed)", n);
+            for (y = 592; y < 608; y++) for (x = 16 + 104 * 8; x < 16 + 105 * 8; x++) obs_fb[xhw_obs_tiled(x, y, OBS_W)] = 0xB0;
+            memcpy(snap, obs_fb, sizeof(unsigned int) * 0x200000);
+            xhw_obs_stamp_host(o, 0x0001a2b4);
+            for (n = 0, ok = 1, y = 592; y < 608; y++) {
+                for (x = 16 + 104 * 8; x < 16 + 112 * 8; x++) {
+                    i = xhw_obs_tiled(x, y, OBS_W);
+                    if (obs_fb[i] != snap[i]) {
+                        n++;
+                        ok &= (x >= 16 + 111 * 8);
+                    }
+                }
+            }
+            c = obs_cell_y(o, 592, 111, &fg);
+            CHECK(ok && n > 0 && c == '4' && o->stamps == 2 && obs_fb[xhw_obs_tiled(16 + 104 * 8, 595, OBS_W)] == 0xB0,
+                  "the next stamp: only the last digit redrawn ('%c', %u pixels), the blanked first cell left", (int) c, n);
+        }
+        free(obs_fb);
+        free(snap);
+        obs_fb = NULL;
+
+        /* the wait's pieces */
+        CHECK(xhw_obs_sub_iv(1u << 23, 498750, 0) == 498750 && xhw_obs_sub_iv(1u << 23, 498750, 8000000) == 388608 &&
+              xhw_obs_sub_iv(1u << 23, 498750, 1u << 23) == 0 && xhw_obs_sub_iv(1u << 23, 0, 0) == (1u << 23) &&
+              xhw_obs_sub_iv(1u << 23, 0, 100) == (1u << 23) - 100, "a piece: what is left, at most stamp_iv");
+        for (n = 0, el = 0, sum = 0; el < (1u << 23) && n < 100; n++) {
+            i = xhw_obs_sub_iv(1u << 23, 498750, el);
+            sum += i;
+            el += i;
+        }
+        CHECK(n == 17 && sum == (1u << 23), "a pass of 0.168 s: 17 pieces, summing to the pass (%u, %u)", n, sum);
+        for (n = 0, el = 0; el < (1u << 23) && n < 100; n++) el += xhw_obs_sub_iv(1u << 23, 0, el);
+        CHECK(n == 1, "without the stamp: one piece, as d27 (%u)", n);
+
+        /* the layout */
+        CHECK(__builtin_offsetof(struct xhw_obs, stamp_iv) >= __builtin_offsetof(struct xhw_obs, fontcopy) + XHW_OBS_GLYPHS * 16 &&
+              sizeof(struct xhw_obs) <= 0x2000, "the block's new words after fontcopy, the block %u bytes", (unsigned) sizeof(struct xhw_obs));
+        CHECK(sizeof(struct xhw_mark) == 128 && __builtin_offsetof(struct xhw_mark, live_ts) == __builtin_offsetof(struct xhw_mark, live_pc) + 20,
+              "the mark one 128-byte line (%u), live_ts after live_pc", (unsigned) sizeof(struct xhw_mark));
     }
 
     printf(fails ? "XHW TEST FAIL, %d failures\n" : "XHW TEST PASS, 0 failures\n", fails);

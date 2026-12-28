@@ -306,6 +306,7 @@ static volatile bool sStatusRowShown = false;   // d17: the row was drawn; the s
 static volatile UInt32 *sLiveGpu = NULL;
 static const UInt8     *sLiveFont = NULL;
 static UInt32           sLiveWidth = 0, sLiveY = 0, sLiveColumns = 0;
+static UInt32           sStampY = 0;   // d28: the stamp row's top pixel row (xhw_stamp_top)
 
 extern "C" void xenonLiveGlyph(unsigned int col, unsigned int ch, unsigned int fg, unsigned int bg) {
   if (sLiveGpu == NULL || col >= sLiveColumns) {
@@ -317,6 +318,22 @@ extern "C" void xenonLiveGlyph(unsigned int col, unsigned int ch, unsigned int f
   for (UInt32 gy = 0; gy < kIsoFontHeight; gy++) {
     for (UInt32 gx = 0; gx < kIsoFontWidth; gx++) {
       sLiveGpu[xenonTiledIndex(x0 + gx, sLiveY + gy, sLiveWidth)] = ((glyph[gy] & (1 << gx)) != 0) ? fgLE : bgLE;
+    }
+  }
+  __asm__ volatile ("eieio" ::: "memory");
+}
+
+// d28: one character of the stamp row (XenonHangWatchStamps); as xenonLiveGlyph, at sStampY.
+extern "C" void xenonStampGlyph(unsigned int col, unsigned int ch, unsigned int fg, unsigned int bg) {
+  if (sLiveGpu == NULL || col >= sLiveColumns) {
+    return;
+  }
+  const UInt8 *glyph = sLiveFont + (ch & 0xFF) * kIsoFontHeight;
+  UInt32 x0 = 16 + col * kIsoFontWidth;
+  UInt32 fgLE = OSSwapHostToLittleInt32(fg), bgLE = OSSwapHostToLittleInt32(bg);
+  for (UInt32 gy = 0; gy < kIsoFontHeight; gy++) {
+    for (UInt32 gx = 0; gx < kIsoFontWidth; gx++) {
+      sLiveGpu[xenonTiledIndex(x0 + gx, sStampY + gy, sLiveWidth)] = ((glyph[gy] & (1 << gx)) != 0) ? fgLE : bgLE;
     }
   }
   __asm__ volatile ("eieio" ::: "memory");
@@ -379,6 +396,23 @@ bool XenonPE::drawPanicLastRowCells(const char *text, UInt32 *drawn) {
     xenonLiveGlyph(XHW_LIVE_COPY_COL - 1, 'c', XHW_LIVE_TEXT, XHW_LIVE_BACK);
     xenonLiveGlyph(XHW_LIVE_COPY_COL, '.', XHW_LIVE_FG, XHW_LIVE_GREY);
     xhw.copy_cell = '.';
+    if (xhw.stamp_parts != 0) {
+      // d28: the stamp row's fixed parts, every PIR's group "<p> s --------" (the observer's too); then
+      // Tiger's threads may draw their stamps (XHW_STAMP_TIGER). The keep span above blanked the row.
+      sStampY = xhw_stamp_top(y0, kIsoFontHeight);
+      for (UInt32 p = 0; p < XHW_MAX_CPUS; p++) {
+        xenonStampGlyph(p * XHW_LIVE_COLS, '0' + p, XHW_LIVE_TEXT, XHW_LIVE_BACK);
+        xenonStampGlyph(p * XHW_LIVE_COLS + XHW_STAMP_COL - 2, 's', XHW_LIVE_TEXT, XHW_LIVE_BACK);
+        for (UInt32 i = 0; i < XHW_STAMP_LEN; i++) {
+          xenonStampGlyph(p * XHW_LIVE_COLS + XHW_STAMP_COL + i, '-', XHW_LIVE_FG, XHW_LIVE_BACK);
+          xhw_marks[p].live_ts[i] = '-';
+        }
+      }
+      __asm__ volatile ("sync" ::: "memory");
+      if ((xhw.stamp_parts & XHW_STAMP_TIGER) != 0) {
+        xhw.stamp_glyph = xenonStampGlyph;
+      }
+    }
     __asm__ volatile ("sync" ::: "memory");
     xhw.live_glyph = xenonLiveGlyph;
     __asm__ volatile ("sync" ::: "memory");

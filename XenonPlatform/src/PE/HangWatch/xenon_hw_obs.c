@@ -68,11 +68,11 @@ OBS_INLINE unsigned int obs_tiled(unsigned int x, unsigned int y, unsigned int w
 
 /* One cell: 16 rows of 8 pixels. A 128-byte line of the scanout holds 16 pixels of a row pair, so each
  * row pair of the cell is one line, flushed once both rows are written. */
-OBS_INLINE void obs_glyph(struct xhw_obs *o, unsigned int row, unsigned int col, unsigned int ch, unsigned int fg)
+OBS_INLINE void obs_glyph_at(struct xhw_obs *o, unsigned int y0, unsigned int col, unsigned int ch, unsigned int fg)
 {
     volatile unsigned int *fb = (volatile unsigned int *) o->fb;
     const unsigned char *g = (const unsigned char *) o->font + (ch & (XHW_OBS_GLYPHS - 1)) * 16;
-    unsigned int x0 = 16 + col * 8, y0 = o->y[row], gy, gx, bits;
+    unsigned int x0 = 16 + col * 8, gy, gx, bits;
 
     for (gy = 0; gy < 16; gy++) {
         bits = g[gy];
@@ -83,6 +83,38 @@ OBS_INLINE void obs_glyph(struct xhw_obs *o, unsigned int row, unsigned int col,
             obs_flush(o->fb + 4 * obs_tiled(x0, y0 + gy, o->width));
         }
     }
+}
+
+/* d28: a cell of the observer's own rows (row 0 to XHW_OBS_ROWS - 1). */
+OBS_INLINE void obs_glyph(struct xhw_obs *o, unsigned int row, unsigned int col, unsigned int ch, unsigned int fg)
+{
+    obs_glyph_at(o, o->y[row], col, ch, fg);
+}
+
+/* d28: the stamp (XHW_STAMP_OBS), in the observer's own group of the stamp row: the changed digits only. */
+OBS_INLINE void obs_stamp(struct xhw_obs *o, unsigned int stamp)
+{
+    unsigned int k, d, ch;
+
+    o->stamp = stamp;
+    o->stamps = o->stamps + 1;
+    for (k = 0; k < XHW_STAMP_LEN; k++) {
+        d = (stamp >> (4 * (XHW_STAMP_LEN - 1 - k))) & 0xF;
+        ch = (d < 10) ? '0' + d : 'a' + d - 10;
+        if (o->stamp_shadow[k] != ch) {
+            obs_glyph_at(o, o->stamp_y, o->stamp_col + k, ch, o->c_fg[XHW_OBS_C_TEXT]);
+            o->stamp_shadow[k] = (unsigned char) ch;
+        }
+    }
+    obs_sync();
+}
+
+/* d28: the next piece of the wait: what is left of the interval, at most stamp_iv (0: all that is left). */
+OBS_INLINE unsigned int obs_sub_iv(unsigned int iv, unsigned int stamp_iv, unsigned int elapsed)
+{
+    unsigned int left = (elapsed < iv) ? iv - elapsed : 0;
+
+    return (stamp_iv != 0 && stamp_iv < left) ? stamp_iv : left;
 }
 
 OBS_INLINE void obs_note(struct xhw_obs *o, unsigned int f, unsigned int v)
@@ -269,6 +301,16 @@ void xhw_obs_pass(struct xhw_obs *o, unsigned int tb, unsigned int spins, unsign
     }
 }
 
+void xhw_obs_stamp_host(struct xhw_obs *o, unsigned int stamp)
+{
+    obs_stamp(o, stamp);
+}
+
+unsigned int xhw_obs_sub_iv(unsigned int iv, unsigned int stamp_iv, unsigned int elapsed)
+{
+    return obs_sub_iv(iv, stamp_iv, elapsed);
+}
+
 #else
 
 /* Entered from the stub with r1 on the observer's stack and r3 = the block. Step 0 is the stop check and
@@ -276,6 +318,7 @@ void xhw_obs_pass(struct xhw_obs *o, unsigned int tb, unsigned int spins, unsign
 void xhw_obs_main(struct xhw_obs *o)
 {
     unsigned int t0, last, spins = 0, same, frozen = 0, now = 0, d, iv, lim, step;
+    unsigned int start, el, sub, k, u, l, u2;   /* d28 */
 
     for (;;) {
         for (step = 0; step <= 4; step++) {
@@ -292,32 +335,47 @@ void xhw_obs_main(struct xhw_obs *o)
             iv  = o->interval;
             lim = o->frozen_limit;
             /* Wait one interval of the time base, in registers only (no memory access, like the waiting
-             * loop's one load), counting the reads; end early if the time base stood for lim reads. */
-            __asm__ volatile (
-                "   mftb    %[t0]\n"
-                "   mr      %[last],%[t0]\n"
-                "   li      %[spins],0\n"
-                "   li      %[same],0\n"
-                "   li      %[frz],0\n"
-                "1: mftb    %[now]\n"
-                "   addi    %[spins],%[spins],1\n"
-                "   cmplw   %[now],%[last]\n"
-                "   beq-    2f\n"
-                "   mr      %[last],%[now]\n"
-                "   li      %[same],0\n"
-                "   subf    %[d],%[t0],%[now]\n"
-                "   cmplw   %[d],%[iv]\n"
-                "   blt+    1b\n"
-                "   b       3f\n"
-                "2: addi    %[same],%[same],1\n"
-                "   cmplw   %[same],%[lim]\n"
-                "   blt+    1b\n"
-                "   li      %[frz],1\n"
-                "3:\n"
-                : [t0] "=&r" (t0), [last] "=&r" (last), [spins] "=&r" (spins), [same] "=&r" (same),
-                  [frz] "=&r" (frozen), [now] "=&r" (now), [d] "=&r" (d)
-                : [iv] "r" (iv), [lim] "r" (lim)
-                : "cc");
+             * loop's one load), counting the reads; end early if the time base stood for lim reads.
+             * d28: in pieces of at most stamp_iv ticks, the stamp drawn between them; stamp_iv 0: one
+             * piece, the whole interval, as d27. */
+            spins = 0;
+            __asm__ volatile ("mftb %0" : "=r" (start));
+            for (el = 0;;) {
+                sub = obs_sub_iv(iv, o->stamp_iv, el);
+                __asm__ volatile (
+                    "   mftb    %[t0]\n"
+                    "   mr      %[last],%[t0]\n"
+                    "   li      %[spins],0\n"
+                    "   li      %[same],0\n"
+                    "   li      %[frz],0\n"
+                    "1: mftb    %[now]\n"
+                    "   addi    %[spins],%[spins],1\n"
+                    "   cmplw   %[now],%[last]\n"
+                    "   beq-    2f\n"
+                    "   mr      %[last],%[now]\n"
+                    "   li      %[same],0\n"
+                    "   subf    %[d],%[t0],%[now]\n"
+                    "   cmplw   %[d],%[iv]\n"
+                    "   blt+    1b\n"
+                    "   b       3f\n"
+                    "2: addi    %[same],%[same],1\n"
+                    "   cmplw   %[same],%[lim]\n"
+                    "   blt+    1b\n"
+                    "   li      %[frz],1\n"
+                    "3:\n"
+                    : [t0] "=&r" (t0), [last] "=&r" (last), [spins] "=&r" (k), [same] "=&r" (same),
+                      [frz] "=&r" (frozen), [now] "=&r" (now), [d] "=&r" (d)
+                    : [iv] "r" (sub), [lim] "r" (lim)
+                    : "cc");
+                spins = spins + k;
+                el = now - start;
+                if (frozen != 0 || el >= iv) {
+                    break;
+                }
+                __asm__ volatile ("1: mftbu %0\n\tmftb %1\n\tmftbu %2\n\tcmplw %0,%2\n\tbne- 1b"
+                                  : "=&r" (u), "=&r" (l), "=&r" (u2) : : "cc");
+                obs_stamp(o, (u << XHW_STAMP_SHIFT) | (l >> XHW_STAMP_SHIFT));
+            }
         }
     }
 }
