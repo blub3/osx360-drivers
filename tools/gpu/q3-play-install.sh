@@ -41,6 +41,10 @@ case $SPLIT in 0) ;; [5-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0
 # frame, so q3-frame-counts.py counts the frames made on a map as in the demo rounds)
 TIMES=${Q3_PLAY_TIMES:-0}
 case $TIMES in 0) ;; 1) XTRA="$XTRA;times on";; *) echo "Q3_PLAY_TIMES 0 or 1"; exit 2;; esac
+# Q3_PLAY_QUEUE=same|full (2026-12-28): both confs get `queue same` or `queue full` (the q4f AppG's demo step, row 239 (3),
+# passed with `queue same`)
+QUEUE=${Q3_PLAY_QUEUE:-}
+case $QUEUE in "") ;; same|full) XTRA="$XTRA;queue $QUEUE";; *) echo "Q3_PLAY_QUEUE same or full"; exit 2;; esac
 if [ "${1:-}" = remove ]; then
   rm -f "$HOME/Desktop/Quake 3 (Xenos GPU).command" "$HOME/Desktop/Quake 3 demo (fastest).command"
   rm -rf "$P"; rmdir /tmp/q3play.lock 2>/dev/null

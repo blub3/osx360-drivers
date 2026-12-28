@@ -6,7 +6,7 @@
 # user (Q3_PLAY_ROOT=0, for XenosGPU 0.0.6d6 and later) or as root (1, for 0.0.6d5). Everything is in /tmp (a restart
 # removes it); `remove` takes the icons away again.
 #
-#   q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT [STREAMS [SPLIT [TIMES]]]]   TIMES 1: the confs get `times on`;   STREAMS 1: the confs get `streams shared` (r50d);
+#   q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT [STREAMS [SPLIT [TIMES [QUEUE]]]]]   TIMES 1: the confs get `times on`; QUEUE 0, same or full: `queue same|full`;   STREAMS 1: the confs get `streams shared` (r50d);
 #   SPLIT N (r50f, 500 to 1000000; 0 off): the confs get `split N` (row 217's second step: 7680, a band split only over a submission); e.g. osx360-build/gpu/r49e-out/GLDriverXenosAppG 1c633d278b9fe755453df1e16af782b0 0
 #   q3-play-stage.sh [--dry] remove
 # --dry: prints what it would do and calls neither ssh nor the desk.
@@ -22,12 +22,13 @@ if [ "${1:-}" = remove ]; then
   xbox "ps -axco command | grep -qx Quake3 && { echo 'Quake3 runs: the renderer folder kept'; exit 1; }; rm -rf /tmp/q3/f-app /tmp/q3/linebuf.dylib; ls -d /tmp/q3/f-app 2>&1 | grep -c 'No such' | sed 's/^/App GLD removed: /'"
   exit $?
 fi
-APP=${1:-}; APP_MD5=${2:-}; ROOT=${3:-0}; STREAMS=${4:-0}; SPLIT=${5:-0}; TIMES=${6:-0}
+APP=${1:-}; APP_MD5=${2:-}; ROOT=${3:-0}; STREAMS=${4:-0}; SPLIT=${5:-0}; TIMES=${6:-0}; QUEUE=${7:-0}
 case $APP_MD5 in [0-9a-f]*) [ ${#APP_MD5} = 32 ] || { echo "q3-play-stage: APP_MD5 is 32 hex digits"; exit 2; };; *) echo "usage: q3-play-stage.sh [--dry] APP_ON_G5 APP_MD5 [ROOT]"; exit 2;; esac
 case $APP in ""|*[!A-Za-z0-9_./-]*) echo "q3-play-stage: APP_ON_G5: a path of letters, digits, _ . / -"; exit 2;; esac
 case $ROOT in 0|1) ;; *) echo "q3-play-stage: ROOT 0 or 1"; exit 2;; esac
 case $STREAMS in 0|1) ;; *) echo "q3-play-stage: STREAMS 0 or 1"; exit 2;; esac
 case $TIMES in 0|1) ;; *) echo "q3-play-stage: TIMES 0 or 1"; exit 2;; esac
+case $QUEUE in 0) QUEUE=;; same|full) ;; *) echo "q3-play-stage: QUEUE 0, same or full"; exit 2;; esac
 case $SPLIT in 0|[5-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) ;; *) echo "q3-play-stage: SPLIT 0, or 500 to 99999"; exit 2;; esac
 LINEBUF=osx360-build/gpu/q3/linebuf.dylib; LINEBUF_MD5=2f8d400dee582527097c21de51f02272
 held
@@ -44,6 +45,6 @@ echo "== $(date +%H:%M:%S) 1b) the pixel-format check with the renderer folder (
 if [ $DRY = 1 ]; then echo "DRY xbox: chmod 755 /tmp/q3/pfcheck; GL_RESOURCES=/tmp/q3/f-app/ /tmp/q3/pfcheck"
 else timeout 60 ssh $S -n xbox "chmod 755 /tmp/q3/pfcheck && GL_RESOURCES=/tmp/q3/f-app/ /tmp/q3/pfcheck 2>&1 | tail -3" | tee /dev/stderr | grep -q '^context made' || { echo "q3-play-stage: no context with the renderer folder: nothing installed (row 201 stops here)"; exit 1; }; fi
 echo "== $(date +%H:%M:%S) 2) the icons (game as $([ $ROOT = 1 ] && echo root || echo the login user))"
-if [ $DRY = 1 ]; then echo "DRY xbox: Q3_PLAY_APP_MD5=$APP_MD5 Q3_PLAY_ROOT=$ROOT Q3_PLAY_STREAMS=$STREAMS Q3_PLAY_SPLIT=$SPLIT Q3_PLAY_TIMES=$TIMES bash -s < q3-play-install.sh"
-else timeout 120 ssh $S xbox "Q3_PLAY_APP_MD5=$APP_MD5 Q3_PLAY_ROOT=$ROOT Q3_PLAY_STREAMS=$STREAMS Q3_PLAY_SPLIT=$SPLIT Q3_PLAY_TIMES=$TIMES bash -s" < "$here/q3-play-install.sh" || exit 1; fi
+if [ $DRY = 1 ]; then echo "DRY xbox: Q3_PLAY_APP_MD5=$APP_MD5 Q3_PLAY_ROOT=$ROOT Q3_PLAY_STREAMS=$STREAMS Q3_PLAY_SPLIT=$SPLIT Q3_PLAY_TIMES=$TIMES Q3_PLAY_QUEUE=$QUEUE bash -s < q3-play-install.sh"
+else timeout 120 ssh $S xbox "Q3_PLAY_APP_MD5=$APP_MD5 Q3_PLAY_ROOT=$ROOT Q3_PLAY_STREAMS=$STREAMS Q3_PLAY_SPLIT=$SPLIT Q3_PLAY_TIMES=$TIMES Q3_PLAY_QUEUE=$QUEUE bash -s" < "$here/q3-play-install.sh" || exit 1; fi
 echo "== $(date +%H:%M:%S) staged"
