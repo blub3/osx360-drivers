@@ -63,11 +63,12 @@ PLAYWAIT=; [ $MODE = play ] && PLAYWAIT=$(cat <<'PLAY'
 [ $t = 20 ] && echo "frontmost at 20 s: $(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' 2>&1)"; [ $t -gt 15 ] && ! ps -axco command | grep -qx Quake3 && { echo 'the game has ended'; break; };
 PLAY
 )
-# a login-user run (Q3_ROOT 0; the lead's decision 91 of 2026-12-28): each round names the game's user once; a Quake3 of root's
+# a login-user run (Q3_ROOT 0; the lead's decision 91 of 2026-12-28): the first round that sees the game says once whether it
+# runs as root or as the login user (the account's name is never printed: the lead's word of 07:25); a Quake3 of root's
 # stops the run at once (a kill of that pid by sudo: a root client's attach on an archive without the full-screen keys gets the
 # screen surface's answer, gpusys's K10) and leaves the wait
 USERWAIT=; [ $ROOT = 0 ] && USERWAIT=$(cat <<'USER'
-u=$(ps -axco user,command | awk '$2 == "Quake3" {print $1; exit}'); [ -n "$u" ] && [ -z "$seen" ] && { seen=$u; echo "Quake3 runs as: $u"; }; [ "$u" = root ] && { echo 'Quake3 runs as root on a login-user run: killed, stopped'; sudo kill $(ps -axco pid,command | awk '$2 == "Quake3" {print $1}'); sleep 2; break; };
+u=$(ps -axco user,command | awk '$2 == "Quake3" {print $1; exit}'); [ -n "$u" ] && [ -z "$seen" ] && { seen=1; [ "$u" = root ] && echo "Quake3 runs as: root" || echo "Quake3 runs as: the login user (not root)"; }; [ "$u" = root ] && { echo 'Quake3 runs as root on a login-user run: killed, stopped'; sudo kill $(ps -axco pid,command | awk '$2 == "Quake3" {print $1}'); sleep 2; break; };
 USER
 )
 xbox() { if [ $DRY = 1 ]; then echo "DRY xbox: $1" | cut -c1-260; else timeout $((SEC + 120)) ssh $S -n xbox "$1"; fi; }
