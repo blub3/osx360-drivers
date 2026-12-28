@@ -399,7 +399,15 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
       if (l < r->depthLeft || t < r->depthTop || rt > r->depthRight || b > r->depthBottom) site = XR_NC_DEPTH_PART;
     }
     if (site) {                                  /* r53e: a test no stored depth can fail is dropped (`depthfree on`) */
-      if (!xenos_raster_depth_free || rs->depthMask || (rs->depthFunc != 0x203 && rs->depthFunc != 0x207)) {
+      /* r53h (decision 109 (b)): depth writes on as well, where the frame has had no depth clear at all (check 2): a stored
+         depth lies in [0, 1], so LEQUAL at window depth 0 passes against anything, a 0 written in the frame too, and ALWAYS
+         passes; every depth-tested drawing of such a frame is of these kinds or the frame is refused, so its colours do not
+         depend on depth and the GPU writes none. Under a part's depth clear (check 3) writes stay refused: a writing drawing
+         reaching into the cleared part would leave Apple's buffer there unlike the GPU's for a later drawing tested in it.
+         The depth range 0 to 1 and no polygon offset, so a window depth of 0 is the vertex's own. */
+      const int writesOk = site == XR_NC_DEPTH;
+      if (!xenos_raster_depth_free || (rs->depthMask && !writesOk) || (rs->depthFunc != 0x203 && rs->depthFunc != 0x207) ||
+          rs->depthNear != 0.0f || rs->depthFar != 1.0f || rs->offsetFill) {
         noClearSite = site;
         return XR_NO_CLEAR;
       }

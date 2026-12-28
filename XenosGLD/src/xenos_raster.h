@@ -263,7 +263,7 @@ extern int xenos_raster_mip_gpu;           /* r39: XT_PERSPECTIVE drawings with 
    (checks 2 and 3): depth writes off, and GL_ALWAYS, or GL_LEQUAL with every vertex's window depth exactly 0 (a stored depth
    is never below 0). The drawing is then drawn without the depth test; any other vertex depth refuses it as before. */
 enum { XR_DN_NONE = 0, XR_DN_ZERO = 1, XR_DN_ANY = 2 };
-extern int xenos_raster_depth_free;
+extern int xenos_raster_depth_free;   /* r53h: depth writes on too where the frame has no depth clear; range 0 to 1, no offset */
 extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */
 /* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);
