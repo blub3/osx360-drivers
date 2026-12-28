@@ -133,6 +133,30 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 10:35 to 12:45: row 239's builds, c1 on the live map, the slow runs' frames 47 to 53 (host and G5)
+
+- **Row 239's build of cb534a0 (r51a + r51b):** make-gld exit 0 after 15,569 s, 44 PASS, 0 FAIL, 15 warnings (as
+  before), test-raster 423,534 / 423,554 / 423,329 checks with 0 failures, "raster-replay queue same: PASS"; AppG
+  4b4ae4c9ef6ed415211aaa54df0db6b8 (written into the row).
+- **main ed84eec** (README only) merged here (200f188); this branch merged into gpu/queue-same (b77193d: r51 + r52). Its
+  quick G5 tests: test-gld-app PASS in all modes, raster-replay queue same PASS, test-app-conf PASS, test-app-fs 4,126
+  checks PASS, the live map's hashes unchanged. Its full make-gld (q4f) starts on the G5 after main's build (m9).
+- **c1 on the live map (frame 50, 43220deb, in line):** at 7,680 words the build makes 15 bands and 4 parts, gives up 4
+  plans and fails at band 7 (G5 357 ms, host 34.4 ms); at 15,360 words it is 1 band, 1 part, 13,234 words, 0 plans given
+  up (G5 68 ms, host 6.3 ms); the calls the same (G5 35 ms), the vertex and texture hashes equal, 0 answers differ. In
+  the game such a frame (fullest strip 8,081 words) is dropped before the build under `count` or `split`: 781 of the
+  1,978 frames at 7,680. With c1 on an archive with the full-screen number (fo11) they are drawn in one band. The players'
+  time on the host is mostly the build: the drawings cost about 7 ms a play.
+- **The slow runs' frames 47 to 53** (16.7 and 16.0 fps against 17.5 and 17.6): the time went inside the GLD's calls
+  (hooks 108 to 707 ms a frame) and between frames (gaps up to 457 ms); the fast runs show neither there. The whole
+  process was slowed, not one GL path. Cause not known. a125b3d: q3.sh and q3-demo-run.sh record the pageins and pageouts
+  since the boot before and after each run (dry run 0 ssh calls), to test the cold-cache guess.
+- Next step: (1) main 9b987d1's build (m9, about 13:40): its MD5s against AppG 33a8b4e8, desktop 88f3b1a6, App
+  dfcc4238, one line to the lead; (2) the q4f build of b77193d (to about 18:00): its MD5 into row 239, and the row's
+  criteria with the drops over a submission (at most 1 % against 781 of 1,978), if the lead takes r52 into it; (3) freeze
+  the row's scripts from gpu/queue-same; (4) the build's cost at 7,680 words for frames that fit (the windowed path that
+  main ships).
+
 ### 2026-12-28 06:20 to 10:35: decision 91, row 236 (FAIL as written) and row 244 (PASS), main 9b987d1, r51 queue same, r52
 
 - **Decision 91:** the play installer's default is the login user (Q3_PLAY_ROOT 0); q3.sh says "Quake3 runs as: root" or
