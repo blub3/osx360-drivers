@@ -16,10 +16,12 @@
 #
 # r49 (gpu, 2026-12-26, after the play start of 2026-12-15 failed; docs/gpu-driver-plan.md): both confs have `begin draw` and
 # `depth part`, so the game's menu, loading screens and cinematics are GPU frames (the full screen attaches in the menu and
-# comes back after a level or a demo; before, they were Apple's frames at 2.4 a second in the window). Q3_PLAY_ROOT=1 (the
-# default: XenosGPU 0.0.6d5, ft3, lets only an administrator client attach the full screen) starts the game as root through
-# sudo, with root's own settings folder /var/root/Library/Application Support/Quake3; Q3_PLAY_ROOT=0 (0.0.6d6, ft4, and later:
-# the login user may attach) starts it as the login user, with the user's own folder. The settings file of the folder the game
+# comes back after a level or a demo; before, they were Apple's frames at 2.4 a second in the window). Q3_PLAY_ROOT=0 (the
+# default since the lead's decision 91 of 2026-12-28; 0.0.6d6, ft4, and later: the login user may attach) starts the game as
+# the login user, with the user's own folder; Q3_PLAY_ROOT=1 (only for XenosGPU 0.0.6d5, ft3, where only an administrator client
+# may attach the full screen; never on an archive without the full-screen keys, where a root client's attach gets the screen
+# surface's answer: gpusys's K10) starts it as root through sudo, with root's own settings folder
+# /var/root/Library/Application Support/Quake3. The settings file of the folder the game
 # uses is copied before and put back after. A lock makes a second start (both icons, or one twice) refuse at once. The line
 # buffer (/tmp/q3/linebuf.dylib, if staged) keeps the console file whole up to a crash. A game that ends on its own full-screen
 # setting (Setup > System > Fullscreen: no 640x480 mode on this screen, the game cannot start its renderer again) is told so in
@@ -27,7 +29,7 @@
 set -u
 P=/tmp/q3play
 APP_MD5=${Q3_PLAY_APP_MD5:-1c633d278b9fe755453df1e16af782b0}
-ROOT=${Q3_PLAY_ROOT:-1}
+ROOT=${Q3_PLAY_ROOT:-0}
 case $ROOT in 0|1) ;; *) echo "Q3_PLAY_ROOT 0 or 1"; exit 2;; esac
 # Q3_PLAY_STREAMS=1 (r50d, 2026-12-27): both confs get `streams shared` (row 214: pictures equal on the hardware)
 STREAMS=${Q3_PLAY_STREAMS:-0}
