@@ -133,6 +133,52 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 22:29 to 22:46: the interpreted VM, the attach again on the hardware (rows 266, 267), r53h (row 268), the G5 reference of picture 20
+
+- **The interpreted VM (the lead's point (1)): no setting of the game can change it.** The game's own start log (every
+  round) per module: "Loading dll file ui.", "Error loading dll: No such file or directory", "Failed to load dll,
+  looking for qvm.", "Loading vm file vm/ui.qvm.", "Compiled VMs not supported on this platform"; the same for
+  cgame (and qagame in live play, row 230). Quake3.app's binary holds that last string (read on the Xbox with `strings`);
+  id's public vm.c (read: github.com/id-Software/Quake-III-Arena, code/qcommon/vm.c) does not: there a failed dll falls
+  back to the compiled mode, and `vm_cgame`, `vm_game`, `vm_ui` default to 2 (archived). So the Mac port has no VM
+  compiler, and the only faster path the binary offers is a native module: `<module>.bundle/Contents/MacOS/<module>` in
+  the game's folder; none is installed. No round was run. **Candidate (not proposed for a build here; the owner's
+  matter):** native cgame, ui and qagame bundles built on the G5 from id's GPL source of the same version. It needs a
+  download (the source) and a change of the game's install, so the owner's word for both; the dll interface of 1.32c
+  must match the source's; and in id's code a client on a pure server loads only qvm modules (cl_cgame.c, read from
+  memory, not checked), so live play may also need `sv_pure 0`. Expected: most of the VM's 24.9 % of the demo's game
+  thread, more in live play with bots (qagame).
+- **Candidates noted (the lead's point (3); no build):** (i) sound, 13.7 % of the demo's game thread: the music track
+  read from the pk3 by blocking read() (8.0 %) is the game's own; `s_musicvolume 0` does not stop the read in id's code
+  (S_UpdateBackgroundTrack reads while a track is set; read from memory); a command-line `+set s_musicvolume 0` or
+  no music track needs a check of id's snd_dma.c first, and the owner's word for play (a game setting). (ii) `queue same`'s
+  memcmp, 8.3 % (xenos_raster_queue_draw compares a drawing's state with the last queued one): a hash or a per-field
+  change mark kept by the policy would replace the full compare; a host test (the same drawings queued, equal bytes)
+  and one demo round with the sample would show it; the GLD's own, so in this thread's hands.
+- **Row 266 (22:33, r53g, `Q3_DEMO_WAIT=150`): void as written before.** The game's `wait` held the demo (115 menu
+  frames, about 27 s) but this conf's menu draws Apple's way from frame 4 (NO_CLEAR): no attach there.
+- **Row 267 (22:36 to 22:40, r53g, `Q3_DEMO_TWICE=1380`, 8868011c): the attach AGAIN after a watchdog end is shown on
+  the hardware.** The wait ran out at about the first demo's frame 658 (about two counts a frame, inferred), so the
+  second `demo four` cut the first; its load drew Apple's way, the watchdog ended the attach at 22:37:26 after 658
+  presents, the GLD saw it on an Apple frame (ended a, windows in), and the second demo's GPU frames attached again
+  (22:37:43, 1,257 presents, 1,260 frames, 28.7 fps). Pictures equal below the `com_speeds` text; HEALTH PASS.
+- **r53h (28430f4d; G5 products 22:31:56, AppG b9b94159, 0 FAIL). Row 268 (22:41 to 22:44, `depthfree on`, the key
+  prompt 45 s, record 20): H1 to H6 PASS. The key prompt is drawn by the GPU:** the only Apple frames were five in the
+  load; one attach to the game's end, 0 watchdog; the prompt at about 84 frames a second (Apple's: about 4); picture 1400
+  against Apple's: 39 pixels off by more than 8 (the prompt's text); demo 29.0 fps; pictures 20, 50, 80 as row 259's.
+- **(a) The G5 reference of picture 20 (row 268's recording, version 4: 195 drawings, 89 texture pictures, the drawable's
+  picture; gl-replay on the G5's Quadro FX 4500: not as GL 0, levels missing 0, GL error 0).** The G5's picture is the
+  same byte for byte from a stored depth of 0, 0.5 and 1 (frame 20 does not depend on depth: `depthfree`'s premise holds
+  here). Against it: Apple's picture is off by more than 8 in 1,340 pixels, all on the outer edge (1,271) and the second
+  ring (69), none inside, at most 43; the GPU's in 302, none on the edge or the ring, all inside (rows 66 to 258,
+  columns 211 to 317: the left part of the loading text's glyphs), at most 159. **So the 1,317 edge and 38 ring pixels of
+  row 259 are Apple's renderer, not the GPU; the 304 inside are the GPU's own (the text's sampling), still open, now
+  placed:** next a replay per drawing of those glyphs (raster-replay against gl-replay) to name the rule.
+- Next step (22:46): (1) the 304 glyph pixels: which drawings, which sampling rule (host and G5 only); (2) the owner's next
+  play, KEEP 1, on the owner's words, never with `depthfree`; a sampled live map (the lead asks the owner); (3) `depthfree`
+  into a play conf only on the lead's and the owner's word, after this reference; (4) the G5's queued test-raster passes
+  into rows 256, 259, 265 and 268; (5) the native-module and sound candidates by the owner's word.
+
 ### 2026-12-28 21:39 to 22:28: decision 109 (r53f, r53g, r53h), and where a frame's time goes in live play
 
 - **Decision 109** (the lead, 21:39): first (c) the GLD sees the watchdog's end, then (b) `depthfree` with depth writes at
