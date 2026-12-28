@@ -37,6 +37,10 @@ case $STREAMS in 0) XTRA=;; 1) XTRA=";streams shared";; *) echo "Q3_PLAY_STREAMS
 # Q3_PLAY_SPLIT=N (r50f, 2026-12-27): both confs get `split N` (row 222: the demo's pictures equal with bands split at 1,500)
 SPLIT=${Q3_PLAY_SPLIT:-0}
 case $SPLIT in 0) ;; [5-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) XTRA="$XTRA;split $SPLIT";; *) echo "Q3_PLAY_SPLIT 0, or 500 to 99999"; exit 2;; esac
+# Q3_PLAY_TIMES=1 (2026-12-28, the lead's play row of 19:36): both confs get `times on` (one never-thinned "app times" line a
+# frame, so q3-frame-counts.py counts the frames made on a map as in the demo rounds)
+TIMES=${Q3_PLAY_TIMES:-0}
+case $TIMES in 0) ;; 1) XTRA="$XTRA;times on";; *) echo "Q3_PLAY_TIMES 0 or 1"; exit 2;; esac
 if [ "${1:-}" = remove ]; then
   rm -f "$HOME/Desktop/Quake 3 (Xenos GPU).command" "$HOME/Desktop/Quake 3 demo (fastest).command"
   rm -rf "$P"; rmdir /tmp/q3play.lock 2>/dev/null
