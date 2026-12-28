@@ -10,6 +10,17 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 10:27 to 10:29: main (9b987d1, the App GLD path merged on the owner's word of 10:24:41) merged into my two branches
+
+- On the lead's word of 10:27. `gpusys/submit-free-race` 7bcba8c and `gpusys/present-priority` 96cff20, merge
+  commits, pushed. The merge changes XenosGLD, libxenos' `xenos_cmd.[ch]` and `xenos_bands.h`, `tools/gpu` and docs;
+  no file of XenosGPU, XenosAccel, `include`, `common` or the SDK (the kexts' inputs by `common/kext.mk`). Both
+  branches now differ from main only in XenosGPU's files.
+- **XH13.MKE (`5cf6d9f6`) and XPP2.MKE (`fb8df222`) stand**, and so do their scripts and frozen copies.
+- The host tests on the merged trees, with main's `xenos_cmd.c`: test-gs1-batch 6 checks, test-present-priority 73,
+  test-full-screen 100 (both branches), test-submit-hold 73: all PASS, 0 failures. `gs1-submit` on the G5 is not
+  rebuilt: the binary of the frozen scripts (`f402b8ad`) stays.
+
 ## 2026-12-28, 09:07 to 09:15: third review of the App GLD merge candidate (the lead's ask of 09:07)
 
 - `gpu/main-appgld` 5b911d1 against main 4815bc5, the candidate's own change, read only (nothing built or run). The
@@ -2008,28 +2019,23 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 228 PASSED on `fo11`. The merge branch `gpusys/main-d11` and its main candidate XMF3.MKE (`59b61bd3`) are built;
-queue row 233 proposes one boot of it.
+Main is 9b987d1 (0.0.6d11 merged at 08:26, the App GLD path at 10:24). Row 233 passed on `mf3`; rows 237 and 241
+passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for about seven hours.
 
-1. **Waiting:** the lead checks `gpusys/main-d11` and asks the owner for row 233's boot and, after it passes, the merge.
-2. **Row 233:** part 0 PASSED on `l3t` (19:01, 11 of 11). Next, on the lead's word after the owner's go for the `mf3`
-   start: `mf3-boot.sh --run` from a frozen copy.
-3. **The lead's two pieces of 18:46** (host and G5 only, stop above 65 % of the 5-hour window): (1) the kernel's side
-   of a misbehaving or dying full-screen client: done (above, K1 to K8). (2) open: a queue row for a night on
-   `fo11`'s archive (0.0.6d11 with both keys), with what must hold before the keys can be on in the default's archive.
-4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build
-   (still absent at `bfc31ce`: the note of 12-28 04:31 in `coordination/notes/gpu.md`).
-5. **The race fix K3 and K10's fix** (`gpusys/submit-free-race`: the kext `fb77fd1`, the scripts `e9e679a`;
-   XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12 superseded): queue row 237, proposed for a boot after row 233. The
-   scripts are written and dry-run (frozen in `gpu-work/gpusys-h13-frozen/`). On the lead's word: `h13-part0.sh --run`
-   on a free desk, then after the boot `h13-boot.sh --run`, each from its frozen copy. It goes to main after 0.0.6d11,
-   as a merge of its own. K9 (the zeroing window) waits for the lead's word.
-6. **Started 08:05 (the lead's word of 07:52, item 3): present priority**, option 1 of
-   `docs/gpusys-r64-plan-note.md`. The desktop's due present goes into the ring ahead of a windowed client's next
-   batch. Under back-to-back 7,680-word batches the desktop runs at about 19.5 frames a second (row 215), and the
-   windowed play reaches the screen through it. A windowed limit above 7,680 (row 234: 781 frames dropped, the
-   fullest strip 8,081 words) needs it first. Done to a built kext: `gpusys/present-priority` `12be772`, XenosGPU
-   0.0.6d14, host model PASS, G5 `3d6b97e8`; queue row 241 proposed. XPP2.MKE `fb8df222` and the two scripts
-   (`9abee90`) done and dry-run, 08:19. Part 2's line and criteria written into row 241 (08:27). Open: row 236 with the sampler (the lead's word, asked by gpu); the h13 boot (row 237's reading), then pp2.
+1. **Waiting for the boots (this evening at the earliest, the owner's go each):** after the `h13` boot, row 237's
+   reading: `h13-boot.sh --run` from `gpu-work/gpusys-h13-frozen/` (`aea62097`). After row 237 has passed and the
+   `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`); gpu runs part 2.
+2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
+   superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
+   lead's word.
+3. **Present priority** (`gpusys/present-priority` 96cff20, XenosGPU 0.0.6d14, XPP2.MKE `fb8df222`, K = 2): the key is
+   a main candidate only if row 241's part 2 says "helps" (P at least 1.10 times the control's). A windowed limit
+   above 7,680 needs it first.
+4. **The lead's open piece of 18:46 on 12-27:** a queue row for a night on `fo11`'s archive (0.0.6d11 with both keys),
+   with what must hold before the keys can be on in the default's archive. Host and G5 only, stop above 65 % of the
+   5-hour window.
+5. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build. b1 and
+   b2 of the third review (decision 94) are gpu's, after the merge.
+6. Seen, not fixed: the fence number wraps at 2^32.
 
 Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
