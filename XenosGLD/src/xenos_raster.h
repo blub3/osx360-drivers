@@ -169,7 +169,14 @@ typedef struct {
   uint32_t stripAdd[XR_MAX_STRIPS];
   uint8_t stripIn[XR_MAX_STRIPS];
   uint32_t stripOwnMost[XR_MAX_STRIPS];          /* r46: an upper bound of stripOwn for any state before the band's close */
+  /* r51b: set by the queue's player around a drawing whose vertices are its packed copies (XR_PACKED_*: 64 bytes a vertex, the
+     words xenos_raster_read_vertex reads, one after another); 0 from xenos_raster_begin, so every other drawing reads GLEngine's
+     layout */
+  int packedVertices;
 } XenosRaster;
+enum { XR_PACKED_WINDOW = 0, XR_PACKED_COLOR = 16, XR_PACKED_TEX0 = 32, XR_PACKED_TEX1 = 48, XR_PACKED_BYTES = 64 };   /* r51b */
+/* r51b: a packed vertex (the queue's copy) read as xenos_raster_read_vertex reads GLEngine's */
+void xenos_raster_read_packed(const uint8_t *vertex, XenosRasterVertex *out);
 
 /* GL's polygon offset unit for the GPU's depth buffer [guess: 24 bits]. */
 extern const float xenos_raster_depth_unit;

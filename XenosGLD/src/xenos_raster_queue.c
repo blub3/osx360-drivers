@@ -149,16 +149,24 @@ static void *player(void *own) {
         h->fn(h->arg, h->slot, h->count);
         q->counts.callbacks++;
       } else if (h->kind == kDrawSame) {               /* r51a: the last full drawing's state, the player's own copy */
-        const XenosRasterReason why = q->playedValid ? xenos_raster_draw(h->r, h->slot, h->list, h->count, &q->playedS, &q->playedRs,
-                                                                         q->playedHasUnit ? &q->playedUnit : NULL)
-                                                     : XR_SLOT;   /* cannot happen: the caller queues one only after a full one */
+        XenosRasterReason why = XR_SLOT;               /* cannot happen: the caller queues one only after a full one */
+        if (q->playedValid) {
+          h->r->packedVertices = (int)h->pad;          /* r51b */
+          why = xenos_raster_draw(h->r, h->slot, h->list, h->count, &q->playedS, &q->playedRs, q->playedHasUnit ? &q->playedUnit : NULL);
+          h->r->packedVertices = 0;
+        }
         if (h->answer) *h->answer = why;
         q->counts.calls++;
         if (why != XR_OK) q->counts.refused++;
       } else if (h->kind != kWrap) {
-        const XenosRasterReason why = h->kind == kClear ? xenos_raster_clear(h->r, h->count, &h->s, &h->rs)
-                                      : xenos_raster_draw(h->r, h->slot, h->list, h->count, &h->s, &h->rs, h->kind == kDrawUnit ? &h->unit : NULL);
-        if (h->kind != kClear) playedKeep(q, h);
+        XenosRasterReason why;
+        if (h->kind == kClear) why = xenos_raster_clear(h->r, h->count, &h->s, &h->rs);
+        else {
+          h->r->packedVertices = (int)h->pad;          /* r51b */
+          why = xenos_raster_draw(h->r, h->slot, h->list, h->count, &h->s, &h->rs, h->kind == kDrawUnit ? &h->unit : NULL);
+          h->r->packedVertices = 0;
+          playedKeep(q, h);
+        }
         if (h->answer) *h->answer = why;
         q->counts.calls++;
         if (why != XR_OK) q->counts.refused++;
@@ -270,14 +278,16 @@ int xenos_raster_queue_draw(XenosRaster *r, uint32_t slot, const uint8_t *const 
   const int same = sameAsLast(s, rs, unit);           /* r51a */
   const uint32_t containers = unit && !same ? (unit->container != NULL) + (unit->container1 != NULL) : 0;
   const uint32_t head = same ? up(offsetof(Head, s)) : up(sizeof(Head));
-  const uint32_t need = head + up(count * sizeof(const uint8_t *)) + containers * kContainerBytes + count * kVertexSpan;
+  const int packed = xenos_raster_queue_same != 0;   /* r51b: with `queue same` the vertices packed (64 bytes, not 160) */
+  const uint32_t span = packed ? XR_PACKED_BYTES : kVertexSpan;
+  const uint32_t need = head + up(count * sizeof(const uint8_t *)) + containers * kContainerBytes + count * span;
   Head *h = reserve(need);
   uint8_t *p;
   uint32_t k;
   if (h == NULL) return 0;
   p = (uint8_t *)h;
   h->bytes = need; h->slot = slot; h->count = count; h->kind = same ? kDrawSame : unit != NULL ? kDrawUnit : kDraw;
-  h->r = r; h->answer = answer; h->fn = NULL; h->arg = NULL; h->end = 0;
+  h->r = r; h->answer = answer; h->fn = NULL; h->arg = NULL; h->end = 0; h->pad = (uint32_t)packed;   /* r51b: pad = packed */
   if (!same) { h->s = *s; h->rs = *rs; }
   p += head;
   h->list = (const uint8_t **)p;
@@ -293,11 +303,17 @@ int xenos_raster_queue_draw(XenosRaster *r, uint32_t slot, const uint8_t *const 
     const uint8_t *v = vertices[k];
     if (v == NULL) { h->list[k] = NULL; continue; }
     if (k > 0 && v == vertices[k - 1]) { h->list[k] = h->list[k - 1]; continue; }
-    memcpy(p + XGS_V_WINDOW, v + XGS_V_WINDOW, 16);
-    memcpy(p + XGS_V_COLOR, v + XGS_V_COLOR, 16);
-    memcpy(p + XGS_V_TEX0, v + XGS_V_TEX0, 32);        /* unit 0's s, t, r, q and unit 1's (TEX1 follows TEX0) */
+    if (packed) {                                      /* r51b */
+      memcpy(p + XR_PACKED_WINDOW, v + XGS_V_WINDOW, 16);
+      memcpy(p + XR_PACKED_COLOR, v + XGS_V_COLOR, 16);
+      memcpy(p + XR_PACKED_TEX0, v + XGS_V_TEX0, 32);  /* TEX1 follows TEX0 in both layouts */
+    } else {
+      memcpy(p + XGS_V_WINDOW, v + XGS_V_WINDOW, 16);
+      memcpy(p + XGS_V_COLOR, v + XGS_V_COLOR, 16);
+      memcpy(p + XGS_V_TEX0, v + XGS_V_TEX0, 32);      /* unit 0's s, t, r, q and unit 1's (TEX1 follows TEX0) */
+    }
     h->list[k] = p;
-    p += kVertexSpan;
+    p += span;
   }
   publish(need);
   return 1;

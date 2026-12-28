@@ -69,7 +69,35 @@ void xenos_raster_read_vertex(const uint8_t *v, XenosRasterVertex *out) {
   out->q1 = real(v + XGS_V_TEX1 + 12);
 }
 
+/* r51b: the raster's own quads (the drawable's picture, a clear's) have GLEngine's layout, also when they are drawn inside a
+   queued drawing whose vertices are packed */
+static XenosRasterReason drawOwn(XenosRaster *r, const uint8_t *const *list, const XenosGLDState *s, const XenosGLDRaster *rs,
+                                 const XenosRasterUnit *unit) {
+  const int packed = r->packedVertices;
+  XenosRasterReason why;
+  r->packedVertices = 0;
+  why = xenos_raster_draw(r, XR_SLOT_TRIANGLES, list, 6, s, rs, unit);
+  r->packedVertices = packed;
+  return why;
+}
+
+void xenos_raster_read_packed(const uint8_t *v, XenosRasterVertex *out) {   /* r51b */
+  unsigned i;
+  out->x = real(v + XR_PACKED_WINDOW);
+  out->y = real(v + XR_PACKED_WINDOW + 4);
+  out->z = real(v + XR_PACKED_WINDOW + 8);
+  out->w = real(v + XR_PACKED_WINDOW + 12);
+  for (i = 0; i < 4; i++) out->color[i] = real(v + XR_PACKED_COLOR + 4 * i);
+  out->s = real(v + XR_PACKED_TEX0);
+  out->t = real(v + XR_PACKED_TEX0 + 4);
+  out->q = real(v + XR_PACKED_TEX0 + 12);
+  out->s1 = real(v + XR_PACKED_TEX1);
+  out->t1 = real(v + XR_PACKED_TEX1 + 4);
+  out->q1 = real(v + XR_PACKED_TEX1 + 12);
+}
+
 void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
+  r->packedVertices = 0;                               /* r51b */
   r->width = width;
   r->height = height;
   r->finestDepth = -1;
@@ -146,7 +174,7 @@ static XenosRasterReason drawPicture(XenosRaster *r, const XenosGLDState *now, c
     putRealBe(v + XGS_V_TEX0 + 12, 1);
     list[i] = vtx[i];
   }
-  return xenos_raster_draw(r, XR_SLOT_TRIANGLES, list, 6, &s, &rs, &unit);
+  return drawOwn(r, list, &s, &rs, &unit);            /* r51b: its own vertices, GLEngine's layout */
 }
 
 static XenosRasterReason refuse(XenosRaster *r, XenosRasterReason reason) {
@@ -241,7 +269,7 @@ static XenosRasterReason drawClear(XenosRaster *r, uint32_t mask, const XenosGLD
     list[i] = vtx[i];
   }
   r->drawn--;                                    /* the drawing counts as this clear */
-  return xenos_raster_draw(r, XR_SLOT_TRIANGLES, list, 6, &s, &rs, NULL);
+  return drawOwn(r, list, &s, &rs, NULL);             /* r51b: its own vertices, GLEngine's layout */
 }
 
 XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs) {
@@ -616,7 +644,8 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
   }
   XR_STAGE(1);
   for (i = 0; i < count; i++) {
-    xenos_raster_read_vertex(vertices[i], &v[i]);
+    if (r->packedVertices) xenos_raster_read_packed(vertices[i], &v[i]);   /* r51b: the queue's packed copy */
+    else xenos_raster_read_vertex(vertices[i], &v[i]);
     /* +0x0c is 1/w (g03p). w other than 1 (work-ahead): colours and texture coordinates perspective-correct; a textured
        triangle only where one level and filter are GL's choice over all of it (xenos_texture_choose_w, else XT_PERSPECTIVE). */
     if (v[i].w != 1.0f && (!(v[i].w > 1e-6f) || !(v[i].w < 1e6f))) return refuse(r, XR_PERSPECTIVE);
