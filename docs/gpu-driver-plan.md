@@ -133,6 +133,55 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 16:24 to 19:46: rows 238, 239, 250 and 251 on fo11; r53, r53b, r53c (decisions 103 to 105); row 252 prepared
+
+- **fo11 boot 16:52:42** (three processors). The lead's night order of 17:15 rests on the owner's words "Yes, leave the
+  Xbox on fo11 overnight" (17:15:03): demo rounds only, unattended.
+- **Row 238:**
+  - (1) the demo PASS: 27.2 fps, 1,298 frames made, 28.6 presented a second.
+  - (2) the map q3dm0 FAIL as written: no attach, no size line, the game ended by a kill. 11.05 frames made a second, 1,981 to
+    2,040 dropped.
+- **Row 239, AppG q4f 5fe1350c (b77193d, G5 build PASS):**
+  - (0) the map with r51: 11.30 made a second, 0 presented.
+  - (1) the map with `queue full` and (2) with `queue same`: 11.00 and 11.39 made a second, 0 presented. FAIL as written:
+    no attach.
+  - (2) against (1): drawings without state 94.8 % PASS, bytes queued -83.8 % PASS, hooks +3 % FAIL, frame time PASS.
+  - (3) the demo with `queue same` PASS: 28.4 fps, 23.87 made and 30.0 presented a second. "again 3c00" after the attach,
+    so r52's c1 is shown on the hardware.
+- **Row 250** (the owner's words 17:17:05): FAILED AS WRITTEN on P1 in both steps.
+  - Main's AppG 33a8b4e8: 8.70 made a second, 0 presented. q4f: 8.54 made a second, 0 presented.
+  - The game's own quit PASS.
+- **The finding behind the map rows.** With `count on`, the drop check comes before ready(). A map whose every frame is
+  dropped never opens the GPU client, so its size stays the built-in 4,096 words (not 7,680), and nothing ever attaches.
+  - The spawn of q3dm0 faces the mirror; its fullest band (strip 7) is 8,060 to 8,102 words.
+  - The menu's frames never take the GPU path in the scripted runs.
+  - Correction notes stand beside rows 234, 238 and 239; their records are unchanged.
+- **r53 (baa2ecc):** the conf word `fsdrop on|N` attaches the full screen on dropped frames (xenos_app_fs attach_on_drop,
+  words_cap; test-app-conf 5 expects, test-app-fs 11 checks).
+  - It could not act: dropped frames had no client, and it ran outside `present thread`.
+  - r53b (40b3a2a) adds clientOpen() and the cap at setup.
+  - r53c (ca23a06) attaches on the 30th dropped frame (clientOpen, presentIdle, fsAttach).
+  - test-raster's inputs are byte-identical at all three. The host's passes PASS on each (ca23a06 17:42:47 to 17:45:38).
+    The G5's passes on baa2ecc PASS at 19:36:50.
+  - make-gld.sh MAKE_GLD_RASTER=side|none (f613392, 40b3a2a) and tools/gpu/host-raster.sh (f613392).
+- **Row 251, round 1 (r53c AppG 6f02f0b7):**
+  - (a) `fsdrop 1100`: 28.2 fps. The client opened on the first drop, then the attach on a dropped frame, then 0 drops;
+    29.2 presented a second. Picture 50 differs in every pixel of rows 48 to 479 (pictures 20 and 80 equal): FAIL as
+    written on that only.
+  - (b) `fsdrop on`: PASS. 28.1 fps, 30.0 presented a second, all pictures equal.
+  - Suspect: state set once in a dropped frame (textures placed or uploaded once) and missing in the first drawn frame.
+- **The first try of round 1 (18:00) lost the game:** `git show > file` dropped the x bit of the frozen q3.sh, so it failed
+  with "Permission denied". Setup and clean-up ran, HEALTH PASS. Fixed with chmod and rerun 18:01:47. Since then `ls -l` is
+  checked on every frozen copy.
+- **Row 252, prepared 19:44:** the owner's own play on fo11 with q4f 5fe1350c (decision 105 (b) measured by the real thing).
+  - q3-play-stage.sh gets TIMES and QUEUE arguments (9d71955, a2244da).
+  - Runner frozen as gpu-work/frozen/d252; dry run 0 ssh calls.
+  - Criteria M1 to M7 in the row; starts only on the owner's words.
+- Next step: (1) row 252 on the owner's words, its counts into the row, one line to the lead; (2) picture 50 of row 251 (a)
+  on this computer (a raster replay with frames dropped before the attach), then r53d and its demo round by the night order
+  of 17:15; (3) decision 105's scripted rows (the worst case with the fixed build, the typical case) once the fault is fixed;
+  (4) merge main f6f902e into gpu/queue-same before any merge request.
+
 ### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
 
 - **Row 241 part 2** (pp2 boot of 15:10:20, demo-1228-1521): 16.7 fps, P 60.0, Q2, Q4 to Q6 PASS; Q3 FAILED as written
