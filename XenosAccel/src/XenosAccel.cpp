@@ -14,6 +14,12 @@
 //  User clients: none, except with XenosAccelSurface one surface client at a time (type 0, XenosAccelSurface.cpp);
 //  with XenosAccelSurfaceShape as well that client accepts shapes; with XenosAccelSurfaceQuery in addition one query client
 //  (type kXenosSurfaceQueryClient, XenosAccelQuery.cpp), for the task that holds the surface client only.
+//  The surface log (decision 54, docs/gpusys-app-present.md; only with XenosAccelSurfaceLog and XenosAccelSurface): a
+//  surface client opened while one is held is taken as a further client, not refused. It accepts any ID and mode and
+//  shapes as the held one does, refuses everything else, draws nothing and never becomes the held client (the query
+//  client and the GLD see only the held one). Its open, calls and close are logged with the process's name, under a
+//  budget of their own (XenosAccelSurfaceLogLines, 400 if absent) and at most kSurfaceLogPerSecond lines a second; the
+//  held client's open, first ID and close are logged there too. Without the key every path below is the one before it.
 //
 //  A running WindowServer picks the accelerator up with the next screen update and keeps it: end the GUI
 //  (tools/host/xbox-gui.sh stop) before unloading if anything was drawn meanwhile.
@@ -35,7 +41,59 @@ static const char kName[] = "IOGLBundleName";
 
 typedef char SurfaceType[kIOAccelSurfaceClientType == 0 ? 1 : -1];
 
+// The time base, 50 MHz on this machine (as XenosGPU's waitFence counts it); no kernel import.
+#ifndef XENOS_ACCEL_TICKS
+static inline UInt32 accelTicks(void) {
+  UInt32 ticks;
+  __asm__ volatile ("mftb %0" : "=r" (ticks));
+  return ticks;
+}
+#endif
+static const UInt32 kTicksPerSecond = 50000000;
+enum { kSurfaceLogPerSecond = 10, kSurfaceLogLines = 400 };
+
 OSDefineMetaClassAndStructors(XenosAccel, IOAccelerator);
+
+bool XenosAccel::surfaceLogLine() {
+  const UInt32 now = accelTicks();
+  UInt32 skipped = 0;
+  bool write = false, last = false;
+  lock();
+  if (now - _surfaceLogWindow >= kTicksPerSecond) {
+    _surfaceLogWindow = now;
+    _surfaceLogInWindow = 0;
+  }
+  if (_surfaceLogged >= _surfaceLogLines || _surfaceLogInWindow >= kSurfaceLogPerSecond) {
+    if (_surfaceLogDropped < 0xffffffff)
+      _surfaceLogDropped++;
+    if (_surfaceLogged < _surfaceLogLines && _surfaceLogSkipped < 0xffffffff)
+      _surfaceLogSkipped++;
+  } else {
+    write = true;
+    _surfaceLogInWindow++;
+    _surfaceLogged++;
+    last = _surfaceLogged == _surfaceLogLines;
+    skipped = _surfaceLogSkipped;
+    _surfaceLogSkipped = 0;
+  }
+  unlock();
+  if (skipped != 0)
+    IOLog("XenosAccel: surface log: %lu lines left out (%d a second at most)\n", (unsigned long)skipped,
+          (int)kSurfaceLogPerSecond);
+  if (last)
+    IOLog("XenosAccel: surface log: the next line is the last of %lu (XenosAccelSurfaceLogLines)\n",
+          (unsigned long)_surfaceLogLines);
+  return write;
+}
+
+bool XenosAccel::furtherClosed(XenosAccelSurface *surface) {
+  lock();
+  const bool first = surface->endFurther();
+  if (first)
+    _furtherClosed++;
+  unlock();
+  return first;
+}
 
 bool XenosAccel::logLine() {
   lock();
@@ -60,6 +118,10 @@ bool XenosAccel::start(IOService *provider) {
   _query = NULL;
   _surfacesOpened = _surfacesClosed = 0;
   _queriesOpened = _queriesClosed = 0;
+  _logSurfaces = false;
+  _surfaceLogLines = _surfaceLogged = _surfaceLogDropped = _surfaceLogSkipped = 0;
+  _surfaceLogWindow = _surfaceLogInWindow = 0;
+  _furtherOpened = _furtherClosed = 0;
   if ((_lock = IOLockAlloc()) == NULL)
     return false;
   if (!super::start(provider))
@@ -74,6 +136,14 @@ bool XenosAccel::start(IOService *provider) {
   }
   if (_acceptSurface)
     IOLog("XenosAccel: surface client on, shapes %s%s\n", _acceptShapes ? "accepted" : "refused", _acceptQuery ? ", query client on" : "");
+  _logSurfaces = _acceptSurface && keySet("XenosAccelSurfaceLog");
+  if (_logSurfaces) {
+    OSNumber *lines = OSDynamicCast(OSNumber, getProperty("XenosAccelSurfaceLogLines"));
+    _surfaceLogLines = lines != NULL ? lines->unsigned32BitValue() : (UInt32)kSurfaceLogLines;
+    _surfaceLogWindow = accelTicks();
+    IOLog("XenosAccel: surface log on: further surface clients taken with any ID and mode, %lu lines, %d a second\n",
+          (unsigned long)_surfaceLogLines, (int)kSurfaceLogPerSecond);
+  }
   if (!keySet("XenosAccelPublish")) {
     IOLog("XenosAccel: loaded, publishing nothing (XenosAccelPublish is not set)\n");
     return true;
@@ -217,6 +287,9 @@ void XenosAccel::stop(IOService *provider) {
     IOLog("XenosAccel: query clients opened %ld, closed %ld\n", (long)_queriesOpened, (long)_queriesClosed);
   if (_acceptSurface)
     IOLog("XenosAccel: surface clients opened %ld, closed %ld\n", (long)_surfacesOpened, (long)_surfacesClosed);
+  if (_logSurfaces)
+    IOLog("XenosAccel: surface log: further surface clients opened %ld, closed %ld; %lu lines written, %lu left out\n",
+          (long)_furtherOpened, (long)_furtherClosed, (unsigned long)_surfaceLogged, (unsigned long)_surfaceLogDropped);
   super::stop(provider);
 }
 
@@ -307,7 +380,7 @@ IOReturn XenosAccel::openQuery(task_t task, void *token, UInt32 type, OSDictiona
   return kIOReturnSuccess;
 }
 
-// One surface client at a time. On any failure nothing stays claimed.
+// One surface client at a time (with the surface log, further ones beside it). On any failure nothing stays claimed.
 IOReturn XenosAccel::openSurface(task_t task, void *token, UInt32 type, OSDictionary *properties, SInt32 number,
                                  IOUserClient **client) {
   XenosAccelSurface *surface = new XenosAccelSurface;
@@ -318,8 +391,13 @@ IOReturn XenosAccel::openSurface(task_t task, void *token, UInt32 type, OSDictio
     return kIOReturnNotPermitted;
   }
   lock();
-  const bool taken = _surface != NULL || isInactive();
-  if (!taken) {
+  const bool further = _logSurfaces && _surface != NULL && !isInactive();   // false without the surface log
+  const bool taken = !further && (_surface != NULL || isInactive());
+  SInt32 furtherOpen = 0;
+  if (further) {
+    _furtherOpened++;
+    furtherOpen = _furtherOpened - _furtherClosed;
+  } else if (!taken) {
     _surface = surface;
     _surfacesOpened++;
   }
@@ -328,19 +406,36 @@ IOReturn XenosAccel::openSurface(task_t task, void *token, UInt32 type, OSDictio
     surface->release();
     return kIOReturnExclusiveAccess;
   }
+  if (_logSurfaces)
+    surface->logAs(number, further);    // not given out yet: nobody else sees it
   if (!surface->attach(this)) {
-    surfaceClosed(surface);
+    if (further)
+      furtherClosed(surface);
+    else
+      surfaceClosed(surface);
     surface->release();
     return kIOReturnError;
   }
   if (!surface->start(this)) {
-    surfaceClosed(surface);
+    if (further)
+      furtherClosed(surface);
+    else
+      surfaceClosed(surface);
     surface->detach(this);
     surface->release();
     return kIOReturnError;
   }
-  if (number <= 32 && logLine())
-    IOLog("XenosAccel: open %ld, surface client for process %d\n", (long)number, proc_selfpid());
+  if (further) {
+    if (surfaceLogLine())
+      IOLog("XenosAccel: surface log: open %ld, %s %d: a further surface client (%ld open)\n", (long)number,
+            surface->name(), surface->process(), (long)furtherOpen);
+  } else {
+    if (number <= 32 && logLine())
+      IOLog("XenosAccel: open %ld, surface client for process %d\n", (long)number, proc_selfpid());
+    if (_logSurfaces && surfaceLogLine())
+      IOLog("XenosAccel: surface log: open %ld, %s %d: the held surface client\n", (long)number, surface->name(),
+            surface->process());
+  }
   *client = surface;
   return kIOReturnSuccess;
 }

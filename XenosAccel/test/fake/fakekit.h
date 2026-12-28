@@ -52,7 +52,7 @@ struct OSString : OSObject {
   static OSString *withCString(const char *s) { OSString *o = new OSString; o->text = s; return o; }
   bool isEqualTo(const char *s) { return text == s; }
 };
-struct OSNumber : OSObject {};
+struct OSNumber : OSObject { UInt32 value = 0; UInt32 unsigned32BitValue() { return value; } };
 struct OSDictionary : OSObject {
   std::map<std::string, OSObject *> all;
   static OSDictionary *withCapacity(unsigned) { return new OSDictionary; }
@@ -75,7 +75,7 @@ struct IOService : OSObject {
   bool setProperty(const char *k, OSObject *o) { o->retain(); return put(k, o); }
   bool setProperty(const char *k, const char *v) { return put(k, OSString::withCString(v)); }
   bool setProperty(const char *k, void *, unsigned) { return put(k, new OSNumber); }
-  bool setProperty(const char *k, unsigned long long, unsigned) { return put(k, new OSNumber); }
+  bool setProperty(const char *k, unsigned long long v, unsigned) { OSNumber *n = new OSNumber; n->value = (UInt32)v; return put(k, n); }
   void removeProperty(const char *k) { auto i = properties.find(k); if (i != properties.end()) { i->second->release(); properties.erase(i); } }
   virtual bool start(IOService *) { return !failStart; }
   virtual void stop(IOService *) {}

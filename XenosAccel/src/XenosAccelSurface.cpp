@@ -10,6 +10,7 @@
 #include <kern/task.h>
 
 extern "C" int proc_selfpid(void);      // com.apple.kpi.bsd
+extern "C" void proc_selfname(char *buf, int size);   // com.apple.kpi.bsd; XenosGPU in the same archive imports it
 
 typedef char SetIDModeNumber[(int)kIOAccelSurfaceSetIDMode == (int)kXenosSurfaceMethodSetIDMode ? 1 : -1];
 typedef char SetShapeNumber[(int)kIOAccelSurfaceSetShape == (int)kXenosSurfaceMethodSetShape ? 1 : -1];
@@ -34,6 +35,9 @@ bool XenosAccelSurface::initWithTask(task_t task, void *token, UInt32 type, OSDi
   bzero(&_shape, sizeof(_shape));
   _calls = 0;
   bzero(_perMethod, sizeof(_perMethod));
+  _logged = _further = _furtherOpen = _idLogged = false;
+  _number = 0;
+  bzero(_name, sizeof(_name));
   if (!super::initWithTask(task, token, type, properties))
     return false;
   _region = (unsigned char *)IOMalloc(kRegionBytes);
@@ -53,9 +57,38 @@ bool XenosAccelSurface::start(IOService *provider) {
   return true;
 }
 
+void XenosAccelSurface::logAs(SInt32 number, bool further) {
+  _logged = true;
+  _further = _furtherOpen = further;
+  _number = number;
+  proc_selfname(_name, (int)sizeof(_name));
+  _name[sizeof(_name) - 1] = 0;
+}
+
+bool XenosAccelSurface::endFurther() {
+  const bool open = _furtherOpen;
+  _furtherOpen = false;
+  return open;
+}
+
 // Ends this client's claim on the accelerator, from clientClose (also when the process dies) or from stop.
 void XenosAccelSurface::closed() {
-  if (_accel == NULL || !_accel->surfaceClosed(this) || !_accel->logLine())
+  if (_accel == NULL)
+    return;
+  if (_further) {                       // the surface log's further client; never the held one
+    if (_accel->furtherClosed(this) && _accel->surfaceLogLine())
+      IOLog("XenosAccel: surface log: open %ld, %s %d: the further surface closed after %lu calls (7: %lu, 9: %lu, "
+            "others: %lu)\n", (long)_number, _name, _process, (unsigned long)_calls,
+            (unsigned long)_perMethod[kXenosSurfaceMethodSetIDMode], (unsigned long)_perMethod[kXenosSurfaceMethodSetShape],
+            (unsigned long)(_calls - _perMethod[kXenosSurfaceMethodSetIDMode] - _perMethod[kXenosSurfaceMethodSetShape]));
+    return;
+  }
+  if (!_accel->surfaceClosed(this))
+    return;
+  if (_logged && _accel->surfaceLogLine())
+    IOLog("XenosAccel: surface log: open %ld, %s %d: the held surface closed after %lu calls\n", (long)_number, _name,
+          _process, (unsigned long)_calls);
+  if (!_accel->logLine())
     return;
   IOLog("XenosAccel: surface of process %d closed, %lu calls\n", _process, (unsigned long)_calls);
   for (UInt32 i = 0; i <= kXenosSurfaceMethods; i++)
@@ -108,7 +141,11 @@ IOExternalMethod *XenosAccelSurface::getTargetAndMethodForIndex(IOService **targ
     return index == kXenosSurfaceMethodSetIDMode ? &setID : &shape;
   }
   const UInt32 number = count(index);
-  if (number <= kLoggedCalls && _accel->logLine())
+  if (_further) {
+    if (_accel->surfaceLogLine())
+      IOLog("XenosAccel: surface log: open %ld, %s %d: call %lu, method %lu refused\n", (long)_number, _name, _process,
+            (unsigned long)number, (unsigned long)index);
+  } else if (number <= kLoggedCalls && _accel->logLine())
     IOLog("XenosAccel: surface call %lu: method %lu refused\n", (unsigned long)number, (unsigned long)index);
   return NULL;                          // the caller gets kIOReturnUnsupported
 }
@@ -124,7 +161,7 @@ IOReturn XenosAccelSurface::setIDMode(void *id, void *mode, void *, void *, void
   const UInt32 number = count(kXenosSurfaceMethodSetIDMode);
   const UInt32 theID = (UInt32)(uintptr_t)id, theMode = (UInt32)(uintptr_t)mode;
   IOReturn result = kIOReturnUnsupported;
-  if (xenosSurfaceCheckID(theID, theMode) == kXenosSurfaceGood) {
+  if (_further || xenosSurfaceCheckID(theID, theMode) == kXenosSurfaceGood) {   // a further client: any ID and mode
     _accel->lock();
     result = _identified ? kIOReturnBusy : kIOReturnSuccess;
     if (!_identified)
@@ -132,9 +169,21 @@ IOReturn XenosAccelSurface::setIDMode(void *id, void *mode, void *, void *, void
     _identified = true;
     _accel->unlock();
   }
+  if (_further) {
+    if (_accel->surfaceLogLine())
+      IOLog("XenosAccel: surface log: open %ld, %s %d: call %lu, ID 0x%lx, mode 0x%lx: 0x%x\n", (long)_number, _name,
+            _process, (unsigned long)number, (unsigned long)theID, (unsigned long)theMode, result);
+    return result;
+  }
   if (number <= kLoggedCalls && _accel->logLine())
     IOLog("XenosAccel: surface call %lu: ID 0x%lx, mode 0x%lx: 0x%x\n", (unsigned long)number,
           (unsigned long)theID, (unsigned long)theMode, result);
+  if (_logged && !_idLogged) {          // the held client's first ID, once
+    _idLogged = true;
+    if (_accel->surfaceLogLine())
+      IOLog("XenosAccel: surface log: open %ld, %s %d: the held surface's ID 0x%lx, mode 0x%lx: 0x%x\n", (long)_number,
+            _name, _process, (unsigned long)theID, (unsigned long)theMode, result);
+  }
   return result;
 }
 
@@ -174,6 +223,14 @@ IOReturn XenosAccelSurface::setShape(void *options, void *index, void *region, v
     result = kIOReturnSuccess;
   }
   _accel->unlock();
+  if (_further) {
+    if (_accel->surfaceLogLine())
+      IOLog("XenosAccel: surface log: open %ld, %s %d: call %lu, shape options 0x%lx, index %lu, check %d, %u rectangles, "
+            "bounds (%d, %d) %d x %d: 0x%x\n", (long)_number, _name, _process, (unsigned long)number,
+            (unsigned long)theOptions, (unsigned long)theIndex, (int)verdict, shape.rects, shape.x, shape.y, shape.w,
+            shape.h, result);
+    return result;
+  }
   if (number <= kLoggedCalls && _accel->logLine())
     IOLog("XenosAccel: surface call %lu: shape options 0x%lx, index %lu, %lu bytes, check %d, %u rectangles, "
           "(%d, %d) %d x %d: 0x%x\n", (unsigned long)number, (unsigned long)theOptions, (unsigned long)theIndex,
