@@ -10,6 +10,47 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 07:53 to 08:06: row 237's scripts, P9's k10-attach, XH13's facts for the lead's staging (the lead's word of 07:52)
+
+- **The order:** host only while platform's control Kc holds the Xbox under a quiet claim (no look). Nothing ran on an
+  Xbox; no stick.
+- **Scripts** (`gpusys/submit-free-race` `e9e679a`, test files only; the kext's source is `fb77fd1`'s):
+  - `h13-part0.sh`, as `mf3-part0.sh`: Tiger's checks of XH13.MKE before staging, 11 criteria (against XL3S and
+    against XMF3 exactly XenosGPU's executable `52d245d9` and plist `fe92916b`; link check; no-load link; plist keys
+    CFBundleVersion only against both; no full-screen, ring or submission key; the kexts the same before and after).
+  - `h13-boot.sh`, as `mf3-boot.sh`: 28 criteria. P1 to P7 as row 233 with XenosGPU 0.0.6d13. P8: no "was freed or
+    closed during the submission" line in this boot's log read after the health suite (its 31 runs of xenos-test
+    submit through the hold), HEALTH PASS with the submits counted. P9: k10-attach's refusal (below).
+  - `k10-attach.c` (new): one full-screen attach as root by libxenos' `xenos_fullscreen_attach`, the App GLD's call.
+    It refuses before the attach unless root, XenosGPUFullScreenTest not true and ScreenStatus 0. If the attach were
+    taken (the old path), it detaches at once, before any present; the client's close would detach as well
+    (`clientClose`, `closeScanoutTest`). P9 wants 0xe00002e2 with value 0, the refusal line for its pid, exactly one
+    such line more, no "screen surface attached" line, ScreenStatus 0 after (by its client and by a new one), and
+    the same desktop processes after P9 and the health suite.
+    - K10's refusal is not counted in XenosGPUFullScreenRefusals (it comes before the full-screen path), so P4's zeros
+      stay as in row 233.
+  - G5: `gcc` as fs-test, 0 warnings, two builds the same bytes `9d248225`; links IOKit, CoreFoundation, libSystem
+    only. On the G5 at `~/osx360-build/gpusys/h13/tools/k10-attach`.
+- **Dry runs** from frozen copies (`gpu-work/gpusys-h13-frozen/`: h13-part0.sh `a567250a`, h13-boot.sh `aea62097`,
+  plist-keys.py `a9d987f8`, xbox-health.sh `16dd8795`, each as committed). A fake ssh and a fake desk; the real ssh
+  replaced in PATH by a shim that logs and refuses: 0 real ssh calls.
+  - part 0: 11 of 11 PASS; 5 planted faults, each FAIL (a third differing file, a full-screen key in the new plist,
+    the kexts changed, a copy's MD5, XMF3's version);
+  - the boot reading: 28 of 28 PASS; 11 planted faults, each FAIL (the old path's taken attach 4 FAILs; a refusal for a
+    freed allocation; another pid; two refusal lines; a new Dock; ScreenStatus 1; XenosGPU 0.0.6d11; the key present;
+    no P9 output; HEALTH FAIL; six processors);
+  - a quiet=yes claim and a held desk stop both scripts before any ssh call.
+  - One bug found by the dry run and fixed before the commit: a criterion read `$#` inside `crit`'s eval, which saw
+    crit's own two arguments.
+- **For the lead's staging of `h13`:** `XH13.MKE` `5cf6d9f69d9cab4a0f67a3edf2ee8d93`, 508,544 bytes, at
+  `~/osx360-build/gpusys/h13/XH13.MKE` on the G5 (MD5 read there this morning). Composed from the default's
+  `XL3S.MKE` `e50f827d` with only XenosGPU's executable and plist replaced. The plist is XMF3's (`4011de8d`) with
+  CFBundleVersion 0.0.6d13. Decision 34 on the G5's unpacks: XenosGPU's plist against XMF3's "1 DIFFERENCES",
+  CFBundleVersion 0.0.6d11 to 0.0.6d13, and the personality keys SAME; against XL3S's only CFBundleVersion (0.0.5).
+  Personality keys: XenosGPUCachedReadbackWindowServer, XenosGPUCursorTest, XenosGPUEdramInit, XenosGPUScreen and
+  XenosGPUScreenTest.
+- **Queue row 237:** the criteria in numbers and the scripts' MD5s written in (08:02).
+
 ## 2026-12-28, 04:36 to 04:40 (the log's commit 04:40:54): K10's fix (0.0.6d13) beside the race fix, XH13.MKE, row 237 for both (decision 90)
 
 - **Decision 90 (04:36):** the candidate `2a816ca` stays as it is. K10's fix is a commit of its own on
@@ -1847,9 +1888,16 @@ queue row 233 proposes one boot of it.
    `fo11`'s archive (0.0.6d11 with both keys), with what must hold before the keys can be on in the default's archive.
 4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build
    (still absent at `bfc31ce`: the note of 12-28 04:31 in `coordination/notes/gpu.md`).
-5. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` `fb77fd1`, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`;
-   XH12 superseded): queue row 237, proposed for a boot after row 233. When the lead orders it: write
-   `h13-part0.sh`, `h13-boot.sh` and P9's attach step from mf3's, and dry-run them behind fakes. It goes to main after
-   0.0.6d11, as a merge of its own. K9 (the zeroing window) waits for the lead's word.
+5. **The race fix K3 and K10's fix** (`gpusys/submit-free-race`: the kext `fb77fd1`, the scripts `e9e679a`;
+   XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12 superseded): queue row 237, proposed for a boot after row 233. The
+   scripts are written and dry-run (frozen in `gpu-work/gpusys-h13-frozen/`). On the lead's word: `h13-part0.sh --run`
+   on a free desk, then after the boot `h13-boot.sh --run`, each from its frozen copy. It goes to main after 0.0.6d11,
+   as a merge of its own. K9 (the zeroing window) waits for the lead's word.
+6. **Started 08:05 (the lead's word of 07:52, item 3): present priority**, option 1 of
+   `docs/gpusys-r64-plan-note.md`. The desktop's due present goes into the ring ahead of a windowed client's next
+   batch. Under back-to-back 7,680-word batches the desktop runs at about 19.5 frames a second (row 215), and the
+   windowed play reaches the screen through it. A windowed limit above 7,680 (row 234: 781 frames dropped, the
+   fullest strip 8,081 words) needs it first. A branch of its own from `gpusys/submit-free-race`, with a host model
+   before any build.
 
 Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
