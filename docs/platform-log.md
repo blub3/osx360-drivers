@@ -729,6 +729,18 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-28: a record that tells a common stop from the observer's own (the lead's question of 08:25; proposed, not built; written 08:27 by `date`)
+
+- **No place outlives a power cycle and can be written at a hang** [read + inferred]: DRAM is lost at power-off and rewritten by XeLL's start; the stick and the disk need Tiger's drivers; there is no NVRAM; the SMC and the NAND are not ours to write. The photographed screen stays the record.
+- **What the screen holds today:** the observer's time base once a pass (about 0.18 s). Tiger's threads draw no time, only the PC every 16th decrementer and the check count (about 1.35 s). Hence Kc's "together within one pass".
+- **One inference [i]:** the display read the rows from main memory after the stop, so memory and the GPU's path worked. The stop lies on the processors' side, in the threads or the shared L2 and bus interface. A stuck shared queue would stop the observer at its next miss, which fits both its delayed stops (I2, hw20, hw21) and Kc's stop at once. That is a hypothesis.
+- **d28, proposed:**
+  - every Tiger thread draws the low 32 bits of its time base into its live cell with the PC (every 16th decrementer, about 65 to 85 ms), flushed by dcbf;
+  - the observer draws its time base inside its wait, about every 10 ms.
+  - One photo then orders the six last stamps: one common stop, the observer's own later stop, or one core first.
+  - Cost: d27 plus two small stores (`xenon_hw.c`, `xenon_hw_obs.c`), host tests, two G5 builds, a new archive, Tiger's checks, an ELF and the lead's staging: about 1.5 to 2 h.
+- **Not for o1p:** its criteria do not depend on the picture (any hang is P2), so `XO1P.MKE` stays as checked. d28 is for the next run that studies a hang, if the lead wants it.
+
 ## 2026-12-28: Kc's look and o1p's Tiger checks, one short claim on the mf3 boot (the lead's word of 08:22; written 08:24 by `date`)
 
 - **The claim:** 08:23:02 to 08:23:52, not quiet. The mf3 boot (since 08:15:57, three processors, the Xenos kexts loaded) was left as found. Nothing was loaded or unloaded, and kextstat showed the same 9 project drivers before and after. The logger watch-26 was untouched. New on the Xbox: `~/osx360-platform/o1p`.
