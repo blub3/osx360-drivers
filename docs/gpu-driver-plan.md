@@ -133,6 +133,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 13:38 to 14:30: condition 4 equal, row 230's rate, the replay's build time was texture conversion
+
+- **Decision 89's condition 4: EQUAL.** main 9b987d1's GLD built on the G5 from git archive (m9): make-gld exit 0 after
+  11,442 s, 42 PASS, 0 FAIL, 15 warnings, test-raster 423,504 / 423,524 / 423,329 checks with 0 failures; AppG
+  33a8b4e8, desktop GLDriverXenos-direct 88f3b1a6, App dfcc4238, byte for byte the tested ones. q4f (r51 + r52,
+  b77193d) started 13:38:20, its end about 17:58.
+- **Row 230's live map (demo-1227-1538, r64, 7,680 words):** the last drop note 0x385, so 901 to 948 of 974 frames made
+  were dropped; the README's 11.7 frames a second are frames made (1000 / 85.6 ms, the medians of wall 55.4 and gap
+  30.1 ms), not frames presented. Corrected sentence to the lead for the readme thread.
+- **91615a3, raster-replay RASTER_REPLAY_CACHED=1:** the replay converted every texture every play (gprof: 55 % of the
+  build), the GLD under `cache 32` converts each once. With the textures placed after play 0 (vertices still written),
+  host build at 7,680 words 2.59 ms (31.29 converted), at 15,360 0.36 ms (6.10 converted), hashes unchanged. The G5's
+  357 and 68 ms of 12:37 were mostly conversions (replay only). Whether the game's cache holds the map's 132 textures
+  (11,980,800 bytes) is first shown in row 239: row 234's frames were dropped before the build.
+- Row 241's part 2 (decision 98: harm only, P at least 53.9): ready from gpu-work/frozen/d241c, row 236's AppG
+  33a8b4e8 checked on the G5, dry run 0 ssh calls; told gpusys.
+- Next step: (1) q4f's end (about 17:58): its AppG MD5 into row 239, one line to the lead; (2) the evening's boots with
+  the owner's go: pp2 (row 241 part 2 under my claim after gpusys's part 1), fo11 (rows 238, then 239 (0) to (3));
+  (3) from row 239's logs: the texture cache's hits on the live map, then what limits the presented frames.
+
 ### 2026-12-28 12:38 to 12:49: decisions 96 and 97, rows 238 and 239 changed, the drop count was hex
 
 - **Correction:** the "app frame over a submission" note's count is hex. Row 234 (A)'s last note reads 0x781: the live
