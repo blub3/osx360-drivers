@@ -10,6 +10,635 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 15:57 to 16:10: main f6f902e (0.0.6d12 to 0.0.6d14 merged); the pp2 script fixes on gpusys/pp2-scripts
+
+- The owner's "Yes, merge it" (15:57:06, by the lead): gpusys/present-priority `b838541` is in main as `f6f902e`.
+- Main merged into gpusys/submit-free-race: `cefa416`, its tree equal to main's, pushed.
+- Main into this branch (gpusys/a1-submit-words): NOT merged.
+  - The merge conflicts in gpu's files: `XenosGLD/make-gld.sh`, `XenosGLD/src/xenos_app_conf.c`, `xenos_gld_app.[ch]`
+    and `tools/gpu/q3.sh`. I aborted it and resolve nothing in another thread's files; told the lead.
+- gpusys/interface, gs1 and fullscreen-calls are dormant, not merged: they take main when work on them resumes.
+- **gpusys/pp2-scripts** (new, from main `f6f902e`; worktree drivers-gpusys-fix): `7477337`, pushed.
+  - The three faults fixed in the originals, `pp2-run.sh` and `pp2-control.sh`:
+    - P10/C6 read gs1-submit's own end;
+    - the watchdog is killed and waited for with stderr closed;
+    - P1's NOT SHOWN case.
+  - The rows' frozen pairs (run2/judge2, run3/judge3) are unchanged.
+  - The kill on the G5's bash 3.2.17: the old way printed bash's "Terminated" line, the new way prints nothing. Tiger's
+    bash was not tried (it would need a claim).
+  - Dry runs: every case as designed, 0 real ssh calls.
+  - The control's fixture had shortened gs1-submit's last line to "sizes: PASS". It now holds the real
+    "sizes: gs1-submit: PASS", as the control's record of 14:59 has it.
+
+## 2026-12-28, 15:52 to 15:54: row 248 passed; gpusys/present-priority brought up to main for the merge question
+
+- The lead at 15:52: row 248 is complete, with gpu's part 2 showing no harm (Q1 to Q6; 17.0 fps, P 59.8).
+- I merged main f920e84 into gpusys/present-priority: `b838541`, pushed.
+  - XPP2's XenosGPU `3d6b97e8` was built from `12be772`. No kext input changed from it to `b838541`.
+  - Against main the branch touches only `XenosGPU/`, and no plist carries the key.
+  - On the merged tree: test-present-priority 73, test-submit-hold 73, test-full-screen 100, test-submit-limit 51,
+    all PASS.
+- Row 248 is set to passed. The lead puts the merge question for this branch to the owner, in place of the one for
+  gpusys/submit-free-race.
+
+## 2026-12-28, 15:39 to 15:40: row 248 part 1 on a fresh `pp2` boot: PASS; the judge HELPS against row 215
+
+- The boot: the owner's shutdown (the go of 15:30:01, by the lead) and eject start, booted 15:37:45, a cache boot as
+  predicted, three processors. Only the desk's look and the lead's logger (15:38:37) ran before part 1.
+- My look found 0 Quake processes and no `GLDriverXenosApp.bundle`. `pp2-run3.sh` `6e7d4961` ran once from the frozen
+  copy, 15:39:19 to 15:39:55: "pp2 run: PASS", 28 PASS, 0 FAIL, and 2 NOT SHOWN as designed (P1's start line, P7's
+  submission line). `pp2-judge3.sh`: "HELPS, against an older base (row 215)".
+- At 7,680 words: 36.4 frames a second, 36.5 ms, 4.04 s (row 247: 36.5, 36.5 ms; the control 19.7, 243.9 ms). At 4,096
+  words: 64.0, 30.8 ms, 1.70 s. 3,000 of 3,000 batches completed.
+- The whole boot's log: 0 full-screen, stall or hang lines. The counter went 0 to 54. HEALTH PASS.
+- Released; gpu told for part 2; one line to the lead at 15:40.
+
+## 2026-12-28, 15:28 to 15:33: decision 101: row 248 for a fresh `pp2` boot; the refusals named; 0.0.6d13 ready
+
+- Decision 101: row 247 stays FAIL as printed; no third run on that boot. Row 248 runs part 1 first on a fresh `pp2` boot.
+- `pp2-run3.sh` `6e7d4961` and `pp2-judge3.sh` `bf8ca17c` (4c55e6d on gpusys/present-priority, frozen): row 247's pair
+  with only the record folder and the row's name changed.
+  - Dry runs on a fresh-boot record, 0 real ssh calls: the good, Terminated, reuse-refusal and start-line cases PASS. A
+    full-screen line or a stall outside the window FAILs P5; a real WATCHDOG or a refusal in the window FAILs P10. A
+    quiet claim stops the run.
+- The "refused a batch of 98 words: reason 9 at word 52" lines come from the health suite's own "reuse" test
+  (`xenos_driver_tests.c:105` to `124`). That test passes only when the batch is refused. There is one line per health
+  suite run, on every boot since 12-27, including 14:59:17 and 15:00:08 on h13. No criterion counts them.
+- 0.0.6d13: main f920e84 merged into gpusys/submit-free-race (81a6ebf, pushed).
+  - Its kext inputs equal fb77fd1's, the commit XH13's `52d245d9` was built from.
+  - test-submit-hold 73 and test-full-screen 100 PASS on the merged tree. Ready from my side; told the lead at 15:33.
+
+## 2026-12-28, 15:25 to 15:26: row 247 on `pp2`: P10 HELPS against row 215; the run FAIL by P5 (part 2's line)
+
+- After gpu's release of 15:24 (row 241 part 2 done, 16.7 fps, P 60.0, no harm; the App GLD removed) and my look (0
+  Quake processes). `pp2-run2.sh` `5618ac4e` from the frozen copy, once, 15:25:05 to 15:25:39, under gpusys's claim.
+- `pp2-judge2.sh`: "HELPS, against an older base (row 215)". `pp2-run2.sh`: "pp2 run: FAIL", by P5 only.
+- At 7,680 words: 36.5 frames a second, 36.5 ms, 4.03 s (run 1: 37.8, 36.6 ms, 4.05 s; the control 19.7, 243.9 ms).
+  At 4,096 words: 65.9, 15.2 ms, 1.69 s. 3,000 of 3,000 batches completed.
+- The two new checks did their job:
+  - (a) PASS: gs1-submit exit 0, its last line PASS, no WATCHDOG line.
+  - (b) start lines 0: P1 NOT SHOWN, and the counter rose 62 to 117: PASS.
+- P5 FAIL: "15:22:01 full screen attach refused for pid 1081: XenosGPUFullScreenTest is not true". That is gpu's App GLD
+  in part 2, which its Q2 requires. Part 1's P5 assumed no GLD client had run on the boot; the repetition after part 2
+  could not pass it. Told the lead at 15:25.
+- Seen, judged by no criterion: three "refused a batch of 98 words: reason 9 at word 52" lines (15:11:44, 15:23:40,
+  15:25:30). Each fell during a health suite run; what sends that batch is not known.
+
+## 2026-12-28, 15:16 to 15:20: decision 100: row 241's part 1 stands as printed; row 247 repeats it with two checks put right
+
+- Decision 100 (the lead 15:16): the row's words do not override the two script lines after the run.
+  - Row 241's part 1 stands: FAIL, and the frozen judge says HARM. Nobody writes "helps" for it.
+  - The repetition is row 247: once, on the same `pp2` boot, after gpu's part 2.
+- `gpusys/present-priority` `019631f`: `pp2-run2.sh` (`5618ac4e`) and `pp2-judge2.sh` (`138b15d2`), frozen in
+  `gpu-work/gpusys-pp2-frozen/`. Against row 241's scripts they differ only in the header, the record folder, the claim
+  and release texts, one recorded line "start lines: N", and the two checks:
+  - (a) gs1-submit's exit status 0, its last line "gs1-submit: PASS", and no "sizes: WATCHDOG:" line.
+  - (b) P1 NOT SHOWN when the log holds no start line; then XenosGPUPriorityPresents must be published and rise.
+- Dry runs (0 real ssh calls):
+  - the good case, bash's Terminated message, and run 1's replayed readings PASS;
+  - each new fault FAILs: a real WATCHDOG line, a FAIL or missing last line, the counter absent or flat, a missing or
+    wrong start line;
+  - the 12 earlier faults FAIL as before;
+  - the judge's 10 records each give the designed verdict.
+- Row 241's "by the row's words … HELPS" wording is removed from the queue; its status is "part 1 FAIL as printed".
+
+## 2026-12-28, 15:11 to 15:14: row 241's part 1 on `pp2`: the rule acts; FAIL as written by two artefacts
+
+- The `pp2` boot of 15:10:20 (the owner's "Yes, switch to pp2", the eject start; a cache boot, three processors,
+  XenosGPU 0.0.6d14). `pp2-run.sh` `f62296cb` from the frozen copy, 15:11:20 to 15:11:55, under gpusys's claim.
+- **The rule acts** at 7,680 words:
+  - 37.8 frames a second, the longest gap 36.6 ms, 4.05 s.
+  - The control on `h13`: 19.7, 243.9 ms, 4.05 s. Row 215: 19.5, 227.2 ms.
+  - The client was not slowed (4.05 s both).
+- At 4,096 words: 64.1, 30.7 ms, 1.70 s (the control 62.6).
+- All 3,000 batches accepted and completed, none lost. XenosGPUPriorityPresents 0 to 43 over the sizes. No stall line
+  in the window or in the boot. HEALTH PASS.
+- **As written: FAIL, and the frozen judge says HARM, by two artefacts.** By the row's words, P10 PASSES (HELPS against
+  an older base). Asked the lead at 15:13.
+  1. `! grep WATCHDOG` matched bash's "Terminated ( sleep 600; kill $p … echo "WATCHDOG: …" )". Bash prints it when the
+     script kills its idle watchdog. The control's record has it too, so its C6 failed twice over.
+  2. The start line with K was lost from the boot's log, with every other start line (as P7's submission line on rows
+     233 and 237). The key's counter is published, which it is only with the key non-zero.
+- `ioreg -l` fails on the Xbox ("can't obtain properties"): K's value was not read on the Xbox.
+- To fix in a new commit after the row (not in the frozen copies):
+  - the watchdog check to `^sizes: WATCHDOG`, and the watchdog's kill silenced;
+  - P1's start line NOT SHOWN when absent, as P7;
+  - pp2-judge.sh to the lead's decision.
+- Told gpu at 15:13: the desk is free for part 2, and the question is with the lead.
+
+## 2026-12-28, 15:02 to 15:04: decision 99: the stall line in row 241's P10 (the lead's word of 15:02)
+
+- Decision 99: the control stays NOT VALID; its numbers are reported beside pp2's, not as the base.
+- In P10's log window, "stall after N frames: rptr=0xR wptr=0xW sw=0xS" is counted and reported. It fails P10 only
+  when it shows the ring NOT moving, which is when R differs from S or W differs from S.
+- Why: the line is written in the timer's callback after its register dump. The timer and every submission run under
+  the same work loop's gate (`XenosGPU.cpp:200` and `:235`, `XenosGPU_Submit.cpp:325`), so no batch is written in
+  between. All four lines seen had R = W = S.
+- Not known: how long the dump takes against the command processor's read of a 7,680-word batch.
+- A hang line, a refusal, a lost batch, or sizes that do not end by themselves fail P10 as written.
+- pp2-run.sh runs from its frozen copy unchanged; pp2-judge.sh is brought into line after the run.
+- Told the lead: pp2-run.sh keeps only the count of stall lines in the sizes window. If any is counted, read them from
+  system.log right after the release, before gpu's claim. Asked whether point 2 covers P5 too: P5 counts the same line
+  over the whole boot.
+
+## 2026-12-28, 14:59 to 15:01: row 237 PASSED on `h13`; the control of row 241 ran and is NOT VALID as written
+
+- The `h13` boot of 14:58:04 (the owner's eject start after the owner's "works for me" of 14:51:55, a cache boot, three
+  processors, XenosGPU 0.0.6d13 from the archive). On the lead's word of 14:58, each step under its own gpusys claim and
+  from its frozen copy.
+- **Row 237** (`h13-boot.sh` `aea62097`, 14:59:02 to 14:59:29): **PASS**, 27 PASS and 1 NOT SHOWN of 28.
+  - K10: the root full-screen attach without the key was refused with 0xe00002e2, value 0, with one refusal line for
+    its pid and no screen surface attached.
+  - P8: 0 lines "freed or closed" after the health suite's 31 runs through the hold.
+  - HEALTH PASS.
+  - NOT SHOWN: P7's submission line was not in the boot's log (the registry's 7680 stands).
+  - Record: gpu-work/gpusys-h13-boot.
+- **Row 241's control** (`pp2-control.sh` `c3b9cb9b`, 14:59:45 to 15:00:17): **NOT VALID as written**, 11 of 13 PASS,
+  C6 and C8 FAIL.
+  - Both failures count the driver's "stall after N frames" line. The timer logs it when it finds the ring busy 10
+    ticks in a row, `XenosGPU.cpp:501`.
+  - Without the rule, the 7,680-word batches did that twice: at 14:59:57 (rptr = wptr = 0x04d3) and at 14:59:59
+    (0x1aff). The ring moved; it was not stuck. Row 215's r64 run (12-27 09:37) logged the same two lines.
+  - My criterion took the starving it was meant to measure for a fault.
+  - Recorded per size (frames a second, longest gap, time): 1 word 65.8, 17.2 ms, 0.21 s; 4,096 words 62.6, 30.8 ms,
+    1.71 s; 7,680 words 19.7, 243.9 ms, 4.05 s. Row 215 had 19.5 and 227.2 at 7,680 words.
+  - All 3,000 batches were accepted and completed, none lost.
+  - By decision 98 as written, pp2's P10 is now judged against the written line alone. Whether to use these numbers
+    anyway is the lead's decision. Record: gpu-work/gpusys-pp2-control.
+- Looks for the stall lines (desk free, no quiet claim): grep of system.log, read only.
+
+## 2026-12-28, 14:22 to 14:29: decision 98: row 241's control and verdict written (the lead's word of 12:43, after the reset)
+
+- Decision 98 (the lead, 12:43): the rule is judged by part 1's P10, and part 2 decides only harm. The control is the
+  same sizes reading on the `h13` boot, as a recorded step after row 237 is judged.
+- `gpusys/present-priority` `1fd41e0`, pushed: `XenosGPU/test/pp2-control.sh` (`c3b9cb9b`) and `pp2-judge.sh`
+  (`0bd3d730`), frozen in `gpu-work/gpusys-pp2-frozen/`.
+  - The control runs only if `gpu-work/gpusys-h13-boot/boot.txt` ends "h13 boot: PASS", and stops before the sizes
+    if that record's boot is not this boot.
+  - Its sizes block and its log reading are pp2-run.sh's, byte for byte (`diff` of the two blocks empty).
+  - 13 criteria (C0 to C8) decide whether the control is VALID. The commit message says 16 criteria: there are 13; 16
+    is the number of planted faults.
+- The numbers, in row 241 at 14:28, use r (the desktop's frames a second), g (the longest gap) and t (the size's time):
+  - HARM: a batch not whole on pp2; or at 4,096 or 7,680 words r_p < 0.90 r_c, or t_p > 1.20 t_c.
+  - HELPS: no harm, every P10 PASS, and at 7,680 words r_p >= 1.20 r_c, r_p >= r_c + 5.0 and g_p < g_c.
+  - NO EFFECT: everything else.
+  - The margin is above the spread of two earlier readings without the rule (7,680 words: 19.5 and 21.8 a second).
+  - Without a VALID control: the written line alone, "against an older base (row 215)".
+- Dry runs (0 real ssh calls): the control 13 of 13 PASS. Each of 16 planted faults stops or FAILs where expected:
+  - row 237 not PASS, or its verdict absent;
+  - a quiet desk, a held desk, another boot;
+  - two processors, 0.0.6d14, a tool's MD5, the key or its line;
+  - a lost batch, the watchdog, a stall in the sizes, health, a new Dock, a hang.
+- The judge: ten made-up pairs, each the designed verdict. The same cases run again from the frozen copies.
+- Row 237 got a pointer only: the control comes after it and cannot change its result.
+
+## 2026-12-28, 12:39 to 12:44: the kits of rows 237 and 241 checked again (the lead's ask of 12:39; the Xbox hangs on `o1p`, no look)
+
+- Host and G5 only. On the host and on the G5 the MD5s match the rows' lists: XH13.MKE `5cf6d9f6`, XL3S `e50f827d`,
+  XPP2.MKE `fb8df222`, the executables `52d245d9` and `3d6b97e8`, the frozen scripts `a567250a`, `aea62097`, `a4d13a68`,
+  `f62296cb`, plist-keys.py `a9d987f8` and xbox-health.sh `16dd8795` (each the same as on its branch), and the tools
+  fs-test `b35b264b`, fs-props `00463bb1`, k10-attach `9d248225`, gs1-submit `f402b8ad` and xenos-gpu `6ac90631`.
+- The dry runs from the frozen copies behind the fakes, with the real ssh replaced by the refusing shim: h13-boot 28 of 28
+  PASS, pp2-run 29 of 29 PASS, 0 real ssh calls. With the desk as it is now (platform's claim, quiet=yes), both stop at
+  "a claim says quiet=yes" before any ssh call.
+- **Found: row 241's part 2 cannot reach "helps" as written.** The timer presents every 15 ms (`kPresentIntervalMS`,
+  `XenosGPU.cpp:16`), so about 66.7 a second at most. A priority present only fills a tick that the timer found busy.
+  The control's P (gpu, 10:04) was 59.9, which is 90 % of that, and "helps" needs 65.9. The demo does not starve the
+  desktop's present: the game thread is its limit (row 230). Proposed in row 241, for gpu and the lead before the `pp2`
+  boot: judge the rule by part 1's P10, and part 2 only for no harm. P10's base on this archive less the key would be
+  the same sizes reading on the `h13` boot. That script is not yet written: the 5-hour window was at 64 %.
+
+## 2026-12-28, 10:27 to 10:29: main (9b987d1, the App GLD path merged on the owner's word of 10:24:41) merged into my two branches
+
+- On the lead's word of 10:27. `gpusys/submit-free-race` 7bcba8c and `gpusys/present-priority` 96cff20, merge
+  commits, pushed. The merge changes XenosGLD, libxenos' `xenos_cmd.[ch]` and `xenos_bands.h`, `tools/gpu` and docs;
+  no file of XenosGPU, XenosAccel, `include`, `common` or the SDK (the kexts' inputs by `common/kext.mk`). Both
+  branches now differ from main only in XenosGPU's files.
+- **XH13.MKE (`5cf6d9f6`) and XPP2.MKE (`fb8df222`) stand**, and so do their scripts and frozen copies.
+- The host tests on the merged trees, with main's `xenos_cmd.c`: test-gs1-batch 6 checks, test-present-priority 73,
+  test-full-screen 100 (both branches), test-submit-hold 73: all PASS, 0 failures. `gs1-submit` on the G5 is not
+  rebuilt: the binary of the frozen scripts (`f402b8ad`) stays.
+
+## 2026-12-28, 09:07 to 09:15: third review of the App GLD merge candidate (the lead's ask of 09:07)
+
+- `gpu/main-appgld` 5b911d1 against main 4815bc5, the candidate's own change, read only (nothing built or run). The
+  findings with file:line are in coordination/notes/gpu.md, section "gpusys, 2026-12-28 09:14": (a) 0, (b) 2, (c) 7.
+- b1: on 0.0.6d11 a root attach without the full-screen key gets the screen surface. The GLD takes its fence number as a
+  back buffer; the command check refuses the copy; the GLD never detaches.
+- b2: `split` also runs windowed, where the kernel's desktop present (which takes no fence) can draw through EDRAM
+  between its pieces. It is off by default.
+- Decision 94 (the lead 09:17): the candidate stays 5b911d1; gpu fixes b1 and b2 after the merge.
+- My report message was held back by this session's permission mode. The lead read the notes section instead and
+  asked that it not be sent.
+
+## 2026-12-28, 08:32: row 241's part 0 on the `mf3` boot: PASS, 11 of 11
+
+- On the lead's word of 08:32. `pp2-part0.sh --run` from the frozen copy (`a4d13a68`), 08:32:20 to 08:32:37,
+  under gpusys's claim, released at 08:32.
+- The copies at XPP2 `fb8df222`, XL3S `e50f827d`, XH13 `5cf6d9f6`; only XenosGPU's plist `c0e3fa1c` and executable
+  `3d6b97e8` differ; link check valid, no-load link exit 0; plist keys: CFBundleVersion and XenosGPUPresentPriority (2)
+  against both; the nine kexts unchanged. Nothing loaded, no GPU client opened. Record: gpu-work/gpusys-pp2-part0.
+- Decision 93 (the lead 08:30): row 241's base is a control run of the same demo with the sampler, right after row
+  236 on the `mf3` boot; written into the row. The lead's entry `pp2` is prepared and rehearsed, nothing staged.
+
+## 2026-12-28, 08:29: main (4815bc5, 0.0.6d11 merged on the owner's word of 08:26:10) merged into my two branches
+
+- Main's tree `9e3e417e` equals gpusys/main-d11 2a816ca's (`git diff 2a816ca origin/main` empty).
+- Merge commits, no rebase, each changing no file:
+  - `gpusys/submit-free-race` `e00a64f` (tree `65b2cb4e` as before);
+  - `gpusys/present-priority` `dd97452` (tree `5b57cc52` as before).
+- XH13.MKE stays as built. The kext's inputs (Makefile, XenosGPU without test/, common, include, libxenos) are the same
+  between its source fb77fd1 and e00a64f: 0 files differ. The same holds for XPP2.MKE between 12be772 and dd97452.
+  The trees did not change, so the host tests' results stand without a new run.
+
+## 2026-12-28, 08:27: row 241's part 2 written (gpu's sampler)
+
+- gpu built the sampler (`gpu/xenos-driver` `5c7e08f`: q3-demo-run.sh `5905b884` with `Q3_DEMO_GPU_SAMPLE=1`,
+  q3-gpu-sample.sh `8b14f1d6`; the MD5s checked on the fetched branch). Once a second "T N S" from my xenos-gpu
+  status and fs-props; the span is "the game drawing", from the first rise of XenosGPUDrainSubmits to the last;
+  P = ΔN/ΔT.
+- Row 241's part 2 is in the queue:
+  - Q1 to Q6 in numbers: fps at least row 236's less 5 %, the attach refused once, pictures 20/50/80 equal to row
+    205's, late refusals at most 2 of reason d, q3config.cfg equal, the login user, the sampler's span at least 30 s.
+  - The rule decides by P against row 236's P: at least 1.10 times is "helps", within ±10 % "no effect", below 0.90
+    times "harm". This holds only if row 236 runs with the option, on the lead's word.
+- A fact corrected in the row: the sampler opens one client a second (xenos-gpu status). fs-props reads the registry
+  only.
+
+## 2026-12-28, 08:25: row 237's part 0 on the `mf3` boot: PASS, 11 of 11
+
+- On the lead's word of 08:25 (the desk free, the boot still `mf3` of 08:15:57). `h13-part0.sh --run` from the frozen
+  copy (`a567250a`, plist-keys.py `a9d987f8`), 08:25:26 to 08:25:47, under gpusys's claim, released at 08:25.
+- The copies at XH13 `5cf6d9f6`, XL3S `e50f827d`, XMF3 `59b61bd3`; 20 files each, only XenosGPU's two files differ
+  against XL3S and XMF3; link check valid, no-load link exit 0; plist keys CFBundleVersion only; no full-screen, ring or
+  submission key; the nine kexts the same before and after.
+- Nothing loaded, no GPU client opened. Queue row 237 marked "part 0 passed". Record: gpu-work/gpusys-h13-part0.
+
+## 2026-12-28, 08:21: row 233's reading on the `mf3` boot: PASS, 18 of 18
+
+- On the lead's word of 08:17 (the desk free). The boot: the owner's eject start of 08:15:57 onto `mf3` (MF3.ELF +
+  XMF3.MKE, XenosGPU 0.0.6d11), three processors, a cache boot (BootXCacheHits 0xc4).
+- `mf3-boot.sh --run` from the frozen copies (`8a2bb82c`, xbox-health.sh `16dd8795`), 08:21:20 to 08:21:39, under
+  gpusys's claim, released at 08:21.
+- P1 to P7 all PASS:
+  - P1: the desktop's four processes, 3 processors, 49875000, the cache as predicted.
+  - P2: the nine kexts at XMF3's versions.
+  - P3: no full-screen key; fs-test refused as root and as the login user.
+  - P4: the six numbers twice; full-screen attaches and refusals 0, waited 0, busy 0; DrainSubmits 0 to 1 by the
+    health suite.
+  - P5: 12 XenosGPU lines; no full-screen, stall, hang or refused-batch line.
+  - P6: HEALTH PASS.
+  - P7: XenosGPUSubmitWords 7680, the three keys absent.
+- Not shown: P7's submission line was not in this boot's log (the registry stands).
+- Left: nothing loaded or unloaded, no GPU client open, the folder removed. Queue row 233 marked passed. Record:
+  gpu-work/gpusys-mf3-boot.
+- Row 241's part 2: gpu agreed the demo line (row 236's, unchanged) and four more criteria. I gave gpu the two
+  tools (xenos-gpu `6ac90631` status, fs-props `00463bb1`) and asked for a 1 s sampler instead of a bracket around
+  the whole game: idle ticks present at the timer's full rate and would hide the starvation. Waiting for gpu's choice.
+
+## 2026-12-28, 08:15 to 08:20: row 241's host part: XPP2.MKE and its two scripts (the lead's word of 08:15)
+
+- **XPP2.MKE** `fb8df222`, 509,376 bytes (G5 `~/osx360-build/gpusys/pp2/`, host `gpu-work/gpusys-pp2/`):
+  - row 237's XH13.MKE with only XenosGPU replaced: the executable `3d6b97e8` (0.0.6d14) and the plist `c0e3fa1c`;
+  - the plist is XH13's with CFBundleVersion 0.0.6d14 and `XenosGPUPresentPriority` = 2 (an integer);
+  - G5 mkextunpack: 20 files, 10 executables, only XenosGPU's two files differ against XH13;
+  - plist-keys against XH13: the version and the one extra key (2).
+  One kext changed against XH13, so the boot comes only after row 237 has passed (in the row). The windowed limit
+  stays 7,680 (main's keys).
+- **Scripts** (`gpusys/present-priority` `9abee90`; frozen in `gpu-work/gpusys-pp2-frozen/`, pp2-part0.sh
+  `a4d13a68`, pp2-run.sh `f62296cb`):
+  - `pp2-part0.sh` (11 criteria): as h13-part0.sh against XL3S and XH13.
+  - `pp2-run.sh` (29 criteria): as h13-boot.sh without P9, plus the start line naming K = 2, plus P10,
+    gs1-submit --sizes 1,4096,7680 1000. P10 wants every batch done, the desktop at 25 frames a second or more and at
+    most 100 ms without a frame at 4,096 and 7,680 words, and XenosGPUPriorityPresents up. P4 now judges only
+    XenosGPUDrainBusy 0; XenosGPUDrainWaited is recorded, since a submit may now wait for a present.
+  - Dry runs behind a fake ssh and desk, the real ssh replaced by a refusing shim, 0 real ssh calls: 11 of 11 with 5
+    planted faults each FAIL; 29 PASS with 12 planted faults each FAIL.
+- **Part 2, Quake's windowed play,** is gpu's: asked gpu at 08:16 for the demo line (row 236's line as the control on
+  `mf3`, the desktop's frame counter before and after the demo). Not agreed yet.
+- Queue row 241 brought up to this.
+
+## 2026-12-28, 08:05 to 08:13: present priority, XenosGPU 0.0.6d14 behind `XenosGPUPresentPriority` (the lead's word of 07:52, item 3)
+
+- **Why this piece:** the windowed play on main's key set reaches the screen through the desktop's present. Under
+  back-to-back 7,680-word batches that present ran at 19.5 frames a second (row 215), and at 0.1 under 15,360. A
+  windowed limit above 7,680 needs the present's share first (row 234: 781 of 1,978 live-map frames dropped, the
+  fullest strip 8,081 words).
+- **Code** (`gpusys/present-priority` `12be772`, cut from `gpusys/submit-free-race` `e9e679a`):
+  - `XenosPresentPriority.h`: the key's value K (1 to 10; anything else off) and the rule: due when the timer has found
+    the ring busy at K ticks in a row, on the desktop's own path.
+  - The timer's drained branch moved unchanged into `XenosGPU::presentDesktop`. After its drain a submission draws it
+    when due, resets the busy run, waits for that to drain, and only then takes the hold (so the hold's sequence comes
+    after the present's fence).
+  - Not while the full screen is attached or a flip is on. `XenosGPUPriorityPresents` is published with the drain
+    numbers, only with the key. A start line names K.
+- **Host:** test-present-priority 73 checks, 0 failures: the key, the rule, and a model of the timer against one
+  client submitting back to back.
+  - The model's times are the submit call's measured 167 us + 0.39 us a word. The present's GPU time of 1.5 ms is not
+    measured. The client's turnaround (300 to 800 us) is spread pseudo-randomly; without the spread the model locks
+    into one phase.
+  - With K = 2: 28.6 to 38.6 presents a second at 4,096 to 15,360 words (NOP and drawing batches), the longest gap at
+    most 45.8 ms, the client at least 95 % of its batches.
+  - Without the rule: 0.0 to 22.4 presents a second. The commit message says "0.0 to 26" from a first, unspread run
+    of the model; 22.4 is the right number.
+  - test-submit-hold 73, test-full-screen 100, test-submit-limit 51 (it links XenosCommandCheck.c, as its header
+    says): PASS.
+- **G5:** two clean builds (`pp1-src`, `pp1b-src`), the same bytes. Executable `3d6b97e8`, 363,996 bytes, 0
+  warnings; plist `5259bca1`, against 0.0.6d13's only the version. Imports 418, the same set as 0.0.6d13's; no
+  64-bit division, no weak symbol, the same sections.
+- **Queue row 241** proposed: entry `pp2`, XPP2.MKE (XH13 with XenosGPU 0.0.6d14 and the key at 2; not built yet).
+  P10: gs1-submit --sizes 1,4096,7680 1000 with the desktop at 25 frames a second or more and at most 100 ms without
+  a frame. Scripts and archive on the lead's word.
+
+## 2026-12-28, 07:53 to 08:06: row 237's scripts, P9's k10-attach, XH13's facts for the lead's staging (the lead's word of 07:52)
+
+- **The order:** host only while platform's control Kc holds the Xbox under a quiet claim (no look). Nothing ran on an
+  Xbox; no stick.
+- **Scripts** (`gpusys/submit-free-race` `e9e679a`, test files only; the kext's source is `fb77fd1`'s):
+  - `h13-part0.sh`, as `mf3-part0.sh`: Tiger's checks of XH13.MKE before staging, 11 criteria (against XL3S and
+    against XMF3 exactly XenosGPU's executable `52d245d9` and plist `fe92916b`; link check; no-load link; plist keys
+    CFBundleVersion only against both; no full-screen, ring or submission key; the kexts the same before and after).
+  - `h13-boot.sh`, as `mf3-boot.sh`: 28 criteria. P1 to P7 as row 233 with XenosGPU 0.0.6d13. P8: no "was freed or
+    closed during the submission" line in this boot's log read after the health suite (its 31 runs of xenos-test
+    submit through the hold), HEALTH PASS with the submits counted. P9: k10-attach's refusal (below).
+  - `k10-attach.c` (new): one full-screen attach as root by libxenos' `xenos_fullscreen_attach`, the App GLD's call.
+    It refuses before the attach unless root, XenosGPUFullScreenTest not true and ScreenStatus 0. If the attach were
+    taken (the old path), it detaches at once, before any present; the client's close would detach as well
+    (`clientClose`, `closeScanoutTest`). P9 wants 0xe00002e2 with value 0, the refusal line for its pid, exactly one
+    such line more, no "screen surface attached" line, ScreenStatus 0 after (by its client and by a new one), and
+    the same desktop processes after P9 and the health suite.
+    - K10's refusal is not counted in XenosGPUFullScreenRefusals (it comes before the full-screen path), so P4's zeros
+      stay as in row 233.
+  - G5: `gcc` as fs-test, 0 warnings, two builds the same bytes `9d248225`; links IOKit, CoreFoundation, libSystem
+    only. On the G5 at `~/osx360-build/gpusys/h13/tools/k10-attach`.
+- **Dry runs** from frozen copies (`gpu-work/gpusys-h13-frozen/`: h13-part0.sh `a567250a`, h13-boot.sh `aea62097`,
+  plist-keys.py `a9d987f8`, xbox-health.sh `16dd8795`, each as committed). A fake ssh and a fake desk; the real ssh
+  replaced in PATH by a shim that logs and refuses: 0 real ssh calls.
+  - part 0: 11 of 11 PASS; 5 planted faults, each FAIL (a third differing file, a full-screen key in the new plist,
+    the kexts changed, a copy's MD5, XMF3's version);
+  - the boot reading: 28 of 28 PASS; 11 planted faults, each FAIL (the old path's taken attach 4 FAILs; a refusal for a
+    freed allocation; another pid; two refusal lines; a new Dock; ScreenStatus 1; XenosGPU 0.0.6d11; the key present;
+    no P9 output; HEALTH FAIL; six processors);
+  - a quiet=yes claim and a held desk stop both scripts before any ssh call.
+  - One bug found by the dry run and fixed before the commit: a criterion read `$#` inside `crit`'s eval, which saw
+    crit's own two arguments.
+- **For the lead's staging of `h13`:** `XH13.MKE` `5cf6d9f69d9cab4a0f67a3edf2ee8d93`, 508,544 bytes, at
+  `~/osx360-build/gpusys/h13/XH13.MKE` on the G5 (MD5 read there this morning). Composed from the default's
+  `XL3S.MKE` `e50f827d` with only XenosGPU's executable and plist replaced. The plist is XMF3's (`4011de8d`) with
+  CFBundleVersion 0.0.6d13. Decision 34 on the G5's unpacks: XenosGPU's plist against XMF3's "1 DIFFERENCES",
+  CFBundleVersion 0.0.6d11 to 0.0.6d13, and the personality keys SAME; against XL3S's only CFBundleVersion (0.0.5).
+  Personality keys: XenosGPUCachedReadbackWindowServer, XenosGPUCursorTest, XenosGPUEdramInit, XenosGPUScreen and
+  XenosGPUScreenTest.
+- **Queue row 237:** the criteria in numbers and the scripts' MD5s written in (08:02).
+
+## 2026-12-28, 04:36 to 04:40 (the log's commit 04:40:54): K10's fix (0.0.6d13) beside the race fix, XH13.MKE, row 237 for both (decision 90)
+
+- **Decision 90 (04:36):** the candidate `2a816ca` stays as it is. K10's fix is a commit of its own on
+  `gpusys/submit-free-race`, with a host test if the path can be reached on the host, a clean G5 build and the imports
+  compared, and row 237 brought up to it: one boot, one kext changed, both fixes.
+- **`fb77fd1` (0.0.6d13, pushed):** `XenosGPUClient::screen` now asks `xenosFullScreenAttachRoute` (`XenosFullScreen.h`).
+  - Without the bit: the screen surface's attach, as always.
+  - The bit with `XenosGPUFullScreenTest`: the full screen's.
+  - The bit without the key: refused with kIOReturnNotPermitted and the line "full screen attach refused for pid N:
+    XenosGPUFullScreenTest is not true" (at most 20 a boot, with the other refusals).
+  - Every attach without the bit passes 0 (WindowServer's, the desktop GLD's at `xenos_gpu_exec.c:728`, xenos-test's
+    at `:1106`); only libxenos' `xenos_fullscreen_attach` and the App GLD set it.
+- **Host:** test-full-screen 100 checks, 0 failed (3 new). test-submit-hold 73 and test-fs-frame 21 (C, includes the
+  header): PASS.
+- **G5:** two clean builds (`k10-src`, `k10b-src`, KEXT_VERSION 0.0.6d13): exit 0, 0 warnings, the same bytes.
+  - Executable `52d245d9a523cf6b4b2f84760fd1e250`, 362,368 bytes. Plist `b4afa961`, which differs from 0.0.6d11's only
+    in the version.
+  - Imports 418, the same set as 0.0.6d11 and 0.0.6d12. No 64-bit division, no weak symbol, the same sections.
+- **XH13.MKE** `5cf6d9f69d9cab4a0f67a3edf2ee8d93`, 508,544 bytes, at G5 `~/osx360-build/gpusys/h13/`:
+  - XL3S.MKE with XenosGPU's executable and its plist replaced; the plist is XMF3's with 0.0.6d13 (`fe92916b`). The other
+    9 kexts are byte-identical.
+  - The G5's mkextunpack gives 20 files and 10 executables. Against XL3S and against XMF3, only XenosGPU's two files
+    differ.
+  - The inputs are in `gpu-work/gpusys-h13/`. **XH12.MKE (0.0.6d12 alone) is superseded: not to be staged.**
+- **Row 237** (04:40): the entry is now `h13`, with both fixes. P9 is new: a full-screen attach as root is refused,
+  and the screen surface stays unattached. The step that asks it needs a small tool (fs-test refuses before attaching
+  when the key is absent), written with the scripts `h13-part0.sh` and `h13-boot.sh`.
+- The names H13 and XH13 were free at 04:40: on the stick's list of 12-27 (490 files), in the queue, the desk log,
+  the decisions and the lead's log.
+
+## 2026-12-28, 04:14 to 04:35: the race K3 fixed on `gpusys/submit-free-race` (0.0.6d12), XH12.MKE, queue row 237 (the lead's word of 04:15)
+
+- **The lead's word (04:15):** fix the race of K3 on a branch of its own, cut from `gpusys/main-d11`'s tip (the merge
+  candidate stays `2a816ca`). With it: a host test that fails before and passes after, a clean G5 build, the imports
+  compared, and a queue row proposal. Anything in 0.0.6d11 that bears on gpu's 17.5 fps on `mf2` against 26.7 on `r64`
+  goes into `coordination/notes/gpu.md`. No Xbox, no stick.
+- **The race (K3, 12-27 18:46):**
+  - A submission takes the caller's allocations under the heap lock, then lets the lock go for the check and the
+    drain (up to 100 ms).
+  - It noted its fence on the allocations only after the ring words.
+  - A free (`freeMemory`) or a close (`freeAllMemory`, then the reaper) of another thread in between went through. The
+    batch then reached the GPU with pages that were free or already another client's. This has been so since step 1.4.
+- **The branch** `gpusys/submit-free-race` (pushed), two commits:
+  - **`c177651`:** the bookkeeping moves into the new `XenosGPU/src/XenosSubmitHold.h`, as static inline functions and
+    templates without kernel headers, the way `XenosFullScreen.h` is written. They are the
+    snapshot (now with each region's handle, `_submitHandles`), a hold between the drain and the first ring word that
+    does nothing yet, the note after the ring words, the free's busy rule, the reaper's rule and the fence
+    arithmetic. The kernel calls them in its old order.
+    - The new `XenosGPU/test/test-submit-hold.cpp` runs a free, a free with the pages taken by another client, a
+      close, a close with a mapping still held, and a free of an allocation the batch does not use. It runs each at
+      every point where the submission does not hold the heap lock.
+    - **On this commit: 61 checks, 20 failures (15 batches ran with a freed allocation): FAIL**, as it should before
+      the fix.
+    - G5 clean build `hold1b-src`: exit 0, 0 warnings, executable `74b0e61b`.
+    - A first try did not compile: in the kernel SDK `UInt32` is `unsigned long`, so `UInt32 *` does not match the
+      header's `uint32_t *`. `_submitHandles` is a `uint32_t *` since.
+  - **`32eb3b6` (0.0.6d12):** the hold is now real. Under the heap lock, it notes the fence the batch will write
+    (`_fenceSubmitted + 1`; all fences are taken under the command gate, and none between the hold and the fence) on
+    every allocation the batch uses. It does so only if each one still has the snapshot's handle and owner and is no
+    zombie. Otherwise it holds none, and the batch is refused with kIOReturnNotFound, the lost handle in detail, and
+    the line "refused a batch of N words: allocation H was freed or closed during the submission" (five a boot).
+    Nothing of the batch is written. The note after the ring words only reports the fixed scanout reservation.
+    - **Host:** test-submit-hold **73 checks, 0 failures: PASS.**
+    - Mutants (scratchpad only, not committed): a hold that checks but does not mark gives 12 failures; one that marks
+      but does not check gives 12.
+    - One without the zombie test gives 0 failures: the owner test covers it, since `freeAllMemory` sets the owner to
+      NULL together with the zombie flag.
+    - test-submit-limit 51 and test-full-screen 97: PASS.
+    - **G5:** two clean builds (`hold2-src`, `hold2b-src`, KEXT_VERSION 0.0.6d12): exit 0, 0 warnings, the same bytes.
+      Executable `69b1e9f64273d97129edf5d907148c4b`, 361,936 bytes. Plist `3ca5977f`, which differs from 0.0.6d11's
+      built plist only in the version.
+    - **Imports** 418, the same set as `d11-src`'s 0.0.6d11 (`c6f7879e`). No 64-bit division, no weak or coalesced
+      symbol, the same sections.
+- **XH12.MKE** `451ead20a991ffc2f77efc7ac764dc99`, 508,384 bytes, at G5 `~/osx360-build/gpusys/h12/`:
+  - It is XL3S.MKE (`e50f827d`) with XenosGPU's executable and plist replaced by `mkext_edit.py`; the other 9 kexts are
+    byte-identical.
+  - The plist is XMF3's with CFBundleVersion 0.0.6d12 (`de2c6001`), so the four test keys are absent, as on `mf3`.
+  - The G5's mkextunpack gives 20 files and 10 executables. Against XL3S and against XMF3, only XenosGPU's two files
+    differ.
+  - The inputs and the archive are in `gpu-work/gpusys-h12/` (never committed).
+- **Queue row 237** (proposed, 04:31): one boot of XH12 after row 233 has passed, with criteria P1 to P7 as row 233 and
+  P8 (the health suite's submissions accepted, 0 lines of the hold's refusal).
+  - The boot does not show the race itself: no client of ours frees during its own submission. The host test stays
+    the evidence for the fix.
+  - The scripts `h12-part0.sh` and `h12-boot.sh` (from mf3's) are not written yet.
+- **For gpu** (`coordination/notes/gpu.md`, 04:31):
+  - The kernel agrees with gpu's reading of 04:22. Without `XenosGPUFullScreenTest`, the game's attach takes the
+    screen surface's path, which answers it `e00002e2` (`XenosGPUClient.cpp:99-131`).
+  - On `fo11`'s archive, the App GLD at `bfc31ce` still reads 7,680 words: it reads the size once, before its first
+    attach. To use the 15,360, it must read the size again after each attach and after each end.
+  - The App GLD does not reach the race by the paths read: its frees come after `presentIdle()`.
+- **Not changed:** the merge candidate `2a816ca`, `gpusys/main-d11`, this branch's kernel.
+- **Seen in passing, not fixed (not asked):**
+  - **K9:** an allocation is in the table with its handle and owner from `allocateMemory`'s unlock
+    (`XenosGPU_Memory.cpp:142`) until its zeroing ends (`:155-159`) and `memory` is set (`:172`).
+    - The snapshot takes it, so a batch of another thread of the same client can name pages that are not zeroed yet.
+      They may still hold another client's freed data.
+    - Skipping an allocation whose `memory` is still NULL in `xenosSubmitSnapshot` would close it. The same host model
+      fits a test.
+    - This is read from the code; nothing has shown it.
+  - **K10 (the lead's question, received after 04:33 and answered 04:35, on main's key set):** an attach with bit 0 is meant to be refused without
+    `XenosGPUFullScreenTest`. Risky features stay off by default, and "without it, the attach as before" is the code's
+    own comment (`XenosGPUClient.cpp:99-101`).
+    - But "as before" is the screen surface's attach (`:124-131`), which ignores bit 0. On XL3S, XMF2 and XMF3
+      (`XenosGPUScreenTest` true), it is allowed for an administrator client.
+    - That client then holds the screen surface (`XenosGPU_Flip.cpp:488-515`), and the value it gets is the seed fence,
+      not a back buffer.
+    - The App GLD would take that number as `fsBack` (`xenos_gld_app_gpu.c:427-434`), and libxenos would set its attach
+      mark (`xenos_client.c:43`).
+    - Not reached on `mf2`: the refusal `e00002e2` there shows that the demo's process was no administrator.
+    - So row 236 must run the game as the login user, as on `mf2`. A fix would refuse a bit-0 attach with
+      kIOReturnNotPermitted when the key is absent (one condition in `XenosGPUClient::screen`). It is proposed only,
+      and waits for the lead's word.
+  - The fence `_fenceSubmitted + 1` is 0 after 2^32 fences, and a hold of 0 counts as complete. This was so before
+    as well (`++`). At a thousand fences a second it would take 49 days of uptime.
+
+## 2026-12-27, 19:01: row 233's part 0 on `l3t`: PASS 11 of 11 (the lead's word of 19:00)
+
+- The lead's word: the desk free, the owner at the console and told of two short checks. `mf3-part0.sh --run` from
+  a frozen copy (`gpu-work/gpusys-mf3-frozen`, the script `75759141`, the key tool `a9d987f8`, both as committed).
+- On the default `l3t` (booted 16:00:21, XenosGPU 0.0.5 loaded) under gpusys's claim 19:01:13 to 19:01:34:
+  - the copies by MD5: XMF3 `59b61bd3`, XL3S `e50f827d`, XFO11 `4833e58b`;
+  - Tiger's mkextunpack of the three: exit 0, 20 files each, the names the same, 10 executables;
+  - against XL3S only XenosGPU's executable `c6f7879e` and plist `4011de8d` differ; against XFO11 only the plist;
+  - the link check: "appears to be valid"; the no-load link: exit 0, XenosGPU's symbol file 284,656 bytes;
+  - the plist keys: against XL3S only CFBundleVersion (0.0.5 to 0.0.6d11); against XFO11 the four test keys
+    missing (XenosGPUFullScreenTest, XenosGPUFullScreenUser, XenosGPURing64K, XenosGPUSubmitWordsFullScreenOnly);
+    no full-screen, ring or submission key in the new plist;
+  - the project's 9 loaded kexts the same before and after.
+- **11 of 11 PASS.** Released "nothing loaded or unloaded; no GPU client opened; /tmp/osx360-gpusys-mf3check
+  removed". Results: `gpu-work/gpusys-mf3-part0/` (never committed).
+
+## 2026-12-27, 18:46 to 18:53: the kernel's side of a misbehaving or dying full-screen client (code read, the lead's word)
+
+- **The order** (the lead, 18:46, after the owner's words of 18:45:31 in the desk log): read XenosGPU's client paths
+  against a misbehaving or dying full-screen client, for the review's finding 4 (`coordination/notes/gpu.md` from
+  line 1257: the App GLD never detaches; the kernel's 3 s watchdog is the way back). Findings with file and line,
+  fixes only as proposals. Read on `gpusys/a1-submit-words` (XenosGPU 0.0.6d11, the same `XenosGPU/` as
+  `gpusys/main-d11`); the GLD's lines are `origin/gpu/xenos-driver` `8b1a4f0`. Nothing changed, nothing run.
+- **K1, the answer to finding 4: the kernel's quick way back exists and is measured; the GLD does not call it.**
+  `xenos_fullscreen_detach` (`libxenos/xenos_client.c:172-174`) goes through `XenosGPUClient::screen`
+  (`XenosGPUClient.cpp:124-132`: no privilege beyond being the owner) to the full screen's detach
+  (`XenosGPU_Flip.cpp:447-451`) and `fullScreenEnd` (`XenosGPU_FullScreen.cpp:195-203`). The desktop was back 33.6 to
+  34.2 ms after a detach (fs-test `short` and `long`, rows 173, 176 and 228) and 33.3 to 34.2 ms after SIGKILL (10 of
+  10, row 173), against 3,016.9 ms by the watchdog (row 173 P2). In the play row (176 on `ft6`) all five of the
+  game's attaches ended by the watchdog, each a picture standing for about 3 s. **Proposal (gpu's files):** the GLD
+  calls `xenos_fullscreen_detach` at each way back to Apple's renderer while attached (the three places of finding 4)
+  and when its context ends. An attach right after it answers busy until the way back is done (about 34 ms;
+  `XenosGPU_FullScreen.cpp:52`). No kernel change; the hardware test exists (fs-test `short`).
+- **K2, the watchdog** (`XenosGPU_FullScreen.cpp:60-61, 252-256`; `XenosFullScreen.h:32-34, 244`): 3,000 ms without an
+  accepted present (key `XenosGPUFullScreenWatchdogMS`, clamped to 500..30,000). Busy, bad-fence and not-permitted
+  presents do not count (`XenosFullScreen.h:209-223`). A client that keeps presenting a fence already completed keeps
+  the screen without drawing (`:215` accepts any fence up to the last submitted): by design, ended only by its
+  detach or close. A stopped or hung client: the watchdog. A shorter watchdog would shorten K1's stand but end
+  attaches in slow stretches (loads); the longest gap between two presents of a game is not measured. **Proposal:**
+  count the longest gap between two accepted presents of an attach in `XenosFullScreen::present` (one compare) and
+  print it in the off line; host test in `test-full-screen.cpp`. Then the watchdog can be chosen by a number.
+- **K3, a race, there since step 1.4 (not new in 0.0.6d11): a free or a close is not ordered against a submit.** The
+  submit runs in the gate (`XenosGPU_Submit.cpp:289`), reads the client's regions under the heap lock (`:159-168`),
+  waits up to 100 ms for a drained ring (`:205-213`), writes the ring (`:215-247`), and only then marks the regions'
+  last use (`:249-258`). `freeMemory` (`XenosGPU_Memory.cpp:183-215`, from `XenosGPUClient::release`,
+  `XenosGPUClient.cpp:189-191`) and `freeAllMemory` (`XenosGPU_Memory.cpp:220-236`, from `clientClose`,
+  `XenosGPUClient.cpp:54`) take only the heap lock. An allocation that another thread of the same client unmaps and
+  frees between `:168` and `:250` passes the fence test with its old last use; its pages go back to the heap (and may
+  go to another client) while the queued batch reads or writes them. Needs two threads of one client; the drain wait
+  makes the window up to 100 ms. The App GLD frees and grows its picture and texture memory
+  (`xenos_gld_app_gpu.c:336, 342, 353`) while a player thread may submit (`raster pipeline` or `pair`): whether its
+  drain orders the two is gpu's code. Whether a dying process's close can overlap its own submit: not known (xnu's
+  order of task termination was not read). **Proposal:** in `submitActionBody`, after the drain wait and before the
+  first ring word, one heap-locked section that checks each used region's slot still holds the same handle and
+  owner (else kIOReturnNotFound, nothing written) and sets its last use to the sequence this batch takes
+  (`_fenceSubmitted + 1`; the gate keeps any other fence out until `:234`). Host test: the check-and-mark as an inline
+  function over a slot table (as `XenosSubmitLimit.h`): unchanged, marked; freed in between, refused; reused by
+  another owner, refused. The race itself only on hardware (a two-thread fs-test mode).
+- **K4, my libxenos (0.0.6d11): the attach mark can outlive the attach.** The kernel's status is one for all clients
+  (`XenosGPU_Flip.cpp:443-445`): 1 or 2 while anyone holds the screen surface, also during the way back until
+  `flipOff` (at most 200 ms, `XenosFullScreen.h:35`). libxenos clears the mark only on a status of 0, a detach or a
+  not-permitted present (`xenos_client.c:40-58, 211-218`). So a large submit refused during the way back keeps the
+  mark (one more refusal follows), and while another client holds the screen (`XenosGPUScreen` is true in the
+  default's plist: WindowServer may attach the screen surface) every batch of this client above 7,680 is refused,
+  each with a status call. Reached today: no. The GLD reads `xenos_submit_words` once at open, before any attach
+  (`xenos_gld_app_gpu.c:329-330`), and decision 87 clamps it to 7,680. **Proposal:** in `xenos_submit`, after
+  kIOReturnBadArgument with reason 0 for a size above the plain number, clear the mark when the call's other reason-0
+  causes are ruled out on the client's side (offset a multiple of 4, offset + 4 x words within the buffer): then
+  the size alone was refused, so this client is not attached. Host test: cases in `test-client-words.c`.
+- **K5, for the review's finding 8: while attached, every batch between two of the client's own takes a fence.**
+  `present()` hands each tick to `fullScreenTick` (`XenosGPU.cpp:442-445`), so the desktop's present (no fence,
+  `:460-466`) and `pointerTick` do not run; stale and lift answer unsupported (`XenosGPU_Flip.cpp:464-466`); a hold's
+  end writes no ring words (`XenosGPU_Pointer.cpp`, `holdEnd`). The way back's record takes a fence
+  (`XenosGPU_FullScreen.cpp:214`, `XenosGPU_Debug.cpp:92-98`), and so does every other client's submit
+  (`XenosGPU_Submit.cpp:234`). So the GLD's fence-gap guard sees every batch between two pieces of a frame; "the
+  kernel's own present between two pieces" does not happen while attached. Not read: the debug client's operations
+  (a test tool; `injectHang` writes with a fence).
+- **K6, what a second client sees while one is attached.** Its attach: busy (`XenosGPU_FullScreen.cpp:52`;
+  `XenosGPU_Flip.cpp:490` for the screen surface). Its present: not permitted (`XenosGPU_Flip.cpp:464-466`); stale and
+  lift: unsupported; detach: not permitted (`:448`). Its submits go into the one FIFO between the attached client's,
+  at most 7,680 words with the key (`XenosGPU_Submit.cpp:118-127`), and the address check gives it neither scanout
+  buffer (`:171-182` add them only for the owner). Its fence waits as before. The status tells it the screen is
+  attached (1 or 2), not by whom. After an end the old owner gets the same: in the play row the GLD's next batch drew
+  into the old buffer and was refused by the address check (reason 7 at word 198, four times): the screen's guard
+  after the end is measured.
+- **K7, a dying client.** `clientClose` (`XenosGPUClient.cpp:52-61`) runs the gated close (`XenosGPU_Flip.cpp:344-370`):
+  the way back starts; a present sleeping in the gate wakes and answers aborted (`XenosGPU_FullScreen.cpp:139-141,
+  199`); its sleeps are interruptible (`:147`, `XenosGPU_Debug.cpp:191`); a submit in its drain wait ends within
+  100 ms. Its allocations become zombies until their fences and mappings are gone (`XenosGPU_Memory.cpp:220-256`). The
+  way back records only on a drained ring (`XenosFullScreen.h:241`) and starts with a wait for idle
+  (`XenosGPU_FullScreen.cpp:207-208`), so the client's last batch finishes before the desktop is drawn; a batch whose
+  read pointer stands still 2 s is a hang (`:226-236`): the GPU is lost for the boot and the CPU refresh comes back
+  (`XenosGPU.cpp:402-424`). Minor, there before: once the attach has ended, the client's fence waits sleep with
+  `IOSleep(1)` again (`XenosGPU_Debug.cpp:145`), uninterruptible, up to the wait's limit (at most 10 s), and a kill
+  waits that out.
+- **K8, the gate during a submit's drain wait:** up to 100 ms of `IODelay(10)` polls in the gate
+  (`XenosGPU_Submit.cpp:205-213`); the tick, the watchdog, flips and closes wait behind it. Measured: 0 waited and 0
+  busy in the game's 24,005 submits of the play row.
+- **For the merge of 0.0.6d11:** nothing here is new in 0.0.6d11 or blocks it; K3 and K4 are proposals for a later
+  version, K1 is gpu's.
+
+## 2026-12-27, 18:20 to 18:23: the burst: `gs1-part0.sh`'s ioreg check fixed (host only)
+
+- The lead's word after the merge branch ("At 18:20 then your other item (the ioreg fix), by the burst's
+  rules"). The 5-hour window read 0 % right after 18:20:12 (its reset).
+- **The fault** (found 12-15, part 0 of gs1): `ioreg -r -c XenosGPU -l -d 1` printed Tiger's usage text (Tiger's
+  `ioreg` has no `-r` and no `-d`), so 0.6's ioreg half counted 0 lines whatever the registry held: a criterion that
+  could not fail. And Tiger's `ioreg -c XenosGPU -l` stops at the IODTNVRAM entry before XenosGPU (gpu 2026-12-13;
+  part 1, 2026-12-15), so no ioreg form can carry the criterion.
+- **The fix:** 0.6 rests on `gs1-submit --property`'s own registry read: `XenosGPUSubmitWords absent` exactly (the
+  tool prints `absent: no XenosGPU service` when XenosGPU itself is missing) and exit 2. The refusal criterion keeps
+  only the refusal lines. `ioreg -c XenosGPU -l` runs once as a note (exit, lines, XenosGPU objects, property lines,
+  stops, usage lines), printed under the criteria; no word of its output is in the checked lines, so 0.3/0.4's
+  search for "error" cannot catch it. Still 11 criteria.
+- **Search:** only `gs1-part0.sh` had the `-r`/`-d` form in `XenosGPU/test` and `XenosAccel/test` (between 18:20 and
+  18:21); `fo11-steps.sh`'s `ioreg -p IODeviceTree -w0 -n chosen` is Tiger's form and read the boot kind in row 228.
+- **Dry run behind fakes** (the canned answer is part 0's real answer of 12-15 with the ioreg lines replaced):
+  - the good answer: 11 of 11, PASS, the note printed; 0 unexpected calls; desk status, claim, release;
+  - the remote script holds the new form once and the `-r`/`-d` form 0 times;
+  - planted faults: XenosGPU missing (`absent: no XenosGPU service`), the property present (`= 7680`, exit 0), and
+    exit 0 alone: each 0.6 FAIL, the script's exit 1, released;
+  - the note with a property line, and no note at all: PASS (the note is not a criterion; "ioreg note: none");
+  - the two new remote lines run against a canned `ioreg` (XenosGPU, the property, the IODTNVRAM stop): one note
+    line, 0 words that 0.3/0.4 would catch.
+- The heading of 12-15's question (c), second part, said "18:40 to 18:37". Its commit `aa5fe41` is from 18:37:14;
+  its start is not recorded. The heading now says so.
+- **The lead's word after its check of `gpusys/main-d11` (7858c17 checked: privacy 0, my files only, no keys in the
+  plist, XMF3 against XL3S only XenosGPU, 0 imports added):** the log's one line naming the second game (line 600 in
+  main, in decision 67's entry: the owner's install before XFT6's no-load check) reworded to "the second game", a
+  forward fix: `2a816ca` on `gpusys/main-d11` (its new tip) and `406860c` here. Both subjects say "row 205's entry" by
+  my mistake: it is decision 67's entry. No other line names the game (a search of both branches and of main).
+
 ## 2026-12-27, 16:09 to 16:24: the merge branch `gpusys/main-d11`, XMF3.MKE, queue row 233 (the lead's word)
 
 - **The order:** the lead's word (not the owner's) after row 228: the merge branch now, from main `38a5f09` with only
@@ -961,7 +1590,7 @@ The lead's GO of 18:36 (decision 59). Commit `6c29764`. Host lane only; nothing 
 - **Queue row 176** (entry `ft4`, `FT4.ELF` = `L3T.ELF` with `XL3S.MKE` changed to `XFT4.MKE`): WRITTEN, NOT STAGED.
   Part 0 is not run yet (the Xbox is `gpu`'s for the evening and the night).
 
-## 2026-12-15, 18:40 to 18:37: question (c), second part: a public ATI dump; what the published source decides
+## 2026-12-15, to 18:37 (its commit aa5fe41 at 18:37:14; the start not recorded): question (c), second part: a public ATI dump; what the published source decides
 
 - **A public ATI dump** (`johannes.sipsolutions.net/PowerBook/ioreg/`, read through the web reader, nothing saved):
   - The machine is a PowerBook5,6 (ATI RV360, Radeon 9600); its line reads "IOKit Component Version 7.8 … Dec 22 2004".
@@ -1588,16 +2217,28 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Row 228 PASSED on `fo11`. The merge branch `gpusys/main-d11` and its main candidate XMF3.MKE (`59b61bd3`) are built;
-queue row 233 proposes one boot of it.
+Main is 9b987d1 (0.0.6d11 merged at 08:26, the App GLD path at 10:24). Row 233 passed on `mf3`; rows 237 and 241
+passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for about seven hours.
 
-1. **Waiting:** the lead checks `gpusys/main-d11` and asks the owner for row 233's boot and, after it passes, the merge.
-2. **Row 233, on the lead's word:** `mf3-part0.sh --run` on `l3t` under my claim first; after the start
-   `mf3-boot.sh --run`. Each from a frozen copy.
-3. **At 18:20 (the burst):** the ioreg fix in `gs1-part0.sh` (below), host only.
-4. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build.
+1. **Waiting for the boots (this evening at the earliest, the owner's go each):** after the `h13` boot, row 237's
+   reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
+   decides on its numbers). After row 237 has passed and the
+   `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). 0.0.6d12 to 0.0.6d14 are in main (`f6f902e`). gpusys/pp2-scripts `7477337`
+   (the pp2 script fixes) waits for the lead. This log branch takes main only once the lead says how (gpu's conflicts). After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
+2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
+   superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
+   lead's word.
+3. **Present priority** (`gpusys/present-priority` 96cff20, XenosGPU 0.0.6d14, XPP2.MKE `fb8df222`, K = 2): the key is
+   judged by decision 98: part 1's P10 against the control on the `h13` boot (`pp2-control.sh` after row 237's PASS,
+   from `gpu-work/gpusys-pp2-frozen/`), then `pp2-judge.sh` after the pp2 run; part 2 (gpu's) only for harm. The key
+   is a main candidate only on HELPS with part 2's no harm. A windowed limit above 7,680 needs it first.
+4. **The lead's open piece of 18:46 on 12-27:** a queue row for a night on `fo11`'s archive (0.0.6d11 with both keys),
+   with what must hold before the keys can be on in the default's archive. Host and G5 only, stop above 65 % of the
+   5-hour window.
+5. **gpu's part:** the re-read of XenosGPUSubmitWordsFullScreen after the attach comes with gpu's next GLD build. b1 and
+   b2 of the third review (decision 94) are gpu's, after the merge.
+6. Seen, not fixed: the fence number wraps at 2^32.
 
-Also open: fix `gs1-part0.sh`'s ioreg line for any repeat of part 0. Tiger's ioreg has no `-r` or `-d`, and it stops at
-the IODTNVRAM entry before XenosGPU anyway: rely on the tool's own registry read (fs-props now does it for row 176).
-For any repeat of row 170: a count of clients by type, or a larger `XenosAccelLogLines`. The heading "18:40 to 18:37"
-of question (c)'s second part has its times wrong; the right ones are not recorded.
+Also open: for any repeat of row 170, a count of clients by type, or a larger `XenosAccelLogLines`.
