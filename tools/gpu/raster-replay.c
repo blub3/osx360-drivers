@@ -158,6 +158,9 @@ static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
            R->textures == endTextures && R->textureBytes == endTextureBytes ? " (the same)" : " (DIFFER)");
   }
   endAt = t1;
+  if (R->reason != XR_OK && play == 0)                /* r53d: which drawing refused it, and for XR_NO_CLEAR which check */
+    printf("refused at drawing %u, reason %u, the no-clear check %u (1 stencil, 2 depth, 3 a part's depth, 4 background, 5 end)\n",
+           R->refusedAt, (unsigned)R->reason, R->noClearAt);
   if (R->reason != XR_OK) { if (play == 0) printf("the frame was refused: no build\n"); return; }
   if (play > 0 && callsOnly) return;               /* RASTER_REPLAY_CALLS_ONLY=1: the build once, then the calls alone */
   if (startCounted) xenos_raster_start_bands(R, partWords, (uint32_t)startCounted); else R->bands = 0;   /* r50: RASTER_REPLAY_START=N, the hint */
@@ -343,6 +346,14 @@ int main(int argc, char **argv) {
       for (k = 0; k < c->arg; k++) c->list[k] = getBytes(kVertexBytes);
     }
     c->answer = get32();
+  }
+  {                                                  /* r53d: RASTER_REPLAY_LIST=N: the first N calls as recorded */
+    const char *l = getenv("RASTER_REPLAY_LIST");
+    const uint32_t n = l != NULL ? (uint32_t)atoi(l) : 0;
+    for (k = 0; k < calls && k < n; k++)
+      printf("call %u: %c slot %u %s %u, depth test %u, scissor %u (%u %u %u %u), recorded answer %u\n", k, (int)call[k].type,
+             call[k].slot, call[k].type == 'C' ? "mask" : "vertices", call[k].arg, call[k].s.depthTest, call[k].s.scissorOn,
+             call[k].s.scissorX, call[k].s.scissorY, call[k].s.scissorW, call[k].s.scissorH, call[k].answer);
   }
   printf("recording: frame %u, %ux%u, %u calls, picture %u; settings mip %d shared %d keep %d blocks %d margin %u limit %u border %d %08x; part %u words\n",
          frame, width, height, calls, pictured, xenos_raster_mip_gpu, xenos_raster_rgb_shared, xenos_raster_keep_constants,
