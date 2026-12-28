@@ -713,6 +713,15 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-28: K's runner and its dry run (row 235; 04:19 to 04:27 by `date`; host only)
+
+- **The runner:** `session-baseline/2026-12-28-k/next14.sh` (`4cba274e`), `next13.sh` with the move left out. At five up it records `devirq show` (K0), and D1b and D2 judge PIR 0 as the device PIR. D1c is not asked, and the way back reads the state. The frozen copies are beside it.
+- **Dry run** (`session-baseline/2026-12-28-kdry/`): hang (HANG, exit 3), pass (2 min: GO, END, the way back, HEALTH PASS), a refused check (NO GO, no storm). No case sent `devirq 3` or `devirq 0`.
+- **Two faults of the kit, both fixed on the way:**
+  - the fake ssh named I2's folder;
+  - the fake's `boot` state never raised PIR 0's count. It now rises 10 a second from the boot, in K's kit only: `sample26.c` and `bin/ssh` there.
+- **The command** is in row 235. K runs only on the owner's own words for the five.
+
 ## 2026-12-28: I2 hung after 249.7 minutes (the reading from this computer's record only; 04:14 to 04:16 by `date`; no look at the Xbox)
 
 [r] read in `session-baseline/2026-12-14-i2/I2/` (`obs.txt`, `OUT/run.log`, `ping.log`, `kw.log`, `fires.log`, `rec-live.txt`); [i] inferred.
