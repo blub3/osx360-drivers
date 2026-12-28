@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
+**12:41 (2026-12-28): the lead's pairs reading checked (entry below): it fits with the marks, but a Tiger-thread count and a core-0 reading fit too; `o1n` (o1p without the observer) proposed as the separating run, after row 242's photo.** **12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
 
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
 
@@ -734,6 +734,16 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: the lead's pairs reading checked against every run (host only; written 12:41 by `date`; the lead's job of 12:28)
+
+- **With the marks nothing contradicts it:** one Tiger pair 823.2 min clean (T9, T10, T12a, T12b, D24f); two pairs 8 of 8 hung (T11 4.6, D24a 33.7, Kc 58.1, D24s 316.3, D24n 279.4, E47 113.3, I2 249.7, o1p 80.0). D24n's heading here says 279.9; its text and rule 12 say 279.4.
+- **Without the marks the pair count alone does not carry it:** 0,1 alone ran clean (20 storm and 120 slow min: 1.1 % at 0,1,2's rates), 0,2 and 0,2,4 never hung (0,2,4's 440 storm min: about 1e-24 at 0,1,2's mean of 8.02). So the smallest set that hung is a Tiger pair plus Tiger on another core.
+- **No run had an idle thread** [read]: every thread outside Tiger runs XenonSMP's park loop (0x60, mailbox 0xF80 + PIR × 4) or the observer from inside it, at low priority, in real mode with EE off. Counting the observer as a busy sibling moves 0,2,3,5's 643.2 min into the two-busy-cores class (with D24s: 1 hang in 959.5 min). The table then equals the Tiger-thread count with the marks (3: 0 in 180; 4: 1 in 959.5; 5: 7 in 818.8).
+- **What the counts carry:** at a shared rate, the 823.2 one-pair minutes clean have a chance of 0.30 % (all two-pair runs, mean 141.9), 0.024 % (plain, 98.5), 7e-12 (the five's plain 32.1). Not separated: pairs against processor count (four against four, 13 %), the layout, and the observer.
+- **Three readings fit after o1p:** A (Tiger pairs), B (core 0's two threads out of the park loop, PIR 1 as Tiger or the observer), and a Tiger-thread count (with the marks only).
+- **The separating run proposed, `o1n`:** o1p's five without the observer (PIR 1 in the park loop). 420 min clean has a chance of 1.4 % under A (pooled plain), 0.5 % at o1p's 80.0; under B core 0 is single as in 0,2,3,5 (683 clean min, mean above 228 at 95 %). The lead's 0,1,2,4 separates poorly: 26.5 % clean in 420 min under B, and A expects clean too. Cost: no code; a plist without `XenonHangWatchObserver`, an ELF from `firmware`, next20 without the observer checks; no lock word after a hang. The choice between 243, 245 and o1n waits for row 242's holder.
+- **Reading proposed:** the handbook's L2 snoop and NCU parts (local text), the unread 57 % of the Linux Xenon patch (local), the observer's real-mode storage attributes; then Linux's `hash_native.c` and Cell Book III on the web, by the rule.
 
 ## 2026-12-28: o1p (row 242) HUNG after 80.0 min, void as written (written 12:28 by `date`)
 
