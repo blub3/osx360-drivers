@@ -10,7 +10,7 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-28, 04:36 to 04:41: K10's fix (0.0.6d13) beside the race fix, XH13.MKE, row 237 for both (decision 90)
+## 2026-12-28, 04:36 to 04:40 (the log's commit 04:40:54): K10's fix (0.0.6d13) beside the race fix, XH13.MKE, row 237 for both (decision 90)
 
 - **Decision 90 (04:36):** the candidate `2a816ca` stays as it is. K10's fix is a commit of its own on
   `gpusys/submit-free-race`, with a host test if the path can be reached on the host, a clean G5 build and the imports
