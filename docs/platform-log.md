@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**06:58 (2026-12-28): Kc RUNS** (GO 06:57:40, five up 06:56:49, to 08:57:40; entry below). After a hang: nothing on the Xbox until the owner's photos and power cycle.
+
 **06:49 (2026-12-28): K's next attempt prepared** (Kc on this boot by 08:35, Kf on a fresh boot), dry runs passed. It waits for the owner's own words (entry below).
 
 **06:39 (2026-12-28): K and Kb NO GO; row 235 ends without a run.** Kb failed D0 (refused 1, left by K's end path). The Xbox is released on one processor. A next K needs a fresh boot and the owner's words (entry below).
@@ -718,6 +720,19 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: Kc GO at 06:57:40 (the third attempt of K, row 235; written 06:58 by `date`)
+
+- **The words:** the owner's 06:50:46 "Yes it may run" (in the desk log) and the lead's word of 06:51, for the kit in `kc.MD5SUMS`; all six checksums matched at 06:51.
+- **The start:** claimed quiet. `pick-r3.sh` at 06:51:16 picked `r3-start-k.sh`, since the boot lines are still lost. The announcement, 5 s, and the start at 06:51:40.
+- **The checks, all passed:**
+  - O6, O4, O1 (`NO_ARM=1`), O2 (ratio 1.002);
+  - D0: K's refused 1 accepted and named, device PIR 0, handled 199,288;
+  - H1: the start at most 133 s after the boot, 1,497 checks at 06:54:00; H3 to H6;
+  - five up at 06:56:49;
+  - O3, K0 (no move), D1b (PIR 0 took 3,587 in 30 s, every other PIR 0), D2 (HEALTH PASS, hang watch fires 0).
+- **GO 06:57:40:** the storm until 08:57:40. K1's 120 min from five up run to 08:56:49.
+- **A note:** `ScreenSaverEngine` runs (pid 855), and O2's medians were 7.83 s against 1.64 s in Kb. O2 judges only the ratio; the screen saver is left running, as in row 202.
 
 ## 2026-12-28: K's next attempt prepared, for this boot (Kc) and a fresh one (Kf) (06:41 to 06:49 by `date`; host only)
 
