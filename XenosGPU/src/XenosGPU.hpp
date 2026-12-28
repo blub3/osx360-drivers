@@ -220,6 +220,8 @@ private:
   UInt32                    _presentMS;
   UInt32                    _busyTicks;
   UInt32                    _busyRun;
+  UInt32                    _presentPriority;      // 0.0.6d14: K of XenosGPUPresentPriority, 0 off (XenosPresentPriority.h)
+  UInt32                    _priorityPresents;     // 0.0.6d14: the desktop presents drawn by a submission this boot
   bool                      _stallLogged;
 
   // Hang detection: the ring read pointer standing still for kHangMS while work is queued, measured
@@ -417,6 +419,7 @@ private:
   // XenosGPU.cpp
   void present(IOTimerEventSource *sender);
   void recordPresent(void);
+  void presentDesktop(void);                        // 0.0.6d14: the timer's present on a drained ring, also for a submission
   IOReturn callPlatform(const char *function);
 };
 

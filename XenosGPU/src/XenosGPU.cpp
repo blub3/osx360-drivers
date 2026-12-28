@@ -9,6 +9,7 @@
 #include "XenosGPUDebugClient.hpp"
 #include "XenosGPUClient.hpp"
 #include "XenosSubmitLimit.h"
+#include "XenosPresentPriority.h"
 
 OSDefineMetaClassAndStructors(XenosGPU, IOService);
 
@@ -95,6 +96,7 @@ bool XenosGPU::start(IOService *provider) {
   _displayStateWords = _submitLimit = 0;
   _presenting = _platformStopped = false;
   _frames = _busyTicks = _busyRun = 0;
+  _presentPriority = _priorityPresents = 0;
   _stallLogged = false;
   _gpuLost = false;
   _displayTimer = NULL;
@@ -149,6 +151,12 @@ bool XenosGPU::start(IOService *provider) {
     return false;
   }
   _presentMS = (getProperty("XenosGPUSlowPresent") == kOSBooleanTrue) ? 50 : kPresentIntervalMS;
+  {
+    // 0.0.6d14: present priority (XenosPresentPriority.h), off unless the personality key is a number from 1 to 10.
+    OSObject *key = getProperty("XenosGPUPresentPriority");
+    OSNumber *number = OSDynamicCast(OSNumber, key);
+    _presentPriority = xenosPresentPriorityTicks(key != NULL, number != NULL, number != NULL ? number->unsigned32BitValue() : 0);
+  }
   IOLog("XenosGPU: start (step 1.6: GPU presentation every %lu ms, debug client, fences, GPU memory, command submission, "
         "hang detection, page flips off)\n",
         (unsigned long)_presentMS);
@@ -251,6 +259,11 @@ bool XenosGPU::start(IOService *provider) {
                (unsigned long)_submitLimit, (unsigned long)_displayStateWords);
     }
     startLine(line);   // kept for frame 50
+    if (_presentPriority != 0) {   // 0.0.6d14
+      snprintf(line, sizeof(line), "present priority: a submission draws the desktop's present first when the timer is "
+               "%lu busy ticks behind (XenosGPUPresentPriority)", (unsigned long)_presentPriority);
+      startLine(line);
+    }
   }
   pointerFind();                     // B-02: the framebuffer whose shared cursor memory the pointer watch reads
   registerService();
@@ -435,6 +448,38 @@ void XenosGPU::recordPresent(void) {
   ring((3 << 16) | drawInitiator(DI_PT_RECTLIST, DI_SRC_SEL_AUTO_INDEX, INDEX_SIZE_IGN, IGNORE_VISIBILITY));
 }
 
+// The desktop's present on a drained ring: the timer's (present) and, with XenosGPUPresentPriority (0.0.6d14), a
+// submission's when the timer has fallen behind (XenosGPU_Submit.cpp, XenosPresentPriority.h). Under the gate.
+void XenosGPU::presentDesktop(void) {
+  if (_flipTargetDirty) {
+    ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
+    _flipTargetDirty = false;
+  }
+  recordPresent();
+  if (_screenAttached || _pointerWatching) pointerTick();   // B-02: the pointer into the screen surface
+  submit();
+  _frames++;
+  if ((_frames & 31) == 0) {
+    reapZombies();
+  }
+  if (_frames == 30) {
+    relogLoadDump();   // b20: the dump at load, lost to the 4 KiB message buffer at the start
+  }
+  if (_frames == 50 && _edramInit) {
+    relogEdram("again at frame 50");   // the training's lines, lost to the 4 KiB message buffer at the start
+  }
+  if (_frames == 50) {
+    // b21: the start's own lines, lost twice on 12-07. After the training's, so they are the newest lines
+    // when the harness reads the kernel buffer about 1 s after the load (frame 50 is about 0.75 s in).
+    relogStart("again at frame 50");
+  }
+  if (_frames == 100) {
+    dumpRegisters("after 100 presents");   // roadmap E-05: the state at four moments
+  }
+  _stallLogged = false;
+  _lastReadPtr = 0xFFFFFFFF;   // the next busy tick starts a new standstill measurement
+}
+
 void XenosGPU::present(IOTimerEventSource *sender) {
   if (!_presenting) {
     return;
@@ -460,33 +505,7 @@ void XenosGPU::present(IOTimerEventSource *sender) {
     // Keep resolving the live desktop into its original off-screen buffer during the test.
   }
   if (ringDrained()) {
-    if (_flipTargetDirty) {
-      ringConstant(REG_A2XX_RB_COPY_DEST_BASE, _scanoutPhys);
-      _flipTargetDirty = false;
-    }
-    recordPresent();
-    if (_screenAttached || _pointerWatching) pointerTick();   // B-02: the pointer into the screen surface
-    submit();
-    _frames++;
-    if ((_frames & 31) == 0) {
-      reapZombies();
-    }
-    if (_frames == 30) {
-      relogLoadDump();   // b20: the dump at load, lost to the 4 KiB message buffer at the start
-    }
-    if (_frames == 50 && _edramInit) {
-      relogEdram("again at frame 50");   // the training's lines, lost to the 4 KiB message buffer at the start
-    }
-    if (_frames == 50) {
-      // b21: the start's own lines, lost twice on 12-07. After the training's, so they are the newest lines
-      // when the harness reads the kernel buffer about 1 s after the load (frame 50 is about 0.75 s in).
-      relogStart("again at frame 50");
-    }
-    if (_frames == 100) {
-      dumpRegisters("after 100 presents");   // roadmap E-05: the state at four moments
-    }
-    _stallLogged = false;
-    _lastReadPtr = 0xFFFFFFFF;   // the next busy tick starts a new standstill measurement
+    presentDesktop();
   } else {
     _busyTicks++;
     UInt32 readPtr = readReg(kXenosRegCpRbReadPtr), now = timeBase();
