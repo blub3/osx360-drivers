@@ -80,6 +80,19 @@ Newest first. Clock times from `date`.
     - Skipping an allocation whose `memory` is still NULL in `xenosSubmitSnapshot` would close it. The same host model
       fits a test.
     - This is read from the code; nothing has shown it.
+  - **K10 (the lead's question of 04:3x, on main's key set):** an attach with bit 0 is meant to be refused without
+    `XenosGPUFullScreenTest`. Risky features stay off by default, and "without it, the attach as before" is the code's
+    own comment (`XenosGPUClient.cpp:99-101`).
+    - But "as before" is the screen surface's attach (`:124-131`), which ignores bit 0. On XL3S, XMF2 and XMF3
+      (`XenosGPUScreenTest` true), it is allowed for an administrator client.
+    - That client then holds the screen surface (`XenosGPU_Flip.cpp:488-515`), and the value it gets is the seed fence,
+      not a back buffer.
+    - The App GLD would take that number as `fsBack` (`xenos_gld_app_gpu.c:427-434`), and libxenos would set its attach
+      mark (`xenos_client.c:43`).
+    - Not reached on `mf2`: the refusal `e00002e2` there shows that the demo's process was no administrator.
+    - So row 236 must run the game as the login user, as on `mf2`. A fix would refuse a bit-0 attach with
+      kIOReturnNotPermitted when the key is absent (one condition in `XenosGPUClient::screen`). It is proposed only,
+      and waits for the lead's word.
   - The fence `_fenceSubmitted + 1` is 0 after 2^32 fences, and a hold of 0 counts as complete. This was so before
     as well (`++`). At a thousand fences a second it would take 49 days of uptime.
 
