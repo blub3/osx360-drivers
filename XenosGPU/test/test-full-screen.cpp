@@ -6,6 +6,7 @@
  * base's wrap; the way back in one step (the second buffer shown) and in two (the desktop's buffer shown), waiting for a
  * drained ring and for each fence; the forced end after the limit; the compare's three answers; the longest wait for a
  * blank. The kernel's own glue (XenosGPU_FullScreen.cpp) is checked by the G5's build and on the Xbox.
+ * 0.0.6d9: the end mark of the refusal log; the time base's milliseconds (the fence wait's limit), also across the wrap.
  */
 #include "../src/XenosFullScreen.h"
 #include <stdio.h>
@@ -208,6 +209,16 @@ int main() {
   check(!strcmp(xenosFullScreenRefusalText(kXenosCallWait, 0xe00002bcu, 0), "another answer") &&
         !strcmp(xenosFullScreenRefusalText(9, 0xe00002d5u, 0), "another answer"), "refusal: anything else named so");
   check(kXenosFullScreenRefusalLogLimit == 8, "refusal: 8 logged per attach");
+
+  // 0.0.6d9: the end mark on every logged refusal; the fence wait's limit by the time base.
+  check(!strcmp(xenosFullScreenEndMark(1), "") && !strcmp(xenosFullScreenEndMark(0), ", after the full screen's end"),
+        "refusal: the end mark only after the end");
+  check(xenosTimeBaseMS(1000, 1000) == 0 && xenosTimeBaseMS(1000, 1000 + 49999) == 0 &&
+        xenosTimeBaseMS(1000, 1000 + 50000) == 1, "time base: 50,000 ticks a millisecond, rounded down");
+  check(xenosTimeBaseMS(1000, 1000 + 10000u * 50000u) == 10000, "time base: the 10 s limit");
+  check(xenosTimeBaseMS(0xFFFFFFFFu - 25000u, 25000u) == 1 &&
+        xenosTimeBaseMS(0xFFFFFFFFu - 4999999u, 0xFFFFFFFFu - 4999999u + 500000000u) == 10000,
+        "time base: right across the 32-bit wrap");
 
   printf("test-full-screen: %u checks, %u failed: %s\n", checks, failures, failures ? "FAIL" : "PASS");
   return failures != 0;

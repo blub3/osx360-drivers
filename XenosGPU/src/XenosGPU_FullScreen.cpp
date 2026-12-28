@@ -172,14 +172,14 @@ void XenosGPU::fullScreenRefusal(void *client, int call, IOReturn answer, UInt32
   _fsRefusalTotal++;
   if (++_fsRefusals > kXenosFullScreenRefusalLogLimit) return;
   if (call == kXenosCallSubmit && answer == kIOReturnBadArgument && reason != 0) {
-    IOLog("XenosGPU: full screen test refusal %lu of attach %lu: %s 0x%08x (%s: reason %lu at word %lu, detail 0x%08lx)\n",
+    IOLog("XenosGPU: full screen test refusal %lu of attach %lu: %s 0x%08x (%s: reason %lu at word %lu, detail 0x%08lx)%s\n",
           (unsigned long)_fsRefusals, (unsigned long)_fsAttaches, xenosFullScreenCallName(call), answer,
           xenosFullScreenRefusalText(call, (uint32_t)answer, reason), (unsigned long)reason, (unsigned long)word,
-          (unsigned long)detail);
+          (unsigned long)detail, xenosFullScreenEndMark(_fullScreen));   // 0.0.6d9: the end mark here too
   } else {
     IOLog("XenosGPU: full screen test refusal %lu of attach %lu: %s 0x%08x (%s)%s\n", (unsigned long)_fsRefusals,
           (unsigned long)_fsAttaches, xenosFullScreenCallName(call), answer,
-          xenosFullScreenRefusalText(call, (uint32_t)answer, reason), _fullScreen ? "" : ", after the full screen's end");
+          xenosFullScreenRefusalText(call, (uint32_t)answer, reason), xenosFullScreenEndMark(_fullScreen));
   }
 }
 

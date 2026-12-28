@@ -579,5 +579,14 @@ IOReturn XenosGPU::screen(void *client, UInt32 operation, UInt32 argument, UInt3
   if (operation == kXenosGPUScreenWait) return screenWait(client, argument, value);
   if (operation == kXenosGPUScreenPresent && _fullScreen) return fullScreenPresent(client, argument, value);
   if (_gate == NULL) return kIOReturnNotReady;
-  return _gate->runAction(&XenosGPU::screenAction, client, (void *)(uintptr_t)operation, (void *)(uintptr_t)argument, value);
+  const IOReturn result = _gate->runAction(&XenosGPU::screenAction, client, (void *)(uintptr_t)operation,
+                                           (void *)(uintptr_t)argument, value);
+  // 0.0.6d9: a present of the client that attached the full screen last, after its end, is refused here (screenAction:
+  // not the screen surface's owner); the refusal log counts it as well (XenosFullScreen.h, xenosFullScreenEndMark).
+  // _fsRefusalClient is read again in the gate.
+  if (operation == kXenosGPUScreenPresent && result != kIOReturnSuccess && client != NULL && client == _fsRefusalClient) {
+    _gate->runAction(&XenosGPU::fullScreenRefusalAction, client, (void *)(uintptr_t)kXenosCallPresent,
+                     (void *)(uintptr_t)result);
+  }
+  return result;
 }
