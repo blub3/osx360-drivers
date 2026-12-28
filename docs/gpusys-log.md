@@ -10,6 +10,16 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 08:32: row 241's part 0 on the `mf3` boot: PASS, 11 of 11
+
+- On the lead's word of 08:32. `pp2-part0.sh --run` from the frozen copy (`a4d13a68`), 08:32:20 to 08:32:37,
+  under gpusys's claim, released at 08:32.
+- The copies at XPP2 `fb8df222`, XL3S `e50f827d`, XH13 `5cf6d9f6`; only XenosGPU's plist `c0e3fa1c` and executable
+  `3d6b97e8` differ; link check valid, no-load link exit 0; plist keys: CFBundleVersion and XenosGPUPresentPriority (2)
+  against both; the nine kexts unchanged. Nothing loaded, no GPU client opened. Record: gpu-work/gpusys-pp2-part0.
+- Decision 93 (the lead 08:30): row 241's base is a control run of the same demo with the sampler, right after row
+  236 on the `mf3` boot; written into the row. The lead's entry `pp2` is prepared and rehearsed, nothing staged.
+
 ## 2026-12-28, 08:29: main (4815bc5, 0.0.6d11 merged on the owner's word of 08:26:10) merged into my two branches
 
 - Main's tree `9e3e417e` equals gpusys/main-d11 2a816ca's (`git diff 2a816ca origin/main` empty).
