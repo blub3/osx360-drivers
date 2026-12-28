@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-28 10:35 to 12:45: row 239's builds, c1 on the live map, the slow runs' frames 47 to 53 (host and G5)
+### 2026-12-28 10:35 to 12:38: row 239's builds, c1 on the live map, the slow runs' frames 47 to 53 (host and G5)
 
 - **Row 239's build of cb534a0 (r51a + r51b):** make-gld exit 0 after 15,569 s, 44 PASS, 0 FAIL, 15 warnings (as
   before), test-raster 423,534 / 423,554 / 423,329 checks with 0 failures, "raster-replay queue same: PASS"; AppG
