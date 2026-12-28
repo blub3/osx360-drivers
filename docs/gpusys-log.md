@@ -10,6 +10,15 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 08:25: row 237's part 0 on the `mf3` boot: PASS, 11 of 11
+
+- On the lead's word of 08:25 (the desk free, the boot still `mf3` of 08:15:57). `h13-part0.sh --run` from the frozen
+  copy (`a567250a`, plist-keys.py `a9d987f8`), 08:25:26 to 08:25:47, under gpusys's claim, released at 08:25.
+- The copies at XH13 `5cf6d9f6`, XL3S `e50f827d`, XMF3 `59b61bd3`; 20 files each, only XenosGPU's two files differ
+  against XL3S and XMF3; link check valid, no-load link exit 0; plist keys CFBundleVersion only; no full-screen, ring or
+  submission key; the nine kexts the same before and after.
+- Nothing loaded, no GPU client opened. Queue row 237 marked "part 0 passed". Record: gpu-work/gpusys-h13-part0.
+
 ## 2026-12-28, 08:21: row 233's reading on the `mf3` boot: PASS, 18 of 18
 
 - On the lead's word of 08:17 (the desk free). The boot: the owner's eject start of 08:15:57 onto `mf3` (MF3.ELF +
