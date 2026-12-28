@@ -133,6 +133,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
+
+- **Row 241 part 2** (pp2 boot of 15:10:20, demo-1228-1521): 16.7 fps, P 60.0, Q2, Q4 to Q6 PASS; Q3 FAILED as written
+  (pictures 50 and 80, rows 0 to 47: `com_speeds`), so not "no harm" as decision 98 reads it (decision 101).
+- **Row 248 part 2** (the fresh pp2 boot of 15:37:45, after gpusys's part 1; frozen d248, Q3 worded as row 244;
+  demo-1228-1548): **no harm, Q1 to Q6 PASS**: 17.0 fps (floor 16.34), pictures rows 48 to 479 equal, P 59.8 (floor
+  53.9), HEALTH PASS; XenosGPUPriorityPresents 68 before and after the game (the rule did not act while it drew).
+- main f6f902e (XenosGPU 0.0.6d14) merged here (f0d6d87): no change in XenosGLD, libxenos or XenosGPUProtocol.h.
+  gpu/queue-same takes it after row 239 (its tip keeps q4f's sources).
+- **The G5's build time** (m9, from the file times): compile and first tests 147 s, test-raster's three passes 11,116 s
+  (97 %), the other tests about 117 s, the products' links 52 s. The host's test-raster pass 157.5 s (a 12-27 build).
+- **Decision 103 (point 5): how often the G5's test-raster failed where this computer's passed.** Once in my records:
+  12-27 07:41, the split pass (XR_SPLIT=600) `test-raster: FAIL (423329 checks, 9 failures)` on the G5, PASS on the host.
+  The cause was the test's own bug (2f4f734): the texture-level counter, indexed by a chain's level number, wrote past its
+  12 counters into a vertex: an out-of-bounds write that showed only in the G5's memory layout. After the fix the G5
+  passed (split600 423,329, plain 423,534, streams 423,554, 0 failures each); every G5 test-raster since passed. No case
+  where the GLD's own code differed on PowerPC. Rare, but the one case is the kind a host run can miss.
+- Next step: (1) q4f's end (about 17:58): its AppG MD5 into row 239, one line to the lead; (2) the fo11 boot with the
+  owner's go: rows 238, then 239 (0) to (3); (3) after tonight's rows: decision 103's make-gld order (products first,
+  test-raster's passes side by side) as new commits; then gpu/queue-same takes main.
+
 ### 2026-12-28 13:38 to 14:30: condition 4 equal, row 230's rate, the replay's build time was texture conversion
 
 - **Decision 89's condition 4: EQUAL.** main 9b987d1's GLD built on the G5 from git archive (m9): make-gld exit 0 after
