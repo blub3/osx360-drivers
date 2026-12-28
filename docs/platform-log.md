@@ -735,6 +735,18 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-28: row 242's photo: the holder is PIR 4, place 8, stage 3 (host only; written 14:47 by `date`; the lead's reading by eye of the owner's one photo of 14:45)
+
+- **[read, the lead's `O1/photos-read/photo-1-read.md`]** L 01202083/6d8a; n 00006f6f; slot 0 d /6d8d, slot 1 empty, slot 2 d /6d8a; `h ?  8 3 p w`; Tiger's live row: all five `u`.
+- **The holder:** the page 0x01202 is logical 4's per_proc in this boot's PerProcTable (`ppt-run.txt`), and logical 4 is PIR 4 with hw.ncpu 6. The low byte 0x83 is place 8, stage 3.
+  - The observer's decode agrees: `h ?` means no slot's per_proc (logical 0, 1, 2) matched (`xenon_hw_obs.c`: '?' no slot's per_proc), then the mark's place 8 and stage 3; `p w` is the phase field.
+- **The observer** stopped about 85 s after Tiger stood: n is 485 passes after the stamp, and a running one would have counted about 47,000 more by the photo. That is as on I2, hw20 and hw21, unlike Kc [inferred; one photo, no P2].
+- **What it does to the readings:**
+  - A is favoured: the holder sits on a core whose two threads both ran Tiger, the second holder outside core 0 after I2's PIR 2, and not on the device core (PIR 0).
+  - B is weakened in its main support, not refuted: only o1n (row 246) tests it.
+- **Word 1** (`_vm_page_queue_lock`) read 0x012df080 at the stop [read; not compared with earlier photos yet].
+- Rows 242 and 245 are filled in.
+
 ## 2026-12-28: o1n built: `XO1N.MKE`, next20.sh and its dry kit, queue row 246 (host and G5 only; written 14:39 by `date`; the lead's order of 14:27)
 
 - **`XO1N.MKE` `aa9a6d50c60c6aae7249bf4a42e6b0f6`**, 510,464 bytes (`session-baseline/2026-12-28-o1n/`, `mk-xo1n.py`; a copy in the G5's `osx360-build/platform/o1n-mkext/`):
