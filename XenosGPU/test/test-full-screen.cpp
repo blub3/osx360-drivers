@@ -45,6 +45,11 @@ int main() {
   check(xenosFenceWaitAnswer(0, 0, 1) == kXenosFenceWaitAborted, "fence wait: a signal (the full screen's sleep)");
   check(xenosFenceWaitAnswer(0, 0, 0) == kXenosFenceWaitTimeout, "fence wait: the time limit");
   check(!xenosFullScreenMayAttach(0, 0, 1) && !xenosFullScreenMayAttach(0, 0, 0), "any other uid: refused, key or not");
+  // 0.0.6d13 (K10): where an attach goes. Through 0.0.6d12 the bit without the key went to the screen surface.
+  check(xenosFullScreenAttachRoute(0, 0) == kXenosAttachScreenSurface && xenosFullScreenAttachRoute(0, 1) == kXenosAttachScreenSurface,
+        "the screen surface's attach (bit clear): the screen surface's, key or not");
+  check(xenosFullScreenAttachRoute(1, 1) == kXenosAttachFullScreen, "the bit with XenosGPUFullScreenTest: the full screen's");
+  check(xenosFullScreenAttachRoute(1, 0) == kXenosAttachRefused, "the bit without XenosGPUFullScreenTest: refused, not the screen surface's");
 
   // The places.
   check(xenosFullScreenPlace(0) == 518400 && xenosFullScreenPlace(1) == 2592000 && xenosFullScreenPlace(2) == 4665600 &&
