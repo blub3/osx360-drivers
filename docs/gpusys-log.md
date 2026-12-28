@@ -2066,7 +2066,9 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
 1. **Waiting for the boots (this evening at the earliest, the owner's go each):** after the `h13` boot, row 237's
    reading: `h13-boot.sh --run` from `gpu-work/gpusys-h13-frozen/` (`aea62097`); after its PASS, on the same boot,
    `pp2-control.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`c3b9cb9b`). After row 237 has passed and the
-   `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`); gpu runs part 2.
+   `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
+   `pp2-judge.sh`. After part 1 has released the desk, tell gpu (its message of 14:29: it takes the desk under its own
+   claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
    lead's word.
