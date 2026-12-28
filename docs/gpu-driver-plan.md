@@ -133,6 +133,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 12:38 to 12:49: decisions 96 and 97, rows 238 and 239 changed, the drop count was hex
+
+- **Correction:** the "app frame over a submission" note's count is hex. Row 234 (A)'s last note reads 0x781: the live
+  map dropped 1,921 to 1,946 of the 1,972 frames made at 7,680 words, not "781 of 1,978" (my misreading, also in the entry
+  below and in rows 238 and 239 before 12:47). The live map on fo11 was almost never drawn on the GPU; its 10.8 frames
+  a second are frames made, not frames presented.
+- **Decision 97 (the lead, 12:38:59):** row 239 runs r51 + r52 (q4f of gpu/queue-same b77193d, one AppG) under
+  conditions; step (0), the map with r51 only (4b4ae4c9), chosen by me. Rows 239 and 238 changed at 12:47 before any
+  run: both counts for every run (made, from the times lines; presented, from the kernel's "after N presents"); the
+  prediction (c1 does not raise the rate of frames made; frames presented rise from about 0); a regression is under 5.0
+  presented a second on the map or the demo 5 % under row 238 (1); no drop note at 15,360; the way back by the kernel's
+  attach and end lines. Row 238's "3c00 after the attach" and "0 dropped" were unreachable without c1 (my error),
+  corrected; its pictures compared on rows 48 to 479.
+- **5bdac04:** q3-demo-run.sh's free-pages floor (decision 96 point 4: 20,000 pages, wait up to 120 s, then run and
+  mark), the run's XenosGPU kernel lines kept (kernel-xenos.txt), tools/gpu/q3-frame-counts.py. Frozen as
+  gpu-work/frozen/d239c (cb2c1b1); dry runs of all six steps of rows 238 and 239: 0 ssh calls.
+- Next step: (1) main's build m9: its MD5s against AppG 33a8b4e8, desktop 88f3b1a6, App dfcc4238, one line to the
+  lead; (2) q4f (starts after m9): its AppG MD5 into row 239, one line to the lead; (3) on the fo11 boot with the
+  owner's go: rows 238, then 239 (0) to (3), counted with q3-frame-counts.py.
+
 ### 2026-12-28 10:35 to 12:38: row 239's builds, c1 on the live map, the slow runs' frames 47 to 53 (host and G5)
 
 - **Row 239's build of cb534a0 (r51a + r51b):** make-gld exit 0 after 15,569 s, 44 PASS, 0 FAIL, 15 warnings (as
