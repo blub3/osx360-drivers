@@ -10,6 +10,22 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 12:39 to 12:44: the kits of rows 237 and 241 checked again (the lead's ask of 12:39; the Xbox hangs on `o1p`, no look)
+
+- Host and G5 only. On the host and on the G5 the MD5s match the rows' lists: XH13.MKE `5cf6d9f6`, XL3S `e50f827d`,
+  XPP2.MKE `fb8df222`, the executables `52d245d9` and `3d6b97e8`, the frozen scripts `a567250a`, `aea62097`, `a4d13a68`,
+  `f62296cb`, plist-keys.py `a9d987f8` and xbox-health.sh `16dd8795` (each the same as on its branch), and the tools
+  fs-test `b35b264b`, fs-props `00463bb1`, k10-attach `9d248225`, gs1-submit `f402b8ad` and xenos-gpu `6ac90631`.
+- The dry runs from the frozen copies behind the fakes, with the real ssh replaced by the refusing shim: h13-boot 28 of 28
+  PASS, pp2-run 29 of 29 PASS, 0 real ssh calls. With the desk as it is now (platform's claim, quiet=yes), both stop at
+  "a claim says quiet=yes" before any ssh call.
+- **Found: row 241's part 2 cannot reach "helps" as written.** The timer presents every 15 ms (`kPresentIntervalMS`,
+  `XenosGPU.cpp:16`), so about 66.7 a second at most. A priority present only fills a tick that the timer found busy.
+  The control's P (gpu, 10:04) was 59.9, which is 90 % of that, and "helps" needs 65.9. The demo does not starve the
+  desktop's present: the game thread is its limit (row 230). Proposed in row 241, for gpu and the lead before the `pp2`
+  boot: judge the rule by part 1's P10, and part 2 only for no harm. P10's base on this archive less the key would be
+  the same sizes reading on the `h13` boot. That script is not yet written: the 5-hour window was at 64 %.
+
 ## 2026-12-28, 10:27 to 10:29: main (9b987d1, the App GLD path merged on the owner's word of 10:24:41) merged into my two branches
 
 - On the lead's word of 10:27. `gpusys/submit-free-race` 7bcba8c and `gpusys/present-priority` 96cff20, merge
@@ -2029,8 +2045,9 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
    lead's word.
 3. **Present priority** (`gpusys/present-priority` 96cff20, XenosGPU 0.0.6d14, XPP2.MKE `fb8df222`, K = 2): the key is
-   a main candidate only if row 241's part 2 says "helps" (P at least 1.10 times the control's). A windowed limit
-   above 7,680 needs it first.
+   a main candidate only if row 241's part 2 says "helps" (P at least 1.10 times the control's); as written that cannot
+   be reached (the entry of 12:39): the proposal in row 241 waits for gpu and the lead. If they agree, write the sizes
+   reading for the `h13` boot (after the window's reset). A windowed limit above 7,680 needs it first.
 4. **The lead's open piece of 18:46 on 12-27:** a queue row for a night on `fo11`'s archive (0.0.6d11 with both keys),
    with what must hold before the keys can be on in the default's archive. Host and G5 only, stop above 65 % of the
    5-hour window.
