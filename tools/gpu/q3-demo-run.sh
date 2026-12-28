@@ -68,6 +68,7 @@ case ${Q3_DEMO_PRIMITIVES:-} in "") ;; [0-3]) EXTRA="$EXTRA +set r_primitives $Q
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
 OWNER=${Q3_MENU_OWNER:-}
+FLOOR=${Q3_DEMO_FREE_FLOOR:-20000}; case $FLOOR in ""|*[!0-9]*) echo "Q3_DEMO_FREE_FLOOR: a number of pages"; exit 2;; esac
 if [ -n "$OWNER" ]; then log "1) attended: the owner's word: $OWNER"
 else
 log "1) nobody at the console?"
@@ -96,6 +97,25 @@ pf=$(xbox "GL_RESOURCES=/tmp/q3/f-chk/ /tmp/q3/pfcheck 2>&1 | head -6; rm -rf /t
 log "3) the screen saver ended by a pointer move, if it runs or could start during the run (idle 900 s or more)"
 xbox 'b=$(ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"); if ps -axco command | grep -qx ScreenSaverEngine || [ "$b" -ge 900 ]; then /tmp/sw/saver-wake; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; ps -axco command | grep -qx ScreenSaverEngine || break; done; echo "$(date +%s) $b" > /var/tmp/q3-demo-move; echo "own pointer move (idle was $b s)"; fi; echo "screen saver now: $(ps -axco command | grep -c "^ScreenSaverEngine$")"' | tee -a "$out/check.txt"
 xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; echo captures before: \$(wc -l < /tmp/q3/caps-before); ls /var/tmp/xenos-record.*.bin 2>/dev/null | sort > /tmp/q3/recs-before; echo records before: \$(wc -l < /tmp/q3/recs-before)" | tee -a "$out/check.txt"
+# 2026-12-28 (the lead's decision 96, point 4): the free pages at the run's start. Below Q3_DEMO_FREE_FLOOR (20,000 pages
+# of 4 KiB by default: row 236's slow judged run began at 15,671, the four others of that boot at 24,893 to 35,538) the
+# start waits up to 120 s for them, then runs anyway and is marked. No run is dropped or repeated for it.
+# floor-begin
+log "3c) the free pages at the start (floor $FLOOR pages)"
+if [ $DRY = 1 ]; then xbox "vm_stat"; else
+  freeNow() { xbox "vm_stat" | awk '/Pages free/ {print $3+0}'; }
+  f=$(freeNow); waited=0
+  while [ "${f:-0}" -lt $FLOOR ] && [ $waited -lt 120 ]; do sleep 10; waited=$((waited + 10)); f=$(freeNow); done
+  if [ "${f:-0}" -ge $FLOOR ]; then echo "free pages at the start: $f (floor $FLOOR, waited $waited s)"
+  else echo "free pages at the start: ${f:-unread} BELOW THE FLOOR $FLOOR after $waited s: run anyway, MARKED"; fi | tee -a "$out/check.txt"
+fi
+# floor-end
+# 2026-12-28 (decision 97): this run's XenosGPU kernel lines, kept in kernel-xenos.txt at the end: the kernel lines of
+# system.log counted now (read by sudo grep "kernel\[0\]" only), the lines after them taken at step 6
+if [ $DRY = 1 ]; then xbox 'sudo grep -c "kernel\[0\]" /var/log/system.log'; kb=0; else
+  kb=$(xbox 'sudo grep -c "kernel\[0\]" /var/log/system.log'); case $kb in ""|*[!0-9]*) kb=unread;; esac
+  echo "kernel lines before: $kb" | tee -a "$out/check.txt"
+fi
 if [ $GS = 1 ]; then
   log "3b) gpusys's two reads before the game; the sampler started (once a second: time, frames, drain submits)"
   xbox "mkdir -p /tmp/gs && rm -f /tmp/gs/stop /tmp/gs/samples.txt /tmp/gs/pid && echo gs folder" | tee -a "$out/check.txt"
@@ -136,6 +156,10 @@ if [ -n "${Q3_DEMO_RECORD:-}" ]; then
 fi
 log "5) the settings file back, root's files, the install removed"
 xbox "sleep 2; ps -axco command | grep -c -x Quake3 | sed 's/^/Quake3 running: /'; if [ -f /tmp/q3/q3config.before ]; then a=\$(md5 -q \"$CFG\"); echo \"q3config after the game: \$a\"; cmp -s /tmp/q3/q3config.before \"$CFG\" || cp -p /tmp/q3/q3config.before \"$CFG\"; cmp -s /tmp/q3/q3config.before \"$CFG\" && echo 'q3config equal to before' || echo 'q3config DIFFERS'; fi; echo \"root-owned in the game's folder: \$(find \"\$HOME/Library/Application Support/Quake3\" -user root 2>/dev/null | wc -l)\"; ls /Library/OSX360/XenosGLDApp.conf 2>&1 | grep -c 'No such' | sed 's/^/conf absent: /'; rm -rf /tmp/q3/f-app /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/q3/caps-before /tmp/sw; ls -d /tmp/q3/f-app 2>&1 | grep -c 'No such' | sed 's/^/App GLD removed: /'" | tee -a "$out/check.txt"
+log "5b) this run's XenosGPU kernel lines (kernel-xenos.txt)"
+if [ "$kb" = unread ]; then echo "kernel lines: the count before was not read: none kept" | tee -a "$out/check.txt"
+else xbox "sudo grep 'kernel\[0\]' /var/log/system.log | tail -n +$((kb + 1)) | grep XenosGPU" > "$out/kernel-xenos.txt"
+  echo "kernel XenosGPU lines of this run: $(wc -l < "$out/kernel-xenos.txt")" | tee -a "$out/check.txt"; fi
 log "6) health, vm_stat"
 if [ $DRY = 1 ]; then echo "DRY xbox-health.sh"; else "$top/osx360-drivers/tools/host/xbox-health.sh" "$out/health-after.txt" 2>&1 | tail -15 | tee -a "$out/check.txt"; fi
 xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} /^Pageins/ {pi=$2} /^Pageouts/ {po=$2} END {printf "after: vm_stat free %s inactive %s wired %s (pages of 4 KiB) pageins %s pageouts %s\n", f, i, w, pi, po}' | tr -d . | tee -a "$out/check.txt"
