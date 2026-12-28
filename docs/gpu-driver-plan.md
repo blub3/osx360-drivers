@@ -226,9 +226,25 @@ Newest first.
   2 and 3), a test with writes off and GL_ALWAYS, or GL_LEQUAL with every vertex at window depth exactly 0, is dropped;
   everything else refused as before. Host test-raster PASS (three passes, 424,640 / 424,660 / 424,465 checks; 111 random
   drawings against the GL rule); test-app-conf PASS. G5 build started 21:06.
-- Next step (21:07): (1) r53e's G5 products and passes; (2) row 258, r53e's demo round with `depthfree on` (capture 20 is a
-  loading frame: its picture checks the change); (3) the owner's next play with r53d or r53e, KEEP 1 (frozen dplay1),
-  on the owner's words; (4) the G5's passes on 69cb7067 into row 256.
+- **Rows 259 to 262 (21:21 to 21:35, fo11 boot of 19:57:05, unattended demo rounds):**
+  - Row 259 (r53e, `depthfree on`, capture 20): FAILED AS WRITTEN on G1 to G3. Picture 20 is not bit-equal to Apple's:
+    1,186 of its 1,490 pixels off by more than 8 are on the outer edges of the full-screen GL_CLAMP linear level shot
+    (decision 46's class), 304 inside the GL_CLAMP linear loading text (no depth test). The lead: the 304 stay open until
+    a real Mac's picture places them. G2's "frames 4 and 0x26" were my check's misreading: the "app times" word is the
+    policy's mode at the frame's end, and 0x26 has an "app late refusal" (texture reason 4).
+  - Row 260 (record 4, `depthfree on`) PASS: the replay takes frame 4 with `depthfree` 1 and refuses it by check 2 with 0.
+    Row 256's "check 5" on frame 4 was the label of a frame whose rest was skipped after frame 3's late refusal.
+  - Row 261 (r53e, `depthfree` off, record 38) PASS: every frame's path as r53d's; frame 0x26 (Quake 3's texture
+    precache, 300 calls) is refused at drawing 256 (a 32x2 texture with a mipmap filter, XT_LEVELS) in every replay mode.
+  - Row 262 (the menu wait, record 1450): K1 and K4 PASS; K2 and K3 FAILED AS WRITTEN by `com_speeds` text drawn at the top
+    in menu mode (23.8 fps). The key prompt (frames 1300 to 1612) is Apple's by check 2; the kernel's watchdog ended the
+    full screen 3 s after the last present, and the GLD logged no end. The replay of frame 1450 refuses it with `depthfree`
+    off and on: drawings 0 and 1 (the full-screen 8x8 background) are LEQUAL at z 0 with depth writes on.
+- Next step (21:39): host only. (1) The G5 GL reference (the lead's yes, 21:3x): a recording drawn through the G5's own
+  GL; recordings hold no texels and no background picture, so the recorder records them (r53f, the recording only), and
+  one demo round with `record 20` redoes picture 20. (2) Proposed to the lead, not built into a conf: `depthfree` taking
+  writes on where every written z is 0. (3) The GLD to see the watchdog's end. (4) The owner's next play, KEEP 1, on the
+  owner's words, never with `depthfree`. (5) The G5's test-raster passes into rows 256 and 259.
 
 ### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
 
