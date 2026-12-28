@@ -194,12 +194,13 @@ void XenonPE::setupSMP(void) {
     }
   }
   idleLow = (getProperty("XenonSMPIdleLow") == kOSBooleanTrue);
-  // d19: the hang watch's observer thread (XenonHangWatchObserver, 3 to 5), only with the hang watch.
+  // d19: the hang watch's observer thread (XenonHangWatchObserver), only with the hang watch.
+  // d27: 1 to 5 (was 3 to 5), so PIR 1 can observe while Tiger runs PIR 0, 2, 3, 4, 5 (o1p).
   UInt32 observerPIR = 0;
   OSNumber *observer = OSDynamicCast(OSNumber, getProperty("XenonHangWatchObserver"));
   if ((observer != NULL) && (getProperty("XenonHangWatch") == kOSBooleanTrue)) {
     observerPIR = observer->unsigned32BitValue();
-    if ((observerPIR < 3) || (observerPIR >= kXenonSMPMaxThreads)) {
+    if ((observerPIR < 1) || (observerPIR >= kXenonSMPMaxThreads)) {
       observerPIR = 0;
     }
   }

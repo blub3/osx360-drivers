@@ -144,8 +144,8 @@ bool XenonSMPInstallRelease(UInt32 startCpuAddr, bool lowPriorityPark, UInt32 ob
   }
 
   // d19: the observer's dispatch (xenon_hw.c, xhw_obs_release_loop); without it the loop is d18's.
-  if (observerPIR != 0) {
-    if ((observerPIR < 3) || (observerPIR >= kXenonSMPMaxThreads) ||
+  if (observerPIR != 0) {   // d27: any PIR but 0 (was 3 to 5)
+    if ((observerPIR < 1) || (observerPIR >= kXenonSMPMaxThreads) ||
         (xhw_obs_release_loop((const unsigned int *) kReleaseLoop, loopWords, kParkEntry, XHW_OBS_CODE,
                               (unsigned int *) loop) != XHW_OBS_LOOP_WORDS)) {
       IOLog("XenonSMP: observer PIR %lu not possible, release loop unchanged\n", (unsigned long) observerPIR);
