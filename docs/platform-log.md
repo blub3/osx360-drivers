@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:16 (2026-12-28): o1p built and dry-run, proposed as row 242** (five as PIR 0, 2, 3, 4, 5, the observer on PIR 1; entry below). Kc's hang: waiting for the owner's photos and power cycle, nothing on the Xbox until then. Next: Tiger's checks of `XO1P.MKE` under a short claim on the boot after the power cycle; o1p's run only with the owner's own words.
+
 **07:57 (2026-12-28): Kc HUNG after 58.1 min with five: K1** (entry below). Waiting for the owner's photos and power cycle; nothing on the Xbox until then.
 
 **06:58 (2026-12-28): Kc RUNS** (GO 06:57:40, five up 06:56:49, to 08:57:40; entry below). After a hang: nothing on the Xbox until the owner's photos and power cycle.
@@ -722,6 +724,36 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: o1p, five as PIR 0, 2, 3, 4, 5 with the observer on PIR 1, built and dry-run (the lead's questions of 07:52; host only; written 08:16 by `date`)
+
+**The lead's questions (information, not an order):**
+1. The next night's kit for both outcomes: after K1, switch C against the fast base; after K2, the base measured again.
+2. Does case B predict that five run safely as PIR 0, 2, 3, 4, 5, with the observer on PIR 1? Is that sharper or cheaper than the PIR 5 move?
+
+**The answer, as built:**
+- **K2's kit:** not needed, since Kc gave K1.
+- **H1 predicts it, yes:** core 0, the device core, would run one Tiger thread. The 643 min without PIR 1 had four processors, with PIR 1 parked at low priority; o1p has five, as the hanging runs do.
+- **XenonPlatform 0.0.5d27** (`platform/hw1-hangwatch` `8ab65a4`, pushed):
+  - Only the observer's range check changes, 3 to 5 becomes 1 to 5: `XenonPE.cpp`'s key read and `XenonSMPInstallRelease`.
+  - G5 [measured]: two clean builds (`d27a`, `d27b`) give `eeb398276a7be23d7e849445a30580bf`, 288,368 bytes, 0 warnings. 502 imports, the list identical to d26's; no 64-bit division.
+  - Against d26: 9 bytes differ. Two `<= 2` tests became `== 0` (the immediate 2 → 0, ble → beq), and the version 6 → 7.
+- **The observer's priority [read]:** its dispatch sits after the waiting loop's first 7 words and before the release path's `or 2,2,2`, and `xenon_hw_obs.c` sets none. With `XenonSMPIdleLow` true it runs at low priority, the state a parked PIR 1 had.
+- **`XO1P.MKE` `28663e0e34ca9f7e0b1438f7e09ad69e`**, 510,464 bytes (`session-baseline/2026-12-28-o1p/`, `mk-xo1p.py` `c6aa2cfd…`):
+  - It is `XI2.MKE` with only XenonPlatform changed: the executable d27, and the plist with `XenonHangWatchObserver` 4 → 1 (`Info.plist.o1p` `7d8bf13d…`). The script checks that the plists differ in nothing else.
+  - The other 7 kexts are byte-identical [measured, also by Leopard's `mkextunpack` on the G5, `osx360-build/platform/o1p-mkext`].
+  - `XenonSMPThread1` to `5` stay true and the start stays deferred. `XenonSMPReleaseThread` refuses the observer's PIR to Tiger.
+- **`next16.sh` `cac6df98`** = `next15.sh` with PROFILE `o1p`, G5DIR `.../2026-12-28-o1p`, and two guards before anything: the observer must read "pir 1", and RCPUS must not hold it.
+  - Dry runs (`session-baseline/2026-12-28-o1pdry`, the fake ssh with the observer on PIR 1 and slots 0, 2, 3), 5 of 5 as intended:
+    - pass: GO, the storm to its end, the way back by `devirq show`;
+    - hang; refused start;
+    - an i2 boot (observer 4): FAIL, nothing done; RCPUS "1 2 3 5": FAIL, nothing done.
+  - In every case 0 `devirq 0` and 0 `devirq 3` were sent, the stub was asked for "2 3 4 5", and O3 saw PIR 0, 2, 3.
+- **`o1p-tiger-check.sh` `0a686d23`** (from `i2-tiger-check.sh`, with XI2 as the control). Dry-run in a sandbox (`session-baseline/2026-12-28-o1ptdry`), 3 of 3: pass PASS 1 to 4; a wrong file STOP before any contact; without the desk REFUSED. The stand-ins for Tiger's tools test the script only.
+- **Queue row 242** (proposed): the criteria P1 (no hang in 420 min; 0.65 % if o1p hangs like the base, the rate's uncertainty from three runs included; 8.8 % at 120 min), P2 (a hang: the holder from the photos), and void. Row 241 had been taken meanwhile by `gpusys`.
+- **Sharper than the PIR 5 move [i]:** a run with a move is compared with I2's delayed rate, where a 420-min night without a hang has an 18.6 % chance. o1p makes no move, so its comparison is the fast base measured this morning. The PIR 5 move needs only a key, but nothing of it is built.
+- **Switch C is not built.** It acts on the device core's second Tiger thread, and o1p tests whether that thread is needed at all. If o1p hangs, C's premise is gone; if it passes, C is the test for putting PIR 1 to use. About 3 h of host work, like d26.
+- **Kit list:** `session-baseline/2026-12-28-o1p/o1p.MD5SUMS` (11 files).
 
 ## 2026-12-28: Kc HUNG after 58.1 min with five: K1 (written 07:57 by `date`; this computer's record only)
 
