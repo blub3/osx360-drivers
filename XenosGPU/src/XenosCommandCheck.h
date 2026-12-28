@@ -33,8 +33,10 @@ enum {
   kXenosCheckMaxWords = 4096,        /* one submission every XenosGPU takes: 16 KiB of commands. A program sends
                                         more only when the kernel's property XenosGPUSubmitWords says so
                                         (docs/gpusys-larger-submission.md, section 6) */
-  kXenosCheckLimitWords = 7680,      /* the longest buffer the check reads: 30 KiB (A1, decision 50); XenosGPU
-                                        publishes what it takes, at most this, as XenosGPUSubmitWords */
+  kXenosCheckLimitWords = 15360,     /* the longest buffer the check reads: 60 KiB (decision 73; 7,680 under A1,
+                                        decision 50). XenosGPU publishes what it takes, at most this, as
+                                        XenosGPUSubmitWords: 7,680 with its 32 KiB ring, 15,360 with the 64 KiB ring
+                                        of the key XenosGPURing64K (0.0.6d10) */
   kXenosCheckFetchWords = 192,       /* 32 fetch constants of 6 words */
   kXenosCheckAluWords = 2048,
   kXenosCheckBoolWords = 8,

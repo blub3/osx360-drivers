@@ -14,6 +14,7 @@
 //
 //  A1 (decision 50): a submission may have up to _submitLimit words, at most kXenosCheckLimitWords (7,680), so that
 //  prefix, words and suffix fit in the drained ring (XenosSubmitLimit.h); the property XenosGPUSubmitWords says it.
+//  0.0.6d11: with XenosGPUSubmitWordsFullScreenOnly, more than 7,680 only from the attached full-screen client.
 //
 
 #include "XenosGPU.hpp"
@@ -27,6 +28,11 @@ static const UInt32 kWait3dIdleClean = 1 << 17;
 static const UInt32 kSubmitDrainPolls = 10000;      // 10 us each: 100 ms
 static const UInt32 kRefusalLogLimit = 20;
 static bool gRingCountLogged = false;               // A1: a submission that wrote other than the limit's arithmetic
+
+// 0.0.6d10: the 64 KiB ring's ceiling is the check's (decision 73), and both ceilings fit their rings.
+typedef char XenosSubmitCeilingsMatch[((unsigned)kXenosSubmitCeiling64K == (unsigned)kXenosCheckLimitWords &&
+                                       (unsigned)kXenosSubmitCeiling32K <= (unsigned)kXenosCheckLimitWords &&
+                                       (unsigned)kXenosRingWords32K == (unsigned)kXenosRingbufferLength) ? 1 : -1];
 
 // Registers a batch may change that initDisplayState does not set; restored to their values at load.
 static const UInt16 kSavedRegisters[kXenosSavedRegisters] = {
@@ -44,8 +50,10 @@ IOReturn XenosGPU::initSubmit(void) {
   for (UInt32 i = 0; i < kXenosSavedRegisters; i++) {
     _savedRegisters[i] = readReg(kSavedRegisters[i] * 4);
   }
-  _submitLimit = xenosSubmitLimit(kXenosRingbufferLength, kXenosSavedRegisters, _displayStateWords);
-  _submitWords = (UInt32 *)IOMalloc(kXenosCheckLimitWords * sizeof(UInt32));
+  _submitLimit = xenosSubmitLimit(_ringWords, kXenosSavedRegisters, _displayStateWords);
+  _submitCapacity = xenosSubmitCeiling(_ringWords);   // 0.0.6d10: 30 KiB as before, 60 KiB with the 64 KiB ring
+  if (_submitLimit > _submitCapacity) _submitLimit = _submitCapacity;   // never: kXenosCheckMaxWords is below both
+  _submitWords = (UInt32 *)IOMalloc(_submitCapacity * sizeof(UInt32));
   _submitRegions = IOMalloc(kXenosGPUMaxAllocations * sizeof(XenosCheckRegion));
   _submitSlots = (UInt16 *)IOMalloc(kXenosGPUMaxAllocations * sizeof(UInt16));
   _submitUsed = (UInt8 *)IOMalloc(kXenosGPUMaxAllocations);
@@ -59,7 +67,7 @@ IOReturn XenosGPU::initSubmit(void) {
 
 void XenosGPU::freeSubmit(void) {
   if (_submitWords != NULL) {
-    IOFree(_submitWords, kXenosCheckLimitWords * sizeof(UInt32));
+    IOFree(_submitWords, _submitCapacity * sizeof(UInt32));
     _submitWords = NULL;
   }
   if (_submitRegions != NULL) {
@@ -106,7 +114,15 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
   if (!self->_presenting || self->_fence == NULL || self->_allocations == NULL || self->_submitWords == NULL) {
     return kIOReturnNotReady;
   }
-  if (request->words == 0 || request->words > self->_submitLimit || (request->offset & 3) != 0) {
+  // 0.0.6d11: the attached full-screen client's limit, or the others' (XenosSubmitLimit.h, xenosSubmitLimitFor).
+  const bool attached = self->_fullScreen && self->_scanoutTestOwner == request->owner;
+  const UInt32 limit = xenosSubmitLimitFor(self->_submitLimit, self->_submitFullScreenOnly, attached);
+  if (request->words == 0 || request->words > limit || (request->offset & 3) != 0) {
+    if (request->words > limit && request->words <= self->_submitLimit && ++self->_submitWideRefusals <= 5) {
+      IOLog("XenosGPU: refused a batch of %lu words: above %lu, the limit of a client not attached full screen "
+            "(XenosGPUSubmitWordsFullScreenOnly; refusal %lu)\n", (unsigned long)request->words, (unsigned long)limit,
+            (unsigned long)self->_submitWideRefusals);
+    }
     return kIOReturnBadArgument;
   }
 
@@ -221,7 +237,7 @@ IOReturn XenosGPU::submitActionBody(OSObject *target, void *requestArg, void *, 
   self->ring(sequence);
   self->submit();
   self->_submitted++;
-  const UInt32 written = (self->_ringWrite - ringStart) & (kXenosRingbufferLength - 1);
+  const UInt32 written = (self->_ringWrite - ringStart) & (self->_ringWords - 1);
   const UInt32 expected = kXenosSubmitPrefixWords + request->words + xenosSubmitSuffixWords(kXenosSavedRegisters) +
                           self->_displayStateWords;
   if (written != expected && !gRingCountLogged) {
