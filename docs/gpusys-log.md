@@ -10,6 +10,28 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 08:21: row 233's reading on the `mf3` boot: PASS, 18 of 18
+
+- On the lead's word of 08:17 (the desk free). The boot: the owner's eject start of 08:15:57 onto `mf3` (MF3.ELF +
+  XMF3.MKE, XenosGPU 0.0.6d11), three processors, a cache boot (BootXCacheHits 0xc4).
+- `mf3-boot.sh --run` from the frozen copies (`8a2bb82c`, xbox-health.sh `16dd8795`), 08:21:20 to 08:21:39, under
+  gpusys's claim, released at 08:21.
+- P1 to P7 all PASS:
+  - P1: the desktop's four processes, 3 processors, 49875000, the cache as predicted.
+  - P2: the nine kexts at XMF3's versions.
+  - P3: no full-screen key; fs-test refused as root and as the login user.
+  - P4: the six numbers twice; full-screen attaches and refusals 0, waited 0, busy 0; DrainSubmits 0 to 1 by the
+    health suite.
+  - P5: 12 XenosGPU lines; no full-screen, stall, hang or refused-batch line.
+  - P6: HEALTH PASS.
+  - P7: XenosGPUSubmitWords 7680, the three keys absent.
+- Not shown: P7's submission line was not in this boot's log (the registry stands).
+- Left: nothing loaded or unloaded, no GPU client open, the folder removed. Queue row 233 marked passed. Record:
+  gpu-work/gpusys-mf3-boot.
+- Row 241's part 2: gpu agreed the demo line (row 236's, unchanged) and four more criteria. I gave gpu the two
+  tools (xenos-gpu `6ac90631` status, fs-props `00463bb1`) and asked for a 1 s sampler instead of a bracket around
+  the whole game: idle ticks present at the timer's full rate and would hide the starvation. Waiting for gpu's choice.
+
 ## 2026-12-28, 08:15 to 08:20: row 241's host part: XPP2.MKE and its two scripts (the lead's word of 08:15)
 
 - **XPP2.MKE** `fb8df222`, 509,376 bytes (G5 `~/osx360-build/gpusys/pp2/`, host `gpu-work/gpusys-pp2/`):
