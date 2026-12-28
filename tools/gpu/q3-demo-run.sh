@@ -21,6 +21,8 @@ case $APP in ""|*[!A-Za-z0-9_./-]*) echo "APP_ON_G5: letters, digits, _ . / -"; 
 case $APP in *AppG) ;; *) echo "APP_ON_G5 must be a GLDriverXenosAppG build (the generic variant): not $APP"; exit 2;; esac
 case $SEC in [6-9][0-9]|[1-2][0-9][0-9]) ;; *) echo "SECONDS 60 to 299"; exit 2;; esac
 S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
+# the lead's decision 91 (2026-12-28): the game runs as the login user only; q3.sh is called with Q3_ROOT=0 and stops a root game
+[ "${Q3_ROOT:-0}" = 0 ] || { echo "Q3_ROOT must be 0 or unset: the demo runs as the login user only"; exit 2; }
 MENU=${Q3_DEMO_MENU:-0}; EXTRA="+set nextdemo quit"; AFTER=3
 if [ "$MENU" != 0 ]; then case $MENU in [3-5][0-9]|60) EXTRA=; AFTER=$MENU;; *) echo "Q3_DEMO_MENU 30 to 60"; exit 2;; esac; fi
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "the desk is not held by gpu; nothing done"; exit 1; }
@@ -78,7 +80,7 @@ xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; 
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
 if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
-else Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
+else Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
 log "4b) the captured pictures (new since the start) copied here and removed from the Xbox"
 caps=$(xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort | comm -13 /tmp/q3/caps-before - | tr '\\n' ' '")
 for c in $caps; do case $c in /var/tmp/xenos-capture.[0-9]*.raw) ;; *) continue;; esac
