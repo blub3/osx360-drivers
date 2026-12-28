@@ -10,6 +10,32 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 14:59 to 15:01: row 237 PASSED on `h13`; the control of row 241 ran and is NOT VALID as written
+
+- The `h13` boot of 14:58:04 (the owner's eject start after the owner's "works for me" of 14:51:55, a cache boot, three
+  processors, XenosGPU 0.0.6d13 from the archive). On the lead's word of 14:58, each step under its own gpusys claim and
+  from its frozen copy.
+- **Row 237** (`h13-boot.sh` `aea62097`, 14:59:02 to 14:59:29): **PASS**, 27 PASS and 1 NOT SHOWN of 28.
+  - K10: the root full-screen attach without the key was refused with 0xe00002e2, value 0, with one refusal line for
+    its pid and no screen surface attached.
+  - P8: 0 lines "freed or closed" after the health suite's 31 runs through the hold.
+  - HEALTH PASS.
+  - NOT SHOWN: P7's submission line was not in the boot's log (the registry's 7680 stands).
+  - Record: gpu-work/gpusys-h13-boot.
+- **Row 241's control** (`pp2-control.sh` `c3b9cb9b`, 14:59:45 to 15:00:17): **NOT VALID as written**, 11 of 13 PASS,
+  C6 and C8 FAIL.
+  - Both failures count the driver's "stall after N frames" line. The timer logs it when it finds the ring busy 10
+    ticks in a row, `XenosGPU.cpp:501`.
+  - Without the rule, the 7,680-word batches did that twice: at 14:59:57 (rptr = wptr = 0x04d3) and at 14:59:59
+    (0x1aff). The ring moved; it was not stuck. Row 215's r64 run (12-27 09:37) logged the same two lines.
+  - My criterion took the starving it was meant to measure for a fault.
+  - Recorded per size (frames a second, longest gap, time): 1 word 65.8, 17.2 ms, 0.21 s; 4,096 words 62.6, 30.8 ms,
+    1.71 s; 7,680 words 19.7, 243.9 ms, 4.05 s. Row 215 had 19.5 and 227.2 at 7,680 words.
+  - All 3,000 batches were accepted and completed, none lost.
+  - By decision 98 as written, pp2's P10 is now judged against the written line alone. Whether to use these numbers
+    anyway is the lead's decision. Record: gpu-work/gpusys-pp2-control.
+- Looks for the stall lines (desk free, no quiet claim): grep of system.log, read only.
+
 ## 2026-12-28, 14:22 to 14:29: decision 98: row 241's control and verdict written (the lead's word of 12:43, after the reset)
 
 - Decision 98 (the lead, 12:43): the rule is judged by part 1's P10, and part 2 decides only harm. The control is the
@@ -2064,8 +2090,8 @@ Main is 9b987d1 (0.0.6d11 merged at 08:26, the App GLD path at 10:24). Row 233 p
 passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for about seven hours.
 
 1. **Waiting for the boots (this evening at the earliest, the owner's go each):** after the `h13` boot, row 237's
-   reading: `h13-boot.sh --run` from `gpu-work/gpusys-h13-frozen/` (`aea62097`); after its PASS, on the same boot,
-   `pp2-control.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`c3b9cb9b`). After row 237 has passed and the
+   reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
+   decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
    `pp2-judge.sh`. After part 1 has released the desk, tell gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
