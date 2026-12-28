@@ -133,7 +133,7 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
-### 2026-12-28 04:14 to 04:25: why the demo ran at 17.5 fps on mf2, the two late refusals, the next merge test (host only)
+### 2026-12-28 04:14 to 04:21: why the demo ran at 17.5 fps on mf2, the two late refusals, the next merge test (host only)
 
 - **The cause of 17.8 against 26.7 fps: the full-screen keys, not the code.** mf2's archive leaves out
   `XenosGPUFullScreenTest` and `XenosGPUFullScreenUser` by design (row 206), so every mf2 demo logged "app fullscreen
