@@ -12,7 +12,9 @@
 #   differ;
 # - runs Tiger's link check (kextload -n -t -z) and the no-load link (kextload -n -z -a ... -s) of the new XenosGPU;
 # - brings the two plists back and compares XenosGPU's personality keys (decision 34, tools/gpu/plist-keys.py);
-# - runs gs1-submit on the default, where it must refuse (XenosGPUSubmitWords absent; nothing submitted);
+# - runs gs1-submit on the default, where its own registry read must find XenosGPU without XenosGPUSubmitWords and it
+#   must refuse (nothing submitted); Tiger's ioreg (-c XenosGPU -l) only as a note: Tiger's ioreg has no -r or -d, and it
+#   stops at the IODTNVRAM entry before XenosGPU (gpu 2026-12-13; gpusys 2026-12-15, part 1);
 # - compares the project's loaded kexts before and after, then removes the folder.
 # It loads nothing, unloads nothing, restarts nothing, and touches neither the stick nor /System (both only read).
 # For a test behind fakes: GS1_SSH=FAKE_SSH GS1_DESK=FAKE_DESK GS1_OUT=FOLDER gs1-part0.sh --run
@@ -37,7 +39,7 @@ case $mode in
     echo "DRY:   to xbox:$D; read the stick's XL3S.MKE MD5 if mounted"
     echo "DRY: Tiger's mkextunpack of both; every file compared; only XenosGPU's executable ($NEW_EXE) and plist ($NEW_PLIST) differ"
     echo "DRY: kextload -n -t -z and kextload -n -z -a <loaded> -a XenosGPU@0x5a000000 -s of the new XenosGPU.kext"
-    echo "DRY: the two plists back, plist-keys.py (decision 34); ioreg without XenosGPUSubmitWords; gs1-submit refuses (exit 2), also --fences"
+    echo "DRY: the two plists back, plist-keys.py (decision 34); gs1-submit --property: XenosGPUSubmitWords absent (0.6); gs1-submit refuses (exit 2), also --fences; ioreg -c XenosGPU -l a note"
     echo "DRY: kextstat's project kexts before = after; remove $D; results in $OUT"
     exit 0;;
   --run) ;;
@@ -90,7 +92,8 @@ tail -3 sym.out
 ls -l sym | awk 'NR > 1 {print "symbol file: " $5 " " $9}'
 echo "== plist new"; openssl base64 < n/XenosGPU.kext/Contents/Info.plist; echo "== end"
 echo "== plist old"; openssl base64 < u/XenosGPU.kext/Contents/Info.plist; echo "== end"
-echo "ioreg XenosGPUSubmitWords: $(ioreg -r -c XenosGPU -l -d 1 | grep -c XenosGPUSubmitWords)"
+ioreg -c XenosGPU -l > ioreg.txt 2>&1; e=$?   # a note only; no word of ioreg's output goes into the checked lines
+echo "ioreg note: exit $e, lines $(wc -l < ioreg.txt | tr -d ' '), XenosGPU objects $(grep -c 'class XenosGPU,' ioreg.txt), SubmitWords lines $(grep -c '"XenosGPUSubmitWords"' ioreg.txt), stops $(grep -c "can't obtain" ioreg.txt), usage $(grep -c '^usage:' ioreg.txt)"
 chmod 755 gs1-submit
 ./gs1-submit --property; echo "gs1-submit --property: exit $?"
 ./gs1-submit; echo "gs1-submit: exit $?"
@@ -119,9 +122,11 @@ c "0.3 link check: valid" "sed -n '/^== link check/,/^no-load link/p' $f | grep 
 c "0.4 no-load link: exit 0, a symbol file" "grep -q '^no-load link: exit 0\$' $f && grep -q '^symbol file: ' $f"
 c "0.3/0.4 no error, no undefined symbol" "! grep -qi 'error\|undefined\|not valid' $f"
 c "0.5 personality keys the same (decision 34)" "grep -q '^XenosGPU plist keys: SAME' $f && ! grep -q '^XenosGPU KEY ' $f"
-c "0.6 the default publishes no XenosGPUSubmitWords" "grep -q '^ioreg XenosGPUSubmitWords: 0\$' $f"
-c "0.6 gs1-submit refuses on the default" "grep -q '^XenosGPUSubmitWords absent\$' $f && grep -q '^gs1-submit --property: exit 2\$' $f && grep -q '^gs1-submit: REFUSED, nothing submitted' $f && grep -q '^gs1-submit: exit 2\$' $f && grep -q '^gs1-submit --fences: REFUSED, nothing submitted: XenosGPUSubmitWords absent\$' $f && grep -q '^gs1-submit --fences: exit 2\$' $f"
+c "0.6 XenosGPU without XenosGPUSubmitWords, by the tool's own registry read" "grep -q '^XenosGPUSubmitWords absent\$' $f && grep -q '^gs1-submit --property: exit 2\$' $f"
+c "0.6 gs1-submit refuses on the default" "grep -q '^gs1-submit: REFUSED, nothing submitted' $f && grep -q '^gs1-submit: exit 2\$' $f && grep -q '^gs1-submit --fences: REFUSED, nothing submitted: XenosGPUSubmitWords absent\$' $f && grep -q '^gs1-submit --fences: exit 2\$' $f"
 c "0.7 the project's kexts the same before and after" "grep -q '^kexts: same before and after' $f"
+# ioreg only as a note: Tiger's ioreg stops at the IODTNVRAM entry before XenosGPU.
+echo "  note $(grep -m1 '^ioreg note: ' $f || echo 'ioreg note: none')"
 echo "gs1 part 0: $r" | tee -a "$f"
 finish
 [ $r = PASS ]
