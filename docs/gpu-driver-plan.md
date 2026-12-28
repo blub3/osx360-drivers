@@ -181,10 +181,22 @@ Newest first.
   "app count" lines' last word 1). Picture 50 is GPU frame 8, never drawn, so its capture is the window's old contents.
   Picture 80, the only capture after the attach, is equal. Row 253 (round 2) captures frame 72, the first frame drawn after
   the attach (`Q3_DEMO_CAPTURE`, 0129c23b), under fsdrop 1100 and fsdrop on; frozen d253, dry run 0 ssh calls.
-- Next step: (1) row 252 on the owner's words, on the fo11 boot after gpusys's row 249 on ak1; its counts into the row
-  (play-stretches.py in the scratchpad), one line to the lead; (2) row 253 after it, if the lead says the night order covers
-  the new boot; (3) decision 105's scripted rows (the worst case with r53c, the typical case); (4) merge main f6f902e into
-  gpu/queue-same before any merge request.
+- **Row 252 RAN 20:00:26 to 20:16:23 (fo11 boot 19:57:05, the owner playing, q4f AppG 5fe1350c, times on, queue same).**
+  Only Introduction was open, so the owner played Q3DM0 to its win, then Q3DM1. The owner: "Looked very promising"; the
+  first start did not go to the full screen, the second did.
+  - Second start, Q3DM1: 19.39 frames made and 18.92 presented a second (97.6 %), 0 drops; attached again 0.1 s after the
+    load's watchdog end. M1 to M6 PASS.
+  - Q3DM0 in it: attached at 48.6 s once away from the mirror; 15.07 made, 14.57 presented a second.
+  - The menu never went to the full screen (Apple's frames, NO_CLEAR).
+- **Open fault, the first start (pid 568):** it attached in the menu at 5.9 s, then every frame went Apple's way with NO_CLEAR.
+  The kernel's watchdog ended the attach at 9.8 s, but the GLD logged no end (no GPU frame learned of it), and its Q3DM0 stayed
+  Apple's for 200 s. Nothing in the shadow path reads fsState, so the link is not known. NO_CLEAR comes from five checks in
+  xenos_raster.c (stencil 347, depth 389 and 393, background 583, frame end 803); the log does not say which.
+  - Host first: name the check in the "app apple frame" line (one more word), and see whether a GLD that misses the end can
+    learn it between frames (the screen's status), so a stuck start attaches again.
+- Next step (20:21): (1) row 253 (claimed 20:19, waiting for the console to be free; covered by the lead's reading of the
+  owner's words); (2) the first-start fault above, on this computer; (3) decision 105's worst-case row 254 (r53c, q3dm0,
+  fsdrop on) after row 253 passes, on the owner's words; (4) merge main f6f902e into gpu/queue-same before any merge request.
 
 ### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
 
