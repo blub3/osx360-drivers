@@ -684,10 +684,14 @@ static int draw(uint32_t context, XenosRaster *r) {
       static uint32_t over;
       if (over++ % 60 == 0) note("app frame over a submission", over, most | at << 24);
       /* r53 (`fsdrop`): this frame counts toward `fullscreen N`; when the attach is due it comes now, without a picture, and
-         the next frame is built with the attached client's words (c1). Not with the presenter thread (its own attach). */
-      if (conf.fsDrop && conf.fullScreen && conf.rowsTop && !conf.presentThread && fsState == 0 && clientOpen() &&   /* r53b */
-          xenos_app_fs_attach_on_drop(1, fsState, ++fsSeen, (uint32_t)conf.fullScreen) && fsAttach())
-        note("app fullscreen attached on a dropped frame", partWords, fsSeen);
+         the next frame is built with the attached client's words (c1). r53b: the client opened here if no frame opened it.
+         r53c: with `present thread` (the scripts' and the plays' conf) the presenter counts and attaches in fullScreenFrame;
+         it is waited for to be idle first (presentIdle), and as only this thread hands it frames, it stays idle meanwhile. */
+      if (conf.fsDrop && conf.fullScreen && conf.rowsTop && fsState == 0 && clientOpen()) {
+        presentIdle();
+        if (xenos_app_fs_attach_on_drop(1, fsState, ++fsSeen, (uint32_t)conf.fullScreen) && fsAttach())
+          note("app fullscreen attached on a dropped frame", partWords, fsSeen);
+      }
       last.valid = 0;                                  /* the drawable keeps the last picture, but no frame of it is known */
       result = 0;
       goto done;
