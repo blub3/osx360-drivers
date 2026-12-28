@@ -133,6 +133,66 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-28 21:39 to 22:11: decision 109 (r53f, r53g, r53h), and where a frame's time goes in live play
+
+- **Decision 109** (the lead, 21:39): first (c) the GLD sees the watchdog's end, then (b) `depthfree` with depth writes at
+  z 0 for the frame as a whole, then (a)'s round (the G5 reference); one change per build and per round.
+- **r53f (b0928655, gpu/queue-same): recordings of version 4** ('P' the drawable's picture, 'T' each level picture once) and
+  **tools/gpu/gl-replay** (a recording drawn through the Mac's own GL into a framebuffer object, written as a capture).
+  G5: products 22:00:14 (AppG fb5afa22), test-gld-app PASS (203 checks, five runs), raster-replay "(the same)" on the
+  version 4 recording; gl-replay on the Quadro FX 4500: a 640x480 framebuffer with 8 stencil bits, GL error 0.
+- **r53g (not committed yet, G5 build running): the end seen on an Apple frame.** Row 252's first start and row 262 show
+  the fault: the GLD learned of an end only from a present's answer; Apple's frames present nothing, so after the
+  kernel's watchdog the GLD stayed "attached", the game's windows hidden (row 262's screenshot 45 s into the prompt: the
+  desktop alone). Now each Apple frame while attached asks the screen's status; 0 calls ended() (the next GPU frame
+  attaches again) and brings the windows back. Host: test-app-fs PASS (4,153 checks, row 262's sequence among them).
+- **r53h (prepared apart, not built): `depthfree` with writes** where the frame has had no depth clear (check 2), LEQUAL at
+  exactly 0 or ALWAYS, depth range 0 to 1, no polygon offset; under a part's depth clear (check 3) writes stay refused (a
+  writing drawing into the cleared part would leave Apple's buffer unlike the GPU's there). Host test-raster PASS three
+  passes (424,654 / 424,674 / 424,479 checks): decision 109's cases (writes on then an overlapping LEQUAL at 0 taken with
+  no depth on the GPU; then LESS at 0, LEQUAL at 0.5, EQUAL, GEQUAL: refused at the second drawing), the depth range and
+  offset refused, check 3; the random frames start the reference from any depth in [0, 1].
+- **Picture 20 of row 259, recounted** (tools/pic-cmp.py): 1,659 pixels off by more than 8 (not 1,490 as sent at 21:31):
+  row 0 121, row 479 507, column 0 328, column 639 361, the second ring 38, inside 304 (the loading text). The 304 stay
+  open until the G5's picture places them.
+- **Where a frame's time goes in live play (the lead's order of 22:1x; row 252's second start, q4f AppG 5fe1350c, against
+  demo-1228-1721 with the same build; scratchpad play-split.py).** A frame's period is exactly the last frame end's call,
+  the gap before the frame's first call, and the frame's calls (within 0.001 ms, median). The end call is 0.12 ms: the
+  build runs on the raster thread beside the game. Medians and shares of the period, GPU frames while attached:
+
+  | | Q3DM1 (3,066 frames) | Q3DM0 (2,296) | demo (1,133) |
+  | --- | --- | --- | --- |
+  | period | 45.8 ms (21.8 a second) | 53.1 ms (18.3) | 32.6 ms (29.9) |
+  | gap before the first call | 28.0 ms, 62 % | 29.4 ms, 54 % | 11.8 ms, 36 % |
+  | Apple and the game between calls | 8.2 ms, 18 % | 10.4 ms, 20 % | 9.6 ms, 30 % |
+  | the glue's hooks (drawing thread) | 9.4 ms, 20 % | 13.6 ms, 26 % | 10.1 ms, 32 % |
+  | end call (settle, hand-over) | 0.1 ms, 0 % | 0.1 ms, 0 % | 0.1 ms, 1 % |
+  | calls a frame | 2,081 | 3,068 | 2,336 |
+  | build (raster thread, beside) | 4.1 ms (vertices 3.7) | 5.5 ms (vertices 4.8) | 4.8 ms |
+  | raster thread busy | 61 to 82 % | 88 to 97 % | two players, 139 to 159 % |
+  | drawing thread waited for it | 0.0 % | 0.0 % | 1.0 to 1.4 % |
+
+  The GPU, the build, the queue and the present take no time on the game thread (wait 0, settle 0). The play is slower
+  than the demo by the gap alone (+16 ms); the calls and the glue are the demo's (Q3DM0's more calls aside). What fills
+  the gap: row 230 (12-27, Q3DM0's mirror, r50h, `com_speeds` in live play) had all 85, bk 74, the GLD's calls 55.4 and
+  gap 30.1 ms: the game's own work outside Quake 3's back end was 11 ms (the demo's `cl` 9 in row 262), so about 19 ms
+  of that gap lay inside the back end but outside the GLD's hooked calls. **Inferred, not measured on Q3DM1:** the play's
+  extra time is GL work around the frame's end (Apple's own swap after the end call, which runs in every case, and the
+  back end's state calls before the first hooked call), not the game's server or bots, as the 12-27 entry guessed.
+- **Proposed to the lead (one step):** `swap skip` (a conf key, off by default): on a GPU frame while attached, the end
+  call (finish, flush or swap) answers itself and Apple's swap does not run (its result is never seen: the windows are
+  hidden and the GLD presents). Expected: the gap falls by the swap's time, at most the 19 ms row 230 places in the back
+  end outside the calls (demo: bk 26 against calls about 20 ms in row 262, so about 6 ms there); Q3DM1 45.8 ms to 30 to
+  40 ms (25 to 33 a second) if the swap is most of it, nothing if it is not. A demo round shows it: the key on against
+  the last demo of the same build, `com_speeds` and `times on`: bk and the gap fall by the same amount, the GLD's calls
+  unchanged, pictures 20, 50, 80 equal, the prompt's capture 1400 unchanged (Apple's frames after a GPU frame). Before
+  the build, one look settles the inference at no risk: Tiger's `sample` of the game during a demo round (the swap's
+  stack share).
+- Next step (22:11): (1) r53g's G5 products, then its commit and the menu-wait row (the end seen on an Apple frame, the game's
+  window in the screenshot); (2) r53h on r53g, G5 build, its demo row; (3) r53f's `record 20` round and gl-replay of
+  picture 20; (4) the `swap skip` proposal by the lead's answer; (5) the owner's next play, KEEP 1, on the owner's words,
+  never with `depthfree`; (6) the G5's test-raster passes into rows 256 and 259.
+
 ### 2026-12-28 16:24 to 19:46: rows 238, 239, 250 and 251 on fo11; r53, r53b, r53c (decisions 103 to 105); row 252 prepared
 
 - **fo11 boot 16:52:42** (three processors). The lead's night order of 17:15 rests on the owner's words "Yes, leave the
@@ -240,11 +300,7 @@ Newest first.
     in menu mode (23.8 fps). The key prompt (frames 1300 to 1612) is Apple's by check 2; the kernel's watchdog ended the
     full screen 3 s after the last present, and the GLD logged no end. The replay of frame 1450 refuses it with `depthfree`
     off and on: drawings 0 and 1 (the full-screen 8x8 background) are LEQUAL at z 0 with depth writes on.
-- Next step (21:39): host only. (1) The G5 GL reference (the lead's yes, 21:3x): a recording drawn through the G5's own
-  GL; recordings hold no texels and no background picture, so the recorder records them (r53f, the recording only), and
-  one demo round with `record 20` redoes picture 20. (2) Proposed to the lead, not built into a conf: `depthfree` taking
-  writes on where every written z is 0. (3) The GLD to see the watchdog's end. (4) The owner's next play, KEEP 1, on the
-  owner's words, never with `depthfree`. (5) The G5's test-raster passes into rows 256 and 259.
+- Was next step (21:39): the G5 reference, writes at z 0, the watchdog's end (all three in the entry above).
 
 ### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
 
