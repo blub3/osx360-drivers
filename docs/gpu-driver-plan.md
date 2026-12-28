@@ -208,9 +208,20 @@ Newest first.
 - The owner's "Yes, keep my progress" (about 20:21): q3-play-install.sh KEEP 1 (fb473236). Tonight's played q3config is
   gone (put back after each start, /tmp/q3play removed).
 - main 3ae4d45 merged into gpu/xenos-driver (40479050) and gpu/queue-same (da154632).
-- Next step (20:33): (1) the first-start fault on this computer: the NO_CLEAR check named in "app apple frame" (r53d), then
-  how a GLD that missed the end learns it; (2) row 254 (the worst case) on the lead's word after row 253's R4 miss and the
-  owner's words; (3) a frozen play runner with KEEP 1 before the owner's next play.
+- **Row 254 RAN 20:38:54 to 20:44:21 (the owner's words 20:33:39; decision 108 corrected its precondition first): W1 to W7
+  PASS.** Q3DM0's spawn facing the mirror, by script, r53c with `fsdrop on`: the client opened on the first drop (52.6 s),
+  attached on the 30th dropped frame (55.3 s), 0 drops after; 13.80 frames made and 13.80 presented a second (961 in 69.7 s).
+  Rows 238 to 250 on this map: 0 presented.
+- Row 253 (a)'s 26.6 fps against round 1's 28.2: about 1.6 of the 2.7 s are gaps at the fourth capture (0.64 s against 0.36),
+  at capture 50 (0.43 s) and right after the attach (0.37, 0.35 s); the rest is not known.
+- **Row 256 RAN 20:46:13 to 20:48:07 (r53d AppG 328fe5c5, as row 253 (b)): D1 to D4 PASS**, 27.6 fps, 29.33 presented a
+  second, pictures equal. The diagnostic on the demo's start: 34 NO_CLEAR Apple frames, 33 of them check 2 (the depth test
+  without a depth clear in the frame), 1 check 5. The G5's three passes on 69cb7067 run beside it.
+- main 01045e1 merged into gpu/xenos-driver (c50df83a) and gpu/queue-same (376034a0); XenosAccel taken as main has it.
+- Next step (20:49): (1) record one of the demo's NO_CLEAR frames (`record 20`, a demo round) and replay it on this computer
+  with raster-replay naming the check and the drawing: the state behind NO_CLEAR shown on the host before any fix; (2) the
+  owner's next play with r53d, KEEP 1 (frozen dplay1) and a recorded frame from the stuck stretch, on the owner's words;
+  (3) the G5's passes on 69cb7067 into row 256.
 
 ### 2026-12-28 14:30 to 16:24: rows 241 and 248 part 2, main f6f902e, the G5's build time, decision 103
 
