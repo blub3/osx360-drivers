@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**04:2x (2026-12-28): I2 HUNG after 249.7 min** (entry below). Open: the owner's photos (A or B), the 2-minute look after the power cycle, row 235's kit (the runner without the move, dry run) if the lead wants K.
+
 **20:18 (2026-12-27): I2 RUNS** (row 202, the owner's words 19:49:00 and 19:51:35, the lead's GO of 20:12):
 - **The boot and the start:** the `i2` boot of 20:10:45; `next13.sh` started 20:13:02 under platform's quiet claim with the frozen copies of `session-baseline/2026-12-27-i2/`.
 - **The checks:** O6, O4, O1, O2, D0, O3, D1a, D1b, D2 PASS; D1c NOT JUDGED, as designed.
@@ -710,6 +712,35 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: I2 hung after 249.7 minutes (the reading from this computer's record only; 04:14 to 04:16 by `date`; no look at the Xbox)
+
+[r] read in `session-baseline/2026-12-14-i2/I2/` (`obs.txt`, `OUT/run.log`, `ping.log`, `kw.log`, `fires.log`, `rec-live.txt`); [i] inferred.
+- **The run [r]:**
+  - Five (PIR 0, 1, 2, 3, 5) ran from 20:16:25 and GO came at 20:17:17. The device interrupts were moved to PIR 3 and proved (D1a, D1b); D2 passed.
+  - The last ping reply came at 00:26:06.317 (icmp_seq 7392), and none after it. The last recorder line is 00:26:05 (av=5, the Xbox's clock 00:25:27; 7,292 bursts done).
+  - The lock-word stream's last read, at 00:26:05.944, was 0. From 00:26:12 every SSH connection timed out, and the runner stopped at 00:26:34 (exit 3).
+  - So the hang came between 00:26:06.3 and about 00:26:07.3: **249.7 min with five, GO + 248.8 min**. The network went at once, as in every hang of rule 12 [i: the same hang].
+  - Before it: the longest ping gap was 0.3 s, there were 0 stalls, and the hang watch's fires stayed 0 (checks 11,387 at 00:26:02).
+  - The lock-word stream (one read every 0.5 s): 30,097 reads, the lock held in 43 of them, never in two reads running.
+- **Against row 202's criteria as written:**
+  - **C's first part holds:** no hang in the first 120 min. If the move had changed nothing, that had a chance of 0.19 %. The row then says "H2 and H3 are refuted, and the move becomes a candidate". The hang after 120 min is judged A or B, with its time, by the lock word. **That needs the owner's photos and is open.**
+  - **The criteria as written can refute all three hypotheses at once.** If the photos show A, then C refutes H2 and H3 and A refutes H1. The row did not foresee a hang that comes late but comes. I report that as a gap in my criteria and re-judge nothing.
+- **Against the earlier five (each one run):**
+  - Marks only: 4.6 min (`hw23`) and 33.7 min (`hw26`, key at 15, the same parts as I2). If I2 had their mean of 19.15 min, 249.7 min without a hang would have a chance of about 2 × 10⁻⁶. **Shown:** the hang came far later than in those two runs.
+  - Switch A: 279.4 min; switch B: 113.3 min. **Not shown:** that the move does better or worse than either. One run each does not separate them.
+  - **Not shown:** that the move removes the hang; it did not. Also not shown: that the move is the cause of the delay. The base runs are from 12-11 and 12-12, and no run since has checked that the plain five still hang quickly [i].
+
+- **The photos (for the lead to tell the owner):**
+  - **What to take:** P1 now, and P2 at least 30 s later, framed the same: the whole screen, sharp enough to read hex words in the hang watch's status rows. That includes the lock word (the word at physical 0x5180) and the observer's row with its pass count and slots.
+  - **The lock word:** bits 12 to 31 are the holder's per_proc page, bits 4 to 11 the place (8 = `hw_protect_gv`; 3, 4 and 6 the others), bits 0 to 3 the stage (1 the take, 2 `tlbsync`, 3 `ptesync`).
+  - **This boot's per_proc pages** (`obs.txt`, PPT-RUN; phys / virt): logical 0 `0x00366000`/`0x00366000`, 1 `0x0139c000`/`0x010f7000`, 2 `0x01200000`/`0x010d6000`, 3 `0x01202000`/`0x010d8000`, 4 `0x0120b000`/`0x010e1000`, 5 `0x01207000`/`0x010dd000`. Logical n is PIR n [i: as every earlier reading took it].
+  - **How it is judged:** a page of logical 0 or 1 is **A**; of 2 or 3, **B**. Logical 5 has no case in the row; it is recorded as it stands. A word of 0 means the lock was free at the stop, which is not the known picture.
+  - **P2 against P1:** the observer's passes rising mean PIR 4 still runs. A slot's d unchanged means that thread took no decrementer in between.
+- **After the power cycle:** a read-only look of about 2 min under a claim, on the `i2` boot or the next `l3t` boot (the same SSD). It copies `~/osx360-platform/smp6r/rec.txt` and `load.txt` and `/var/log/system.log`, and looks for `/Library/Logs/panic.log`. `system.log` is rotated at 03:15 each night, so the first boot is better [i]. Nothing is needed before the stick goes back.
+- **Proposed:** row 235, K, the control: I2 without the move, 120 min, criteria K1 and K2.
+  - If the owner wants it, K can run on the `i2` boot of the power cycle, once its kit is dry-run (platform, this morning).
+  - Otherwise the stick goes back.
 
 ## 2026-12-27: precheck.sh and ondisk-run.sh on the Xbox (19:01:53 to 19:02:04 under platform's claim, released 19:02:33; the lead's word of 19:00; written 19:03)
 
