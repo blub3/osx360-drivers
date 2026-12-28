@@ -51,6 +51,14 @@ QUEUE=${Q3_PLAY_QUEUE:-}
 KEEP=${Q3_PLAY_KEEP:-0}
 case $KEEP in 0|1) ;; *) echo "Q3_PLAY_KEEP 0 or 1"; exit 2;; esac
 case $QUEUE in "") ;; same|full) XTRA="$XTRA;queue $QUEUE";; *) echo "Q3_PLAY_QUEUE same or full"; exit 2;; esac
+# Q3_PLAY_FSDROP=1 (r53, 2026-12-28, the lead's play candidate of 22:5x): both confs get `fsdrop on` (dropped frames count
+# toward the attach: the mirror start of Q3DM0 attaches; rows 253 to 255)
+FSDROP=${Q3_PLAY_FSDROP:-0}
+case $FSDROP in 0) ;; 1) XTRA="$XTRA;fsdrop on";; *) echo "Q3_PLAY_FSDROP 0 or 1"; exit 2;; esac
+# Q3_PLAY_DEPTHFREE=1 (r53h, 2026-12-28): both confs get `depthfree on` (the menu and the key prompt drawn by the GPU; row 268,
+# and picture 20 against the G5's GL reference). Off unless asked; on the lead's and the owner's word only.
+DEPTHFREE=${Q3_PLAY_DEPTHFREE:-0}
+case $DEPTHFREE in 0) ;; 1) XTRA="$XTRA;depthfree on";; *) echo "Q3_PLAY_DEPTHFREE 0 or 1"; exit 2;; esac
 if [ "${1:-}" = remove ]; then
   rm -f "$HOME/Desktop/Quake 3 (Xenos GPU).command" "$HOME/Desktop/Quake 3 demo (fastest).command"
   rm -rf "$P"; rmdir /tmp/q3play.lock 2>/dev/null

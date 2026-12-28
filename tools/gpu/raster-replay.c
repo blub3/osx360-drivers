@@ -393,6 +393,12 @@ int main(int argc, char **argv) {
              (int)call[k].type, call[k].slot, call[k].type == 'C' ? "mask" : "vertices", call[k].arg, call[k].s.depthTest,
              call[k].rs.depthFunc, call[k].rs.depthMask, call[k].s.scissorOn,
              call[k].s.scissorX, call[k].s.scissorY, call[k].s.scissorW, call[k].s.scissorH, call[k].answer);
+      if (getenv("RASTER_REPLAY_LIST_VERTICES"))          /* the drawing's vertices: window x y z, 1/w, unit 0's s t q */
+        for (j = 0; call[k].type == 'D' && j < call[k].arg; j++) {
+          XenosRasterVertex v;
+          xenos_raster_read_vertex(call[k].list[j], &v);
+          printf("  v %u: %.6f %.6f %.6f %.6f st %.8f %.8f %.8f\n", j, v.x, v.y, v.z, v.w, v.s, v.t, v.q);
+        }
     }
   }
   printf("recording: frame %u, %ux%u, %u calls, picture %u; settings mip %d shared %d keep %d blocks %d margin %u limit %u border %d %08x; part %u words\n",
