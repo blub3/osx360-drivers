@@ -25,6 +25,14 @@ S="-o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
 [ "${Q3_ROOT:-0}" = 0 ] || { echo "Q3_ROOT must be 0 or unset: the demo runs as the login user only"; exit 2; }
 MENU=${Q3_DEMO_MENU:-0}; EXTRA="+set nextdemo quit"; AFTER=3
 if [ "$MENU" != 0 ]; then case $MENU in [3-5][0-9]|60) EXTRA=; AFTER=$MENU;; *) echo "Q3_DEMO_MENU 30 to 60"; exit 2;; esac; fi
+# Q3_DEMO_GPU_SAMPLE=1 (gpusys's queue row 241, 2026-12-28; its control row 236 only on the lead's word): gpusys's xenos-gpu and
+# fs-props (G5 paths and MD5s below; both only read) and q3-gpu-sample.sh copied to /tmp/gs; one read of each before the game
+# and after it has quit, and from before its start to after its quit one sample a second "T N S" (time, the desktop's frames,
+# XenosGPUDrainSubmits) in gpu-samples.txt; the desktop's presents a second over the span where the drain submits rise. All
+# removed afterwards. The sampler opens a regular client twice a second (no allocation, no submission), in both rows alike.
+GS=${Q3_DEMO_GPU_SAMPLE:-0}; case $GS in 0|1) ;; *) echo "Q3_DEMO_GPU_SAMPLE 0 or 1"; exit 2;; esac
+XG=osx360-build/gpusys/r64t2/xenos-gpu; XGMD5=6ac90631268025295f352e4197119b67
+FP=osx360-build/gpusys/fo11/tools/fs-props; FPMD5=00463bb14df774d866d32faa9da6d800
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "the desk is not held by gpu; nothing done"; exit 1; }
 OUT=demo-$(date +%m%d-%H%M); out=$top/gpu-work/$OUT; [ $DRY = 1 ] && out=$(mktemp -d)
 mkdir -p "$out"; log() { echo "== $(date +%H:%M:%S) $*" | tee -a "$out/check.txt"; }
@@ -77,10 +85,32 @@ pf=$(xbox "GL_RESOURCES=/tmp/q3/f-chk/ /tmp/q3/pfcheck 2>&1 | head -6; rm -rf /t
 log "3) the screen saver ended by a pointer move, if it runs"
 xbox 'if ps -axco command | grep -qx ScreenSaverEngine; then /tmp/sw/saver-wake; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; ps -axco command | grep -qx ScreenSaverEngine || break; done; fi; echo "screen saver now: $(ps -axco command | grep -c "^ScreenSaverEngine$")"' | tee -a "$out/check.txt"
 xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; echo captures before: \$(wc -l < /tmp/q3/caps-before); ls /var/tmp/xenos-record.*.bin 2>/dev/null | sort > /tmp/q3/recs-before; echo records before: \$(wc -l < /tmp/q3/recs-before)" | tee -a "$out/check.txt"
+if [ $GS = 1 ]; then
+  log "3b) gpusys's two reads before the game; the sampler started (once a second: time, frames, drain submits)"
+  xbox "mkdir -p /tmp/gs && rm -f /tmp/gs/stop /tmp/gs/samples.txt /tmp/gs/pid && echo gs folder" | tee -a "$out/check.txt"
+  copy $XG /tmp/gs/xenos-gpu $XGMD5
+  copy $FP /tmp/gs/fs-props $FPMD5
+  SMD5=$(md5sum "$here/q3-gpu-sample.sh" | cut -c1-32)
+  if [ $DRY = 1 ]; then echo "DRY copy q3-gpu-sample.sh to xbox:/tmp/gs/sample.sh ($SMD5)"; else
+    (set -o pipefail; timeout 60 ssh $S xbox "cat > /tmp/gs/sample.sh && chmod 755 /tmp/gs/sample.sh && [ \$(md5 -q /tmp/gs/sample.sh) = $SMD5 ]") < "$here/q3-gpu-sample.sh" || { log "the sampler's copy failed or its md5 differs: stopped"; xbox "rm -rf /tmp/gs"; exit 1; }
+  fi
+  xbox "cd /tmp/gs && ./xenos-gpu status; ./fs-props XenosGPUDrainSubmits XenosGPUPriorityPresents" | sed 's/^/gpu before: /' | tee -a "$out/check.txt"
+  xbox "cd /tmp/gs && (nohup sh sample.sh > /dev/null 2>&1 < /dev/null &); sleep 2; echo sampler pid \$(cat pid 2>/dev/null), samples \$(wc -l < samples.txt 2>/dev/null)" | tee -a "$out/check.txt"
+fi
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
 if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
 else Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
+if [ $GS = 1 ]; then
+  log "4a) the sampler stopped; gpusys's two reads after the game; the samples copied here"
+  xbox "touch /tmp/gs/stop; sleep 2; p=\$(cat /tmp/gs/pid 2>/dev/null); [ -n \"\$p\" ] && kill \$p 2>/dev/null; cd /tmp/gs && ./xenos-gpu status; ./fs-props XenosGPUDrainSubmits XenosGPUPriorityPresents; echo samples \$(wc -l < samples.txt)" | sed 's/^/gpu after: /' | tee -a "$out/check.txt"
+  if [ $DRY = 1 ]; then echo "DRY copy xbox:/tmp/gs/samples.txt"; : > "$out/gpu-samples.txt"; else timeout 60 ssh $S -n xbox "cat /tmp/gs/samples.txt" > "$out/gpu-samples.txt"; fi
+  LC_ALL=C awk 'NF == 3 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { n++; t[n] = $1; f[n] = $2; s[n] = $3 }
+       END { a = 0; b = 0; for (i = 2; i <= n; i++) if (s[i] > s[i - 1]) { if (!a) a = i - 1; b = i }
+             if (a && b && t[b] > t[a]) printf "gpu samples: %d rows; the span where the drain submits rise: %d s (rows %d to %d), frames %d, the desktop'"'"'s presents a second %.1f\n", n, t[b] - t[a], a, b, f[b] - f[a], (f[b] - f[a]) / (t[b] - t[a]);
+             else printf "gpu samples: %d rows; no rise of the drain submits found\n", n }' "$out/gpu-samples.txt" | tee -a "$out/check.txt"
+  xbox "rm -rf /tmp/gs; ls -d /tmp/gs 2>&1 | grep -c 'No such' | sed 's/^/sampler folder removed: /'" | tee -a "$out/check.txt"
+fi
 log "4b) the captured pictures (new since the start) copied here and removed from the Xbox"
 caps=$(xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort | comm -13 /tmp/q3/caps-before - | tr '\\n' ' '")
 for c in $caps; do case $c in /var/tmp/xenos-capture.[0-9]*.raw) ;; *) continue;; esac
