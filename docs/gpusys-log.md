@@ -10,6 +10,31 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 16:11 to 16:19: queue row 249, the key-off case: XAK1.MKE built, the scripts frozen and dry-run
+
+- The lead's order: no merge question before the key-off case has a passing row. Build its archive, write the row,
+  dry-run the run script. Tiger's checks wait for a claim on a running boot, not during gpu's fo11 rows.
+- **XAK1.MKE** `68d2adb0d1598bb6ae4713babd69cae1`, 523,680 bytes (host gpu-work/gpusys-xak1/, G5 xak1/):
+  - XL3S.MKE `e50f827d` with only XenosAccel replaced (`repack_kext.py`; a second repack gives the same bytes);
+  - the executable `633a9d6d`, with XL3S's own plist `9b9abc70` changed only to CFBundleVersion 0.0.5d1 (`1bdb6181`;
+    plist-keys: that key alone);
+  - XL3S's XenosAccel in the archive was `2b786aec`, as written on 12-15;
+  - G5 mkextunpack: 20 files, the same names, only XenosAccel's plist and executable differ.
+- **On gpusys/accel-surface-log `d43cd5f`:**
+  - `accel-refuse.c`: opens XenosAccel by its registry path with a refused type. G5 build `ccf81394`, 0 warnings.
+  - `xak1-tiger-check.sh`: xal-tiger-check.sh with only the names changed.
+  - `ak1-run.sh`: criteria A1 to A6 and B1 to B3.
+  - Frozen in gpu-work/gpusys-ak1-frozen/: ak1-run.sh `77a213fd`, xak1-tiger-check.sh `e9488a61`, xbox-health.sh
+    `16dd8795`.
+- **How B shows the budget:** each refused open writes "open N refused", a budgeted line. So k is at most 8, then the
+  budget line, once. Main's XenosAccel writes all 10 while N <= 32.
+- **Dry runs:** 18 cases, every one the designed verdict, 0 real ssh calls.
+  - One fault found and fixed before the commit: B3's test ran `set --` inside `crit`, which overwrote the
+    criterion's name.
+  - The Tiger check's dry mode finds the real desk by its relative path, so it was tried from a copy against a fake
+    desk: it prints its plan.
+- Row 249 written; the names `ak1`, `AK1.ELF` and `XAK1.MKE` proposed to the lead.
+
 ## 2026-12-28, 16:07 to 16:11: gpusys/accel-surface-log, a merge proposal for a later day (the lead's order after 16:06)
 
 - **The branch:** gpusys/accel-surface-log from main `f6f902e`, five new commits, pushed (`db78d43`).
@@ -2300,9 +2325,8 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Two branches wait for the lead: gpusys/pp2-scripts `7477337` (the pp2 script
-   fixes) and gpusys/accel-surface-log `db78d43` (row 170 covers its executable with the key on; the key off would need a
-   row with one kext changed). Neither touches tonight's fo11 rows. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 249: Tiger's check of XAK1.MKE under a claim on a running boot (not during
+   gpu's fo11 rows), then the `ak1` boot and `ak1-run.sh` on the lead's word. gpusys/pp2-scripts `7477337` waits for the lead. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
