@@ -10,6 +10,17 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 15:52 to 15:54: row 248 passed; gpusys/present-priority brought up to main for the merge question
+
+- The lead at 15:52: row 248 is complete, with gpu's part 2 showing no harm (Q1 to Q6; 17.0 fps, P 59.8).
+- I merged main f920e84 into gpusys/present-priority: `b838541`, pushed.
+  - XPP2's XenosGPU `3d6b97e8` was built from `12be772`. No kext input changed from it to `b838541`.
+  - Against main the branch touches only `XenosGPU/`, and no plist carries the key.
+  - On the merged tree: test-present-priority 73, test-submit-hold 73, test-full-screen 100, test-submit-limit 51,
+    all PASS.
+- Row 248 is set to passed. The lead puts the merge question for this branch to the owner, in place of the one for
+  gpusys/submit-free-race.
+
 ## 2026-12-28, 15:39 to 15:40: row 248 part 1 on a fresh `pp2` boot: PASS; the judge HELPS against row 215
 
 - The boot: the owner's shutdown (the go of 15:30:01, by the lead) and eject start, booted 15:37:45, a cache boot as
@@ -2193,8 +2204,8 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 248 part 1 PASSED 15:39 (HELPS against row 215); gpu's part 2 decides
-   the row (no harm). Then 0.0.6d14 can be proposed for main on the owner's OK; the lead names it. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 248 passed; gpusys/present-priority `b838541` (0.0.6d12 to 0.0.6d14) waits
+   for the owner's merge answer (the lead asks). After the merge: fix the original pp2 scripts in new commits. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
