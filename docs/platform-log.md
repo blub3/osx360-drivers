@@ -715,6 +715,18 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-28: Kb, K's second attempt, prepared to the lead's decision 92 (06:33 to 06:36 by `date`; host only)
+
+- **The name:** the attempt the entry below calls K2 is now **Kb**, because K1 and K2 are row 235's criteria.
+- **H1 rebuilt to the lead's three conditions:** `smp6r/r3-start-k.sh` `b0e149cd`, replacing `5e369973`, which is kept beside it.
+  - The check count rises over reads at least 3 s apart.
+  - The start by the count lies 0 to 600 s after the boot.
+  - XenonPlatform 0.0.5.
+- **The rate for the start:** 1.25 s a check, a bound below every rate seen. At I2's night's 1.346, K's record gives −4 s and would fail 0 to 600. At 1.25 the start is at most 23 s after the boot.
+- **Dry run, 7 of 7** (`session-baseline/2026-12-28-k2dry/`, the whole script behind a fake ssh answering with K's real checks). The unchanged r3-start.sh on that record fails exactly as on the Xbox.
+- **The diff** is in `session-baseline/2026-12-28-k/r3-start-k.diff` (lines 65 to 68 only). Row 235 has Kb written before the start.
+- Kb starts on the lead's word only.
+
 ## 2026-12-28: K NO GO at the start (06:22 to 06:32 by `date`; under platform's claim)
 
 - **The owner's words:** 06:16:46 "I am awake for a short moment. Yes we can do this" (K as row 235 has it) and 06:22:44 "Xbox is starting". Both are in the desk log. I re-claimed at 06:24, quiet.
