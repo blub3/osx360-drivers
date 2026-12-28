@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**07:57 (2026-12-28): Kc HUNG after 58.1 min with five: K1** (entry below). Waiting for the owner's photos and power cycle; nothing on the Xbox until then.
+
 **06:58 (2026-12-28): Kc RUNS** (GO 06:57:40, five up 06:56:49, to 08:57:40; entry below). After a hang: nothing on the Xbox until the owner's photos and power cycle.
 
 **06:49 (2026-12-28): K's next attempt prepared** (Kc on this boot by 08:35, Kf on a fresh boot), dry runs passed. It waits for the owner's own words (entry below).
@@ -720,6 +722,14 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: Kc HUNG after 58.1 min with five: K1 (written 07:57 by `date`; this computer's record only)
+
+- **The record:** five up 06:56:49, GO 06:57:40. The last ping reply came at 07:54:56.230, the last lock-word read (0) at 07:54:56.177, and the watch's last count at 07:54:49 (4,205 checks, 0 fires). The STOP came at 07:55:27, after 1,679 bursts. Over the run: the longest ping gap 0.5 s, 0 stalls, the lock caught held in 9 of 7,193 reads.
+- **K1 as written:** the base still hangs quickly today, and I2's 249.7 min is the move's delay [i].
+- **The numbers [i]:** against the base-like 4.6, 33.7 and 58.1 min (mean 32.1), I2's 249.7 min has a chance of about 2.2 % if the move changed nothing, the F(2,6) tail. Kc's 58.1 min had a 4.8 % chance under the old mean of 19.15; the base is perhaps slower than the two old runs showed, but still quick.
+- **Before the photos, from H1:** the lock word should name logical 0 or 1, the device core. This boot's pages are in row 235.
+- **Nothing on the Xbox** until the owner's photos and power cycle. The claim is held, quiet.
 
 ## 2026-12-28: Kc GO at 06:57:40 (the third attempt of K, row 235; written 06:58 by `date`)
 
