@@ -92,6 +92,28 @@ fi
 # frame N (version 3, with `lod`), for tools/gpu/raster-replay.c; copied here and removed from the Xbox after the game.
 # (2026-12-28, row 262: up to 9999, so a frame of the menu after the demo can be recorded)
 case ${Q3_DEMO_RECORD:-} in "") ;; [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]) CONF="$CONF;record $Q3_DEMO_RECORD";; *) echo "Q3_DEMO_RECORD 1 to 9999"; exit 2;; esac
+# Q3_DEMO_WAIT=N (the lead's point (2) of 22:3x on 12-28: the attach again after a watchdog end, without the owner): the
+# game's own `wait N` before `+set timedemo 1 +demo four`, so its main menu draws N of its frames first (the GLD may attach
+# there, then the menu's Apple frames let the kernel's watchdog end it) and the demo's GPU frames must attach again.
+# Timedemo mode only (not with Q3_DEMO_MENU or Q3_DEMO_MAP). Command-line words only: no file of the game is changed.
+WAITF=${Q3_DEMO_WAIT:-0}; case $WAITF in *[!0-9]*) echo "Q3_DEMO_WAIT: a number"; exit 2;; esac
+if [ "$WAITF" != 0 ]; then
+  [ "$MENU" = 0 ] && [ -z "$MAP" ] || { echo "Q3_DEMO_WAIT only in timedemo mode"; exit 2; }
+  [ "$WAITF" -ge 50 ] && [ "$WAITF" -le 3000 ] || { echo "Q3_DEMO_WAIT 50 to 3000"; exit 2; }
+  EXTRA="$EXTRA +wait $WAITF"
+fi
+# Q3_DEMO_TWICE=N (after row 266: this conf's menu never attaches, so a menu first cannot end an attach): the demo, then
+# the game's own `wait N` (counted from the first demo's start: its load and its 1,260 frames, then menu frames), then
+# the demo again, all on the command line; no `nextdemo quit` (the game stays in its menu after the second demo and is
+# ended as in Q3_DEMO_MENU: the quit, then a kill of its pid). The first demo attaches, the menu after it lets the
+# watchdog end the attach (row 265), and the second demo's GPU frames must attach again. The pictures are the first
+# demo's. 1300 to 2000.
+TW=${Q3_DEMO_TWICE:-0}; case $TW in *[!0-9]*) echo "Q3_DEMO_TWICE: a number"; exit 2;; esac
+if [ "$TW" != 0 ]; then
+  [ "$MENU" = 0 ] && [ -z "$MAP" ] && [ "$WAITF" = 0 ] || { echo "Q3_DEMO_TWICE not with Q3_DEMO_MENU, Q3_DEMO_MAP or Q3_DEMO_WAIT"; exit 2; }
+  [ "$TW" -ge 1300 ] && [ "$TW" -le 2000 ] || { echo "Q3_DEMO_TWICE 1300 to 2000"; exit 2; }
+  MODE=menu; AFTER=90; EXTRA="${EXTRA#+set nextdemo quit} +set timedemo 1 +demo four +wait $TW +demo four"
+fi
 case ${Q3_DEMO_PRIMITIVES:-} in "") ;; [0-3]) EXTRA="$EXTRA +set r_primitives $Q3_DEMO_PRIMITIVES";; *) echo "Q3_DEMO_PRIMITIVES 0 to 3"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
