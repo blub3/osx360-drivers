@@ -10,6 +10,16 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 16:20 to 16:21: row 249 step 1: Tiger's check of XAK1.MKE, PASS
+
+- On the lead's word of 16:20, under my claim, 16:20:06 to 16:20:26, on the pp2 boot of 15:37:45.
+- `xak1-tiger-check.sh` `e9488a61` from gpu-work/gpusys-ak1-frozen/.
+- Tiger's mkextunpack of both: exit 0, 20 files each, the same names. Only XenosAccel's plist (`1bdb6181`, the version
+  alone) and its executable (`633a9d6d`; the old one `2b786aec`) differ. `kextload -n -t` is valid for both.
+- Nothing loaded; the nine project kexts as before; the folder removed; released 16:20:37.
+- Seen in the script, not fixed: its MD5 line goes through `tee /dev/stderr`. With the output in a file on this host,
+  that truncated the record, so the line is missing. The check held: the script stops on a mismatch, and it ran on.
+
 ## 2026-12-28, 16:11 to 16:19: queue row 249, the key-off case: XAK1.MKE built, the scripts frozen and dry-run
 
 - The lead's order: no merge question before the key-off case has a passing row. Build its archive, write the row,
@@ -2325,8 +2335,8 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 249: Tiger's check of XAK1.MKE under a claim on a running boot (not during
-   gpu's fo11 rows), then the `ak1` boot and `ak1-run.sh` on the lead's word. gpusys/pp2-scripts `7477337` waits for the lead. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). Row 249: Tiger's check PASSED 16:20; next the lead's staging of `ak1`, the
+   owner's shutdown and eject start, then `ak1-run.sh` first on that boot, on the lead's word. gpusys/pp2-scripts `7477337` waits for the lead. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
