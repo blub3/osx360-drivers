@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:24 (2026-12-28): Kc's look done and o1p's Tiger checks PASS 1 to 4** (entry below); the desk released 08:23:52. Next: o1p (row 242) when the owner gives their own words for five as PIR 0, 2, 3, 4, 5; the lead has the entry prepared (O1P.ELF, stick-o1p.sh, not staged).
+
 **08:21 (2026-12-28): Kc's photo judged: K1 as written, but no holder, and the observer stopped with Tiger within one pass** (entry below). The desk is the lead's (the way back to mf3 on the owner's word of 08:02:58). Next: the read-only look on the mf3 boot under a claim of my own, then ONE report to the lead; o1p (row 242) only with the owner's own words.
 
 **08:16 (2026-12-28): o1p built and dry-run, proposed as row 242** (five as PIR 0, 2, 3, 4, 5, the observer on PIR 1; entry below). Kc's hang: waiting for the owner's photos and power cycle, nothing on the Xbox until then. Next: Tiger's checks of `XO1P.MKE` under a short claim on the boot after the power cycle; o1p's run only with the owner's own words.
@@ -726,6 +728,21 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: Kc's look and o1p's Tiger checks, one short claim on the mf3 boot (the lead's word of 08:22; written 08:24 by `date`)
+
+- **The claim:** 08:23:02 to 08:23:52, not quiet. The mf3 boot (since 08:15:57, three processors, the Xenos kexts loaded) was left as found. Nothing was loaded or unloaded, and kextstat showed the same 9 project drivers before and after. The logger watch-26 was untouched. New on the Xbox: `~/osx360-platform/o1p`.
+- **The look** (`look.sh` `3eea10e1` into `session-baseline/2026-12-28-k/Kc-look`, 08:23:09 to 08:23:13, every exit 0):
+  - There is no `panic.log`.
+  - `system.log` (3,136 lines): the Kc boot's last line is the Xbox's 07:54:26, a screen-copy refresh (every 27.5 s, so the next was due about 07:54:53). The next line is the power-cycle boot's 08:01:43, and there is no panic or hang-watch line between.
+  - `rec.txt` (4,343 lines) ends at the Xbox's 07:54:41, one second before the last line that reached this computer.
+  - `load.txt` (3,361 lines) ends with `B1680 fork 6` at 07:54:41, never done.
+  - The CPU sensor over the run rose from 69.08 °C (06:54:30) to 71.64 °C (07:54:40), at most 71.96. I2's night shows the same rise and level (at most 72.10), and I2 ran hours at it. So heat gives no sign [i].
+- **Tiger's checks of `XO1P.MKE`** (`o1p-tiger-check.sh` `0a686d23`, 08:23:22 to 08:23:43; `session-baseline/2026-12-28-o1p/o1p-tiger-check-2026-12-28.txt`), PASS 1 to 4:
+  - both archives on the Xbox by MD5;
+  - Tiger's `mkextunpack`: 8 kexts each, 7 identical, XenonPlatform d27 with `Info.plist.o1p` and d26 with `Info.plist.i1`;
+  - `kextload -n -t -z`: exit 0, "appears to be valid";
+  - both links (XO1P, and XI2 as the control) exit 0 with no undefined symbol: 184,532 bytes `com.apple.kernel.6.0.sym`, 219,164 bytes `XenonPlatform.sym`.
 
 ## 2026-12-28: Kc's photo: no holder, and the observer stopped with Tiger (written 08:21 by `date`; host only)
 
