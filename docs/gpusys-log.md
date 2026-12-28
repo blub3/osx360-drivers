@@ -10,6 +10,45 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 16:00 to 16:15: decision 102: the log on gpusys/log; Tiger's bash and the kill; the old branch's inventory
+
+- **The log moves (decision 102, b).** It is on gpusys/log from main `f6f902e` since `7c58d2c`. That commit carries
+  `docs/gpusys-log.md` exactly as at gpusys/a1-submit-words `96879c4`, which holds the log's history commit by commit.
+  gpusys/a1-submit-words stays as it is and takes no further commits.
+- **The silenced kill on Tiger's bash** (decision 102; my claim 16:03 to 16:04 on the `pp2` boot of 15:37:45, a shell
+  test only via `ssh xbox /bin/bash -s`, nothing written or loaded, the logger watch-29 untouched).
+  - On GNU bash 2.05b.0, the old `kill $w` printed "/bin/bash: line 8: 2263 Terminated ( sleep 20; …)", the same line as
+    row 241's record. `{ kill $w; wait $w; } 2>/dev/null` printed nothing.
+  - The test's two `sleep 20` had ended at 16:04:41 (a look: 0 sleep processes).
+  - This is what pp2-run.sh and pp2-control.sh on gpusys/pp2-scripts `7477337` do.
+- **Inventory of gpusys/a1-submit-words `96879c4` against main `f6f902e`.** 289 commits not in main; 75 files differ
+  besides the log; the merge base is `38a5f09` (12-27).
+  - The method, per file: "behind main only" when main added the file, or when some main commit held the old branch's
+    exact version; "work main does not hold" when no main commit ever held it, with the old branch's commits on it.
+  - tools/gpu (16): 14 added by main, behind main only. 2 are gpu's work main does not hold: `gpu-model.h` (last
+    `b8c774d`, App GLD r42) and `q3.sh` (last `4730bdc`). Both are also on gpu's branches (gpu/combine,
+    gpu/combine-raster, gpu/dxt and others): gpu's to propose, not mine.
+  - XenosGPU/test (15): 13 added by main and 1 held by main, behind main only. 1 is my work main does not hold:
+    `gs1-part0.sh`, `30ab9c6` (12-27: check 0.6 by gs1-submit's own registry read, Tiger's ioreg only a note;
+    10 lines in, 5 out against main).
+  - XenosGLD/src (15): 2 added by main and 2 held by main, behind main only. 11 are gpu's work, also on gpu's branches
+    (last `82bced8`, App GLD r46h; `19fd66d`, `9b3ea89`, `f8e4708`).
+  - XenosGPU/src (8): 2 added by main, 6 held by main: behind main only.
+  - XenosGLD/test (5): 1 held by main. 4 are gpu's work on gpu's branches (`82bced8`, `19fd66d`).
+  - XenosAccel/src (4), XenosAccel/Makefile, XenosAccel/test (3) and test/fake (1): all my work main does not hold.
+    - `575068e` (12-15): the surface log behind `XenosAccelSurfaceLog`, off by default (decision 54). Row 170 PASSED
+      with it on `sl1` on 12-15.
+    - `e21113e`: its Tiger check, `xal-tiger-check.sh`.
+    - `27a5231`: the read-only reader `accel-values.c`.
+    - `62eae80` (12-14): the query client's part of the per-client log budget. Main's `9a0b61b` brought only
+      XenosAccel.cpp/.hpp's part, so main's `XenosAccelQuery.cpp` still logs without `logLine()` (two lines).
+      `62eae80` is also on gpu/xenos-driver and gpu's other branches.
+  - docs (4): 3 added by main. 1 is gpu's (`docs/gpu-driver-plan.md`, last `f6b0657`, on gpu's branches).
+  - The rest, behind main only: `README.md` and 1 libxenos file, both held by main. Also `XenosGLD/make-gld.sh`, gpu's
+    (last `64d1bdd`, on gpu's branches).
+  - So, to propose on a clean branch later: my XenosAccel commits (`575068e` with `e21113e`, `27a5231`, `62eae80`) and
+    `30ab9c6`. Everything else is behind main or is gpu's and on gpu's branches.
+
 ## 2026-12-28, 15:57 to 16:10: main f6f902e (0.0.6d12 to 0.0.6d14 merged); the pp2 script fixes on gpusys/pp2-scripts
 
 - The owner's "Yes, merge it" (15:57:06, by the lead): gpusys/present-priority `b838541` is in main as `f6f902e`.
@@ -2224,8 +2263,9 @@ passed part 0 there. The Xbox runs platform's `o1p` (row 242) from 10:26 for abo
    reading: row 237 PASSED (14:59); the control ran 15:00 and is NOT VALID as written (the stall lines; the lead
    decides on its numbers). After row 237 has passed and the
    `pp2` boot, row 241's part 1: `pp2-run.sh --run` from `gpu-work/gpusys-pp2-frozen/` (`f62296cb`), then
-   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). 0.0.6d12 to 0.0.6d14 are in main (`f6f902e`). gpusys/pp2-scripts `7477337`
-   (the pp2 script fixes) waits for the lead. This log branch takes main only once the lead says how (gpu's conflicts). After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
+   `pp2-judge.sh`: ran 15:11, FAIL as printed (decision 100). The log is on gpusys/log (decision 102). gpusys/pp2-scripts `7477337` (the pp2
+   script fixes, the kill tried on Tiger's bash) waits for the lead. My XenosAccel work not in main (`575068e`, `e21113e`,
+   `27a5231`, `62eae80`) and `30ab9c6` can go on a clean branch from main when the lead asks. After part 1 had released the desk, told gpu (its message of 14:29: it takes the desk under its own
    claim for part 2, frozen copy `gpu-work/frozen/d241c`, judged for harm only).
 2. **The race fix K3 and K10's fix** (`gpusys/submit-free-race` 7bcba8c, XenosGPU 0.0.6d13, XH13.MKE `5cf6d9f6`; XH12
    superseded) go to main after row 237 has passed, as a merge of their own. K9 (the zeroing window) waits for the
