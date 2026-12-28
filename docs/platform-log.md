@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**11:07 (2026-12-28): o1p (row 242) RUNS: GO 11:06:55, the storm to 18:06:55, under platform's quiet claim** (entry below). Next: at the RESULT line, the release with what still runs, the report to the lead, row 242's result. After a hang nothing on the Xbox until the owner's two photos and power cycle.
+
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
 
 **08:49 (2026-12-28): d28 built for a later night** (entry below; queue row 243, entry `ks1`, proposed): `XKS1.MKE` `2e84c848…`, Tiger's checks prepared, not run (only at a boot, on the lead's word). Next: o1p (row 242) on the owner's own words; then, before `ks1`'s night, its run script from `next15.sh` with the S0 check, and its dry run.
@@ -732,6 +734,29 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-28: o1p (row 242) started: GO 11:06:55, up to 420 min (written 11:07 by `date`)
+
+- **The owner's words:** 10:24:41, "Yes and yes. ...", in answer to the lead's question that ends "... after your eject start let it run five processors as PIR 0, 2, 3, 4 and 5 for up to 420 minutes?" (desk log 10:24).
+- **The boot:** the owner's eject start onto the stick's default `o1p`, booted 11:00:48, with the cache (BootXCacheHits 0xc4), one processor, XenonPlatform 0.0.5d27, the observer "pir 1: not armed", XenonDeviceInterruptMove 3 (the lead's state line; no logger).
+- **The start:** platform's claim 11:02, quiet. `pick-r3.sh` chose `r3-start.sh` (the watch line and the install line both 20 s after the boot). `next16.sh` `cac6df98` O1 from the frozen kit (`o1p.MD5SUMS` 11 of 11, every file read-only; the commands in `start-o1.txt` `6b25fbb9`) at 11:02:40.
+- **Before GO** [measured]:
+  - O6 PASS (value 15, 25 words);
+  - O4 PASS (8 of 8 patched, 4 of 4 places marked);
+  - O1 PASS (5.77 passes a second);
+  - O2 PASS (ratio 0.978);
+  - D0 PASS (device PIR 0);
+  - five RUNNING at 11:06:02;
+  - D1b PASS (handled [3777, 0, 0, 0, 0, 0] over 30 s), D1c not judged (no move);
+  - D2 HEALTH PASS;
+  - the hang watch's fires 0 to 0;
+  - GO 11:06:55, the storm to 18:06:55.
+- **O3 FAIL, recorded only (the script goes on by design):** slots 0, 1, 2 read PIR 0, -, 2 with d +496 +0 +610.
+  - The observer's slots are logical processors 0 to 2. On o1p logical 1 is PIR 1, the observer's own thread, which Tiger does not run, so slot 1 stays empty.
+  - The observer's rows and a hang's photo therefore show PIR 0 and PIR 2, not PIR 3.
+  - O3's expectation (PIR 0, 2, 3) was my error, and the dry kit's fake had the same wrong mapping, so the dry run could not find it.
+  - P1 (no hang in 420 min) does not depend on it. A hang's holder is still named by the lock word in row 0.
+  - For ks1 (observer PIR 4, Tiger on PIR 0, 1, 2, 3, 5) the slots logical 0, 1, 2 are PIR 0, 1, 2, as in Kc: next17.sh's O3 is not affected.
 
 ## 2026-12-28: ks1's Tiger checks and its run script (the lead's word of 08:51; written 09:02 by `date`)
 
