@@ -10,6 +10,18 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 09:07 to 09:15: third review of the App GLD merge candidate (the lead's ask of 09:07)
+
+- `gpu/main-appgld` 5b911d1 against main 4815bc5, the candidate's own change, read only (nothing built or run). The
+  findings with file:line are in coordination/notes/gpu.md, section "gpusys, 2026-12-28 09:14": (a) 0, (b) 2, (c) 7.
+- b1: on 0.0.6d11 a root attach without the full-screen key gets the screen surface. The GLD takes its fence number as a
+  back buffer; the command check refuses the copy; the GLD never detaches.
+- b2: `split` also runs windowed, where the kernel's desktop present (which takes no fence) can draw through EDRAM
+  between its pieces. It is off by default.
+- Decision 94 (the lead 09:17): the candidate stays 5b911d1; gpu fixes b1 and b2 after the merge.
+- My report message was held back by this session's permission mode. The lead read the notes section instead and
+  asked that it not be sent.
+
 ## 2026-12-28, 08:32: row 241's part 0 on the `mf3` boot: PASS, 11 of 11
 
 - On the lead's word of 08:32. `pp2-part0.sh --run` from the frozen copy (`a4d13a68`), 08:32:20 to 08:32:37,
