@@ -10,6 +10,29 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-28, 20:47 to 20:55: main 01045e1 merged into my branches; queue row 258 for XenosGPU 0.0.6d15
+
+- Main is `01045e1`: XenosAccel 0.0.5d1 merged on the owner's "Yes, merge it" (desk log 20:46:47). Merged into
+  gpusys/stall-moving-ring (`e77587a5`) and gpusys/log (`fbe1c886`); for the stall branch it brought only a test file.
+- **The archive `XST1.MKE`** `eecc3c4e7a80e1003e6726d72e591a4d`, 645,984 bytes (host gpu-work/gpusys-xst1/, G5 xst1/):
+  - XH13.MKE (`5cf6d9f6`: the h13 control's archive, XenosGPU 0.0.6d13) with only XenosGPU replaced;
+  - the executable is the G5's clean build of `e77587a5` (`st2-src`): `af75aaad`, the same bytes as `2f7281c`'s;
+  - the plist is XH13's own with only CFBundleVersion 0.0.6d15 (`5152654b`);
+  - repack reproducible; on the G5 against XL3S and against XH13, only XenosGPU's two files differ;
+  - the first G5 unpack gave exit 1 because its folder did not exist yet; done again in the right order.
+- **The scripts** on gpusys/stall-moving-ring `1822b0cf`, frozen in gpu-work/gpusys-st1-frozen/:
+  - `st1-run.sh` `918fb41f`: the h13 control's sizes reading word for word, criteria S1 to S9. S6 is the point: 0 stall
+    lines, against the base's 2 at this load, twice. S7 holds the desktop's rate and longest gap against the
+    control's numbers.
+  - `st1-tiger-check.sh` `4e6b7e0b`: the XAK1 check for XenosGPU, with the no-load link.
+- **The fakes follow the real tools now** (the lesson of row 249):
+  - ssh takes only the three `-o` pairs, `xbox` or `g5`, and a known command;
+  - the desk takes desk.sh's argument counts;
+  - health requires OUT_FILE.
+  - Dry runs: st1-run 15 cases and st1-tiger-check 10, each the designed verdict, 0 real ssh calls.
+- **Row 258** written with two restarts (into `st1` and back) and the owner's two eject starts; Tiger's check is its
+  step 1. Names proposed: `st1`, `ST1.ELF`, `XST1.MKE`.
+
 ## 2026-12-28, 19:41 to 19:55: row 249 on the `ak1` boot, FAIL as printed by A6; row 255, its health check, PASSED
 
 - The `ak1` boot of 19:49:19: the owner's eject start, the lead's sitting on the owner's words of 19:39:05 ("ak1 now
@@ -2458,17 +2481,13 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Main is `f6f902e` (XenosGPU 0.0.6d12 to 0.0.6d14 merged at 15:57). After rows 249 and 255 the lead switches the stick
-back to fo11.
+Main is `01045e1` (XenosAccel 0.0.5d1 merged at 20:46 on the owner's words, on rows 249 and 255).
 
-1. **Rows 249 and 255 ran** on the `ak1` boot: 249 FAIL as printed (A6: the health check not started), 255 (that
-   health check) PASS. Whether the pair carries a merge question, or a clean `ak1` run comes first, goes to the owner
-   with the merge question (decision 106, point 4). A clean run would use `0428409c`'s `ak1-run.sh`, frozen anew.
-2. **Waiting for the lead:**
-   - gpusys/accel-surface-log `0428409c`: the merge proposal, as in point 1.
-   - gpusys/pp2-scripts `7477337`: the pp2 script fixes.
-   - gpusys/stall-moving-ring `2f7281c`: XenosGPU 0.0.6d15, the stall line only on a standstill. It needs a row with
-     one kext changed before any merge question.
+1. **Row 258 (XenosGPU 0.0.6d15, the stall line only on a standstill):** the lead proposes it to the owner on 12-29.
+   - Step 1 first, under my claim on a running boot, not during a play or a measurement:
+     `bash gpu-work/gpusys-st1-frozen/XenosGPU/test/st1-tiger-check.sh`.
+   - Then the lead's staging and the owner's eject start of `st1`; then `st1-run.sh --run` first on that boot.
+2. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 3. **Open, not started:** K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.
