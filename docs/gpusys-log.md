@@ -10,6 +10,23 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 09:17 to 09:26: decision 120: dc2's row 280 and the dm1 reading, row 281
+
+- **Decision 120** (the lead): the compacted XDC2.MKE `4b0ddf8b` is dc2's (the appended `56256cb6` kept to assign a
+  failure); section 5a's five against five accepted as written.
+- **`XenosGPU/test/dc2-run.sh`** (`ea8827b3`, frozen `gpu-work/gpusys-dc2-frozen/`, `7111f608`): D1 to D12, dc1-run.sh's
+  looks and keys, ak1-run.sh's accel values and surface-log count, row 276's sizes test five times, D9 the median at
+  most 290 ms and the maximum at most 484 ms at 7,680 words, D10 the controls at most 26 and 68 ms, health, the pids.
+  Dry runs behind fakes, 0 real ssh calls: the good case and the bounds PASS, 29 faults FAIL each on its own criterion,
+  a quiet claim and a held desk stop before any Xbox command.
+- **Queue row 280** (dc2): Tiger's check `dc4-tiger-check.sh XDC2.MKE 4b0ddf8b… XDC1.MKE 2ae80195…` under my claim when
+  the desk is free, the lead's staging, then dc2-run.sh first on the boot. NF 7.
+- **`XenosGPU/test/dm1-run.sh`** (`da72491f`, frozen `gpu-work/gpusys-dm1-frozen/`, `1894150b`): dc2-run.sh with D1
+  naming dm1 (hw.memsize 383,778,816), D13 the heap published (136,314,880 and 132,120,576), 0 overlap lines,
+  XenosGPUTigerMemory absent and XenosGPU's heap 120,704 KiB all free (so the ring at 0x08200000 and the screen buffer
+  at 0x0F800000), and D9/D10 against dc2's five from row 280's record (1.5 times its median and maxima; it refuses
+  without a passed record). **Queue row 281**, proposed between row 279's look and its touch. NF 7.
+
 ## 2026-12-29, 09:14 to 09:15: XDC2's header against Tiger's kernel checks, in numbers
 
 The lead's question after firmware's reading (the firmware takes the length from the header and checks nothing). Read
@@ -2643,12 +2660,14 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 12-29).
 
-1. **Step 4, `dc2`:** XDC2.MKE `4b0ddf8b` stands (G5 `dc4/XDC2.MKE`). On the lead's acceptance of section 5a: the row,
-   then Tiger's check under my claim after the owner's replay and gpu's rows: `bash
-   gpu-work/gpusys-dc4-frozen/XenosGPU/test/dc4-tiger-check.sh XDC2.MKE 4b0ddf8bb0b2d9393b06b758fbbde69e XDC1.MKE
-   2ae801956421a1fcc69f4f10516b6787`.
-2. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
-3. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
-4. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
+1. **Row 280 (dc2), step 1:** when the lead says the desk is free (after row 278 and gpu's rows): `desk.sh claim
+   gpusys "dc2 Tiger check (row 280)"`, then `bash gpu-work/gpusys-dc4-frozen/XenosGPU/test/dc4-tiger-check.sh XDC2.MKE
+   4b0ddf8bb0b2d9393b06b758fbbde69e XDC1.MKE 2ae801956421a1fcc69f4f10516b6787`, release. Then, on the dc2 boot, first:
+   `bash gpu-work/gpusys-dc2-frozen/XenosGPU/test/dc2-run.sh --run`.
+2. **Row 281 (dm1)** after row 279's look: `bash gpu-work/gpusys-dm1-frozen/XenosGPU/test/dm1-run.sh --run` (needs row
+   280's passed record).
+3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
+4. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
+5. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.
