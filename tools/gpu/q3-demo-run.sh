@@ -107,12 +107,21 @@ fi
 # the demo again, all on the command line; no `nextdemo quit` (the game stays in its menu after the second demo and is
 # ended as in Q3_DEMO_MENU: the quit, then a kill of its pid). The first demo attaches, the menu after it lets the
 # watchdog end the attach (row 265), and the second demo's GPU frames must attach again. The pictures are the first
-# demo's. 1300 to 2000.
+# demo's. 1300 to 4000.
 TW=${Q3_DEMO_TWICE:-0}; case $TW in *[!0-9]*) echo "Q3_DEMO_TWICE: a number"; exit 2;; esac
 if [ "$TW" != 0 ]; then
   [ "$MENU" = 0 ] && [ -z "$MAP" ] && [ "$WAITF" = 0 ] || { echo "Q3_DEMO_TWICE not with Q3_DEMO_MENU, Q3_DEMO_MAP or Q3_DEMO_WAIT"; exit 2; }
-  [ "$TW" -ge 1300 ] && [ "$TW" -le 2000 ] || { echo "Q3_DEMO_TWICE 1300 to 2000"; exit 2; }
-  MODE=menu; AFTER=90; EXTRA="${EXTRA#+set nextdemo quit} +set timedemo 1 +demo four +wait $TW +demo four"
+  [ "$TW" -ge 1300 ] && [ "$TW" -le 4000 ] || { echo "Q3_DEMO_TWICE 1300 to 4000"; exit 2; }
+  # After row 267 (decision 112): the game's `wait` counts about two a frame (1,380 ran out near the first demo's frame
+  # 658), so the first demo's load and 1,260 frames take about 2,600. Q3_DEMO_TWICE_QUIT=1 sets `nextdemo quit` just
+  # before the second demo, so the game ends by its own quit after it (in the menu the quit by Apple Event does not end
+  # it: queue 125, row 267); Q3_DEMO_TWICE_AFTER=N (60 to 300, default 90) is the wait after the first result line,
+  # which must hold the menu, the second demo and the quit.
+  TQ=${Q3_DEMO_TWICE_QUIT:-0}; TA=${Q3_DEMO_TWICE_AFTER:-90}
+  case $TQ in 0) NQ=;; 1) NQ=" +set nextdemo quit";; *) echo "Q3_DEMO_TWICE_QUIT 0 or 1"; exit 2;; esac
+  case $TA in *[!0-9]*|"") echo "Q3_DEMO_TWICE_AFTER: a number"; exit 2;; esac
+  [ "$TA" -ge 60 ] && [ "$TA" -le 300 ] || { echo "Q3_DEMO_TWICE_AFTER 60 to 300"; exit 2; }
+  MODE=menu; AFTER=$TA; EXTRA="${EXTRA#+set nextdemo quit} +set timedemo 1 +demo four +wait $TW$NQ +demo four"
 fi
 case ${Q3_DEMO_PRIMITIVES:-} in "") ;; [0-3]) EXTRA="$EXTRA +set r_primitives $Q3_DEMO_PRIMITIVES";; *) echo "Q3_DEMO_PRIMITIVES 0 to 3"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
