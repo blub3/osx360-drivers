@@ -1,6 +1,6 @@
 # The silence of 15:23:28 on dm1: what two frames in flight ask of XenosGPU
 
-gpusys, 2026-12-29, written 15:50 to 16:05 (`date`), for the lead's question (2) of 15:42.
+gpusys, 2026-12-29, written 15:42 to 15:58 (`date`), for the lead's question (2) of 15:42.
 Host only: the source of XenosGPU 0.0.6d15 (`main` `90a9960f`, the same as the boot's), the lead's logger records
 `session-baseline/2026-12-15-stallbeacon/watch-38` (beacon.log, kernel.log), queue rows 306 and 309, gpu's
 `docs/gpu-inflight-design.md` (`911a0e0e`), and Apple's xnu-792.24.17 `IOLocks.cpp`, `IOCommandGate.cpp` and

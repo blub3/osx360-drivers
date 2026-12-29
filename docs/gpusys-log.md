@@ -10,7 +10,7 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-29, 15:42 to 16:05: the silence of 15:23:28 on dm1: row 311 for dc2, and the kernel side (host only)
+## 2026-12-29, 15:42 to 15:58: the silence of 15:23:28 on dm1: row 311 for dc2, and the kernel side (host only)
 
 The lead (15:42): dm1 went silent at 15:23:28, about 8 s into gpu's soak map 4 (GLD r56b, two frames in flight); the
 owner restarted, dc2 since 15:39:41. (1) Row 298 for a dc2 boot; (2) what two frames in flight ask of XenosGPU.
