@@ -133,6 +133,17 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 06:58 to 07:06: row 272: the attach again after a watchdog end, shown
+
+- **Row 272 (decision 113, 07:00 to 07:05, AppG b9b94159, the merge candidate's product): X1 to X5 PASS.** It is row 271's
+  second try without `nextdemo quit`. Both demos ran whole (28.2 and 28.6 fps). The kernel's first attach presented 1,228
+  frames and the watchdog ended it in the menu; the GLD saw that end on an Apple frame (r53g). The second demo attached
+  again (the kernel's second attach, 1,257 presents) and printed its own result line. The game was killed after that,
+  as said before (the menu ignores the quit Apple Event). q3config equal, AppG removed, HEALTH PASS, 0 build failed,
+  0 dropped. Whether `nextdemo quit` ended row 271's second demo: not checked (the two rounds differ in that word only).
+- Next step (07:06): the merge question goes to the owner through the lead (gpu/main-r53 60098e39); row 270 (the owner's
+  play) on the owner's words; no further round without the lead's word.
+
 ### 2026-12-29 06:44 to 06:58: row 267 void (decision 112), row 271 void twice
 
 - **Row 267 is VOID by its own rule** (decision 112): T2 and T4 failed as written, and its void clause named what happened.
