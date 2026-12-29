@@ -143,6 +143,10 @@ typedef struct {
   uint32_t textures, textureBytes;
   XenosRasterTexture texture[XR_MAX_TEXTURES];
   XenosTextureReason textureReason;              /* why a texture was refused (XT_OK if none was) */
+  /* r55p (decision 128): where XT_LEVELS was refused, for the first refusal of the frame: XR_LW_* place, its detail
+     (XR_LE_* for a table entry, XT_LW_* for a check), the texture's id, the level, its width and height; 0s if none */
+  uint32_t levelsWhere[6];
+  uint32_t levelsEntryWhy;           /* r55p: why textureEntry or chainEntry gave -1 (XR_LE_*), set by them */
   uint32_t noClearAt;                /* r53d: which check gave XR_NO_CLEAR (XR_NC_*), 0 if none */
   uint32_t depthNeed, depthNeedSite; /* r53e: the drawing's depth test dropped (`depthfree on`): XR_DN_*, and its check */
   /* r36 (2026-12-14): a frame whose first drawing comes without a colour clear starts from the drawable's present picture,
@@ -236,6 +240,13 @@ extern int xenos_raster_shared_streams;
 extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: as given) */
 /* r53d (row 252's first start: every frame Apple's with XR_NO_CLEAR, the check not known): which of the five checks refused */
 enum { XR_NC_STENCIL = 1, XR_NC_DEPTH = 2, XR_NC_DEPTH_PART = 3, XR_NC_BACKGROUND = 4, XR_NC_END = 5 };
+/* r55p: XT_LEVELS's places (levelsWhere[0]): the rectangle's level 0 empty; unit 0's chain entry, level entry, second level
+   entry (trilinear); unit 1's entry; the check of unit 0's and unit 1's texture; the level choice of unit 0 and unit 1.
+   A table entry's detail (levelsWhere[1]): the level's revision changed in the frame, its picture changed, the chain's top
+   changed, a chain level's revision or picture changed, the frame's table full. */
+enum { XR_LW_RECT = 1, XR_LW_CHAIN = 2, XR_LW_LEVEL = 3, XR_LW_LEVEL2 = 4, XR_LW_UNIT1 = 5, XR_LW_CHECK = 6, XR_LW_CHECK1 = 7,
+       XR_LW_CHOOSE = 8, XR_LW_CHOOSE1 = 9 };
+enum { XR_LE_REVISION = 1, XR_LE_PICTURE = 2, XR_LE_TOP = 3, XR_LE_CHAIN_LEVEL = 4, XR_LE_FULL = 5 };
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */
 extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */

@@ -57,6 +57,10 @@ void xenos_texture_read(const uint8_t *container, XenosTextureInfo *out);
 /* The texture as a whole: the base level there, every level from the base to the top GL can use (q, given back) of the size GL
    says and of the base level's format and type, a format and size taken. */
 XenosTextureReason xenos_texture_check(const XenosTextureInfo *t, uint32_t *top);
+/* r55p (decision 128): when xenos_texture_check(t) gives XT_LEVELS, which of its tests did (XT_LW_*); *level the level it
+   looked at. 0 if none of them fails. */
+enum { XT_LW_BASE = 1, XT_LW_EMPTY = 2, XT_LW_TOP = 3, XT_LW_SIZE = 4, XT_LW_FORMAT = 5, XT_LW_PICTURE = 6, XT_LW_ROW = 7 };
+uint32_t xenos_texture_levels_where(const XenosTextureInfo *t, uint32_t *level);
 
 /* The tiled surface of a level: pitch in texels (a multiple of 32), rows (whole blocks of 32), bytes. */
 uint32_t xenos_texture_pitch(uint32_t width);

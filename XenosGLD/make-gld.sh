@@ -187,6 +187,10 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-texture-cach
 gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -o "$out/t/test-texture-place" "$src/test/test-texture-place.c" \
   "$src/src/xenos_texture_place.c" "$src/src/xenos_texture.c" "$check"/xenos_cmd.o
 "$out/t/test-texture-place"
+# r55p (decision 128): xenos_texture_levels_where names the test of xenos_texture_check that gave XT_LEVELS
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -o "$out/t/test-levels-where" "$src/test/test-levels-where.c" \
+  "$src/src/xenos_texture.c" "$check"/xenos_cmd.o
+"$out/t/test-levels-where"
 # B-02, second form (b06): the pointer XenosGPU draws into the screen surface (XenosDrawnPointer.h, the kernel's pure part)
 $cc -I "$1/libxenos" -I "$1/XenosGPU/src" -framework IOKit -framework CoreFoundation -o "$out/t/test-drawn-pointer" \
   "$1/XenosGPU/test/test-drawn-pointer.c" "$check"/xenos_2d.o "$check"/xenos_2d_probe.o "$check"/xenos_cmd.o \

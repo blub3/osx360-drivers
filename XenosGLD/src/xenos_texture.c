@@ -170,6 +170,30 @@ void xenos_texture_read(const uint8_t *c, XenosTextureInfo *out) {
 static int knownWrap(uint32_t w) { return w == GL_REPEAT_ || w == GL_CLAMP_ || w == GL_CLAMP_TO_EDGE_ || w == GL_MIRRORED_REPEAT_; }
 static int mipmapped(uint32_t f) { return f >= GL_NEAREST_MIPMAP_NEAREST_ && f <= GL_LINEAR_MIPMAP_LINEAR_; }
 
+/* r55p: xenos_texture_check's XT_LEVELS tests, again, naming the one that fails (read only: the check itself is unchanged) */
+uint32_t xenos_texture_levels_where(const XenosTextureInfo *t, uint32_t *level) {
+  const uint32_t b = t->base;
+  const XenosTextureLevel *l;
+  uint32_t k, p = 0, q;
+  *level = b;
+  if (b >= XT_MAX_LEVELS) return XT_LW_BASE;
+  l = &t->level[b];
+  if (l->width == 0 || l->height == 0 || l->picture == 0) return XT_LW_EMPTY;
+  while ((l->width > l->height ? l->width : l->height) >> (p + 1)) p++;
+  q = mipmapped(t->minFilter) ? (b + p < t->maxLevel ? b + p : t->maxLevel) : b;
+  if (q >= XT_MAX_LEVELS) return XT_LW_TOP;
+  for (k = b + 1; k <= q; k++) {
+    const XenosTextureLevel *v = &t->level[k];
+    const uint32_t w = l->width >> (k - b) ? l->width >> (k - b) : 1, h = l->height >> (k - b) ? l->height >> (k - b) : 1;
+    *level = k;
+    if (v->width != w || v->height != h) return XT_LW_SIZE;
+    if (v->format != l->format || v->type != l->type) return XT_LW_FORMAT;
+    if (v->picture == 0) return XT_LW_PICTURE;
+    if (v->row < w) return XT_LW_ROW;
+  }
+  return 0;
+}
+
 XenosTextureReason xenos_texture_check(const XenosTextureInfo *t, uint32_t *top) {
   const uint32_t b = t->base;
   const XenosTextureLevel *l;
