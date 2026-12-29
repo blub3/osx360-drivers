@@ -133,6 +133,23 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 08:41 to 09:01: rows 273 and 275 on the dc1 boot; row 277 written
+
+- On the owner's "Yes, run both" (desk log 08:41:01), on dc1 (XenosGPU 0.0.6d15, the watchdog 25 s), one run each.
+- Row 273, the profiled live map: VOID by L2. The sample's window (60 s from the pid) ended 3 s after the game's own
+  quit. L1, L3 and L4 were met. The record shows that sampling slows the game from 29.4 to 6.4 frames a second, and that
+  the map's waits run at 2.0 a drawn frame.
+- Row 275, the native cgame: FAIL by N4. Picture 20 was equal; 50 and 80 differ in 0.5 % of pixels, at the status bar's
+  head, which turns by random(); by reading, the qvm's rand is not libSystem's. The native cgame was loaded (N1). It
+  ran 32.6 fps against the qvm's 30.1 (1.083x, N3). The game folder was unchanged, our folder removed, q3config
+  equal, HEALTH PASS.
+- Row 277, the corrected row 273: the window counts 40 s from the kernel's attach line (q3-profile.sh `attach`,
+  gpu/queue-same 513bc457), and the quit moves to 8,000 waits, so the window ends inside the map unless more than 3.6
+  waits pass a frame. L2 is checked from the record's own times. Frozen gpu-work/frozen/d277, dry run 0 ssh calls. Not
+  started: a second map start needs the owner's words.
+- Next step (09:01): for the native cgame's picture check, a seeded comparison (the qvm's rand in the native build, or a
+  picture without the head), written as a row before any run; row 277 on the owner's words.
+
 ### 2026-12-29 08:25 to 08:30: row 275, the native cgame's first hardware round (written, not run)
 
 - The bundles were rebuilt with `-mno-fused-madd` (0 fused multiply-add instructions), so the native float rounding follows
