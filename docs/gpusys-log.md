@@ -10,6 +10,13 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 10:01 to 10:06: the kernel side's milestones for the owner (host only)
+
+The lead (10:01): the desk is the lead's with quiet=yes; dm1 booted 09:58:40 with 366 MiB and lost SSH at 10:00:04
+(cause not known); row 281 waits, nothing of mine ran on dm1. Written for the owner's question of about 10:00:
+`docs/gpusys-kernel-milestones.md` (`6b2d7c39`): seven milestones with what exists, what is missing, what each depends
+on and working days marked measured or judgment; the kernel side alone about 6 to 14 working days plus nights.
+
 ## 2026-12-29, 09:39 to 09:41: row 280 step 4, the dc2 reading: PASS
 
 The dc2 boot of 09:38:26 (the owner's "Yes, run row 277 and then switch to dc2", 09:27:00), first after the lead's look.
@@ -2689,7 +2696,7 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 
 1. **Row 280 (dc2):** step 1 PASSED 09:27, step 4 PASSED 09:41 (median 210.1, maximum 258.4 ms). The boot one by
    one and the night are rows still to write, on the lead's word.
-2. **Row 281 (dm1)** after row 279's look: `bash gpu-work/gpusys-dm1-frozen/XenosGPU/test/dm1-run.sh --run` (needs row
+2. **Row 281 (dm1)** waits: dm1's boot of 09:58:40 lost SSH at 10:00 (the lead, 10:01; nothing of mine ran). After row 279's look: `bash gpu-work/gpusys-dm1-frozen/XenosGPU/test/dm1-run.sh --run` (needs row
    280's passed record).
 3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 4. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
