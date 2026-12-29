@@ -10,6 +10,23 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 16:59 to 17:01: the waits for a drained ring, dm1 against dc2 (host only, from the records)
+
+The lead: my "4 of 7" against gpu's dc2 registry numbers after row 310's ten maps (XenosGPUDrainSubmits 81,610,
+Waited 0).
+- **The same event, counted twice:** `drainNote` (`XenosGPU_Submit.cpp` 219, 299 to 303) feeds the boot's count
+  (the registry's `XenosGPUDrainWaited`) and the attach's count (the kernel line "full screen test drain (attach N)",
+  `XenosGPU_FullScreen.cpp` 361) from the same flag. My "4 of 7" came from that kernel line, in watch-38's kernel.log.
+- **dc2's ten maps:** the same line, in watch-39's kernel.log, says 0 waited in each of attaches 1 to 10 (8,085
+  submits each), in agreement with gpu's 0.
+- **So the boots differed:**
+  - dm1: 5 waits in 4 of 7 two-frame attaches (35, 37, 39, 40; the longest 822 to 1,609 us);
+  - dm1 with one frame in flight: 0 in 25 attaches (10 to 34);
+  - dc2: 0 in 10;
+  - a one-sided Fisher chance of 1.5 % per attach, on 5 events. Row 310 also had gpu's log tails and another q3config.
+- **The later flip** ("longest wait for a blank") is the same on both boots: dc2 45.8 to 54.2 ms, dm1 46.0 to 50.0
+  ms, against 32.2 to 34.8 ms with one frame.
+
 ## 2026-12-29, 16:24 to 16:29: the K1 test and a mark for panic or hang, as designs (host only)
 
 The lead (16:24:34): the owner's "Yes, run it" (desk 16:24:27) for row 311 on this boot, started at about 21:00 on

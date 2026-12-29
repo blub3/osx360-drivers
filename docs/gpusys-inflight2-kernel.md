@@ -16,10 +16,15 @@ Marks: [S] read in source, [V] in a record, [I] my inference, [?] not known.
   - 0 present busy, 0 refused calls.
 - **What changed with two in flight** [V, kernel.log "full screen test off" and "drain" lines]:
 
-| | One frame in flight (attaches 22 to 34, 13 attaches) | Two frames in flight (attaches 35 to 41, 7 attaches) |
-| --- | --- | --- |
-| A submit found the ring not yet drained | 0 times | 5 times, in 4 of the 7 attaches; the longest 1,609 us |
-| The longest wait from a frame's fence to its flip ("longest wait for a blank") | 32.2 to 34.8 ms | 46.0 to 50.0 ms |
+| | dm1, one frame in flight (attaches 10 to 34, 25 attaches; the table first named only 22 to 34) | dm1, two frames in flight (attaches 35 to 41, 7 attaches) | dc2, two frames in flight (row 310, attaches 1 to 10; added 17:00) |
+| --- | --- | --- | --- |
+| A submit found the ring not yet drained | 0 times | 5 times, in 4 of the 7 attaches; the longest 1,609 us | 0 times in 80,850 submits |
+| The longest wait from a frame's fence to its flip ("longest wait for a blank", 22 to 34 only for one frame) | 32.2 to 34.8 ms | 46.0 to 50.0 ms | 45.8 to 54.2 ms |
+
+- Both rows count the same event: `drainNote` (`XenosGPU_Submit.cpp` 219, 299 to 303) adds each submit's "waited" to the boot's count, which is the registry number `XenosGPUDrainWaited`, and to the attach's count, which is the kernel line "full screen test drain (attach N)" (`XenosGPU_FullScreen.cpp` 361).
+- So dm1 and dc2 differed in the waits. 4 of 7 attaches against 0 of 10 has a one-sided Fisher chance of 1.5 %, but rests on only 5 waits.
+- Row 310 also added gpu's two log tails and another q3config.
+- The later flip came on both boots.
 
 - So the GPU now works on frame N+1 while frame N is flipped [I].
 - The flip comes up to one blank later. The work loop's tick reaches the flip later, for example while a submit holds the gate [I].
