@@ -10,6 +10,20 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 09:00 to 09:01: row 276 run: "dc1 spread: PASS", outcome C
+
+The lead's word of 09:00 (gpu released at 08:58). `dc1-spread.sh --run` from the frozen kit (`94999bbe`), 09:00:41 to
+09:01:49 under my claim, released at once. Before it on the dc1 boot (the lead's list): row 274, row 273's one live map
+(08:47:03 to 08:48:21) and row 275's two demo rounds (08:54:24 to about 08:58).
+
+- **R1 to R9 all PASS:** every batch of the 15 sizes runs completed, 0 lost, 0 refusals, 0 stall lines, 0 hangs; the
+  rate at every size at least 3/4 of st1's; health PASS; the same pids.
+- **The five longest gaps at 7,680 words:** 193.4, 193.5, 322.4, 242.2 and 177.5 ms; min 177.5, median 193.5, max
+  322.4; 1 of 5 above 242.9. The rates there 17.9, 17.9, 17.9, 20.8 and 21.1 a second.
+- **Outcome C as the row fixes it:** row 274's 275.6 is inside the range, st1's 161.9 is not (15.6 ms below the
+  minimum), and only one of five is above 242.9; so neither A nor B. The numbers go to the lead as they are.
+- Controls: the gaps at 1 word 15.1 to 17.2 ms, at 4,096 words 30.4 to 45.6 ms (run 2).
+
 ## 2026-12-29, 08:40 to 08:50: row 276 written (decision 118), not run yet; step 4's scripts ready
 
 - **Row 276** (the spread of row 274's reading): `dc1-spread.sh` (`94999bbe`, commit `fde50312`) runs row 274's sizes
@@ -2594,9 +2608,8 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 12-29).
 
-1. **Row 276** on the lead's word after the owner's replay on the dc1 boot: `DC1_KIND=cache bash
-   gpu-work/gpusys-dc1-frozen/XenosGPU/test/dc1-spread.sh --run`; the record names what ran before it on the boot.
-   Row 274 stays FAILED as written. Its outcome decides step 4's base (A: XDC1 stays; B: a boot with st1's keys first).
+1. **Row 276 ran: outcome C** (not decided by the row; gaps 177.5 / 193.5 / 322.4 ms). What follows for row 274's
+   step 4 criterion and for step 4's base is the lead's decision.
 2. **Step 4** after that, on the lead's word and name: `dc4-build.sh NAME.MKE <base> <md5> gpu-work/gpusys-x<name>`, then
    `dc4-g5-check.sh` into G5 `dc4`, then Tiger's check under my claim, and a row before any run.
 2. **The default candidate's later steps** (`docs/gpusys-default-candidate.md`): what a default carries is asked of the
