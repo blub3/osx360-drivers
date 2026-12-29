@@ -115,12 +115,12 @@ if [ "$TW" != 0 ]; then
   # After row 267 (decision 112): the game's `wait` counts about two a frame (1,380 ran out near the first demo's frame
   # 658), so the first demo's load and 1,260 frames take about 2,600. Q3_DEMO_TWICE_QUIT=1 sets `nextdemo quit` just
   # before the second demo, so the game ends by its own quit after it (in the menu the quit by Apple Event does not end
-  # it: queue 125, row 267); Q3_DEMO_TWICE_AFTER=N (60 to 300, default 90) is the wait after the first result line,
+  # it: queue 125, row 267); Q3_DEMO_TWICE_AFTER=N (60 to 240, default 90) is the wait after the first result line,
   # which must hold the menu, the second demo and the quit.
   TQ=${Q3_DEMO_TWICE_QUIT:-0}; TA=${Q3_DEMO_TWICE_AFTER:-90}
   case $TQ in 0) NQ=;; 1) NQ=" +set nextdemo quit";; *) echo "Q3_DEMO_TWICE_QUIT 0 or 1"; exit 2;; esac
   case $TA in *[!0-9]*|"") echo "Q3_DEMO_TWICE_AFTER: a number"; exit 2;; esac
-  [ "$TA" -ge 60 ] && [ "$TA" -le 300 ] || { echo "Q3_DEMO_TWICE_AFTER 60 to 300"; exit 2; }
+  [ "$TA" -ge 60 ] && [ "$TA" -le 240 ] || { echo "Q3_DEMO_TWICE_AFTER 60 to 240 (q3.sh's Q3_AFTER limit)"; exit 2; }
   MODE=menu; AFTER=$TA; EXTRA="${EXTRA#+set nextdemo quit} +set timedemo 1 +demo four +wait $TW$NQ +demo four"
 fi
 case ${Q3_DEMO_PRIMITIVES:-} in "") ;; [0-3]) EXTRA="$EXTRA +set r_primitives $Q3_DEMO_PRIMITIVES";; *) echo "Q3_DEMO_PRIMITIVES 0 to 3"; exit 2;; esac
@@ -199,6 +199,10 @@ fi
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
 if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
+  # since row 271 (its first try was void by q3.sh's own Q3_AFTER check, which this dry run never reached): q3.sh's dry
+  # mode runs here too (it makes no ssh call and writes no file), so its checks count in every dry run
+  qd=$(Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" --dry 2>&1) || { echo "$qd" | tail -1; echo "q3.sh's dry run refused: stopped"; exit 2; }
+  echo "q3.sh's dry run: accepted"
 else Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
 if [ $PROF != 0 ]; then
   log "4p) the sample copied here; /tmp/qp removed"

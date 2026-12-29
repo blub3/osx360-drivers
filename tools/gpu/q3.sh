@@ -37,7 +37,7 @@ BUNDLE="/Applications/Quake 3/Quake3.app"; PROG="$BUNDLE/Contents/MacOS/Quake3";
 # Q3_EXTRA: more of the game's own settings (e.g. "+set com_speeds 1": a line per frame with its times, queue 127)
 # Q3_AFTER (r50c, the lead's decision 72): seconds waited after the timedemo's result line before the picture and the quit
 # (default 3); without +set nextdemo quit the game is at its menu then
-AFTER=${Q3_AFTER:-3}; case $AFTER in [3-9]|[1-9][0-9]) ;; *) echo "q3: Q3_AFTER 3 to 99"; exit 2;; esac
+AFTER=${Q3_AFTER:-3}; case $AFTER in [3-9]|[1-9][0-9]|1[0-9][0-9]|2[0-3][0-9]|240) ;; *) echo "q3: Q3_AFTER 3 to 240"; exit 2;; esac   # 240 since row 271 (the menu and a second demo)
 EXTRA=${Q3_EXTRA:-}; case $EXTRA in *[!A-Za-z0-9_+.\ -]*) echo "q3: Q3_EXTRA: letters, digits, _ + . - and spaces"; exit 2;; esac
 ARGS="+set r_fullscreen 0 +set r_allowSoftwareGL 1 +set r_mode 3 +set r_smp 0 $EXTRA $GAME"
 # q3-linebuf.c (built on the G5, LINEBUF and LINEBUF_MD5): stdout line-buffered, so the console lines survive the kill (the
