@@ -10,6 +10,24 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 09:39 to 09:41: row 280 step 4, the dc2 reading: PASS
+
+The dc2 boot of 09:38:26 (the owner's "Yes, run row 277 and then switch to dc2", 09:27:00), first after the lead's look.
+`dc2-run.sh --run` from the frozen kit (`7111f608`), 09:39:43 to 09:41:14, gpusys's claim and release. **"dc2 run:
+PASS", D1 to D12, 54 PASS lines.** Record gpu-work/gpusys-dc2-run/.
+
+| At 7,680 words | Run 1 | Run 2 | Run 3 | Run 4 | Run 5 | Median | Maximum |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| dc2, the longest gap (ms) | 246.5 | 177.6 | 258.4 | 161.5 | 210.1 | 210.1 (at most 290) | 258.4 (at most 484) |
+| dc1, row 276 (ms) | 193.4 | 193.5 | 322.4 | 242.2 | 177.5 | 193.5 | 322.4 |
+| dc2, the rate a second | 18.3 | 19.6 | 18.8 | 20.6 | 19.8 | | |
+
+- The controls' maxima: 17.2 ms at 1 word (at most 26), 30.6 ms at 4,096 words (at most 68).
+- dc2's five above dc1's maximum: 0; below its minimum: 1. No consistent shift either way; a difference smaller than
+  one boot's spread is not told apart (section 5a).
+- The rest: 66.7 a second; the accel values equal to 12-15's; 0 surface log lines; HEALTH PASS; the heap 120,704 KiB
+  all free. "SMP enabled for thread mask" and vm_page_bootstrap: 0 each in this boot's log (lost, as on l3s).
+
 ## 2026-12-29, 09:27: row 280 step 1, Tiger's check on XDC2: PASS
 
 On the lead's word (the desk free; gpu released 09:17): claimed 09:27, `dc4-tiger-check.sh XDC2.MKE 4b0ddf8b… XDC1.MKE
@@ -2669,8 +2687,8 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 12-29).
 
-1. **Row 280 (dc2):** step 1 PASSED 09:27. On the dc2 boot (after gpu's row 277 and the lead's staging), first:
-   `bash gpu-work/gpusys-dc2-frozen/XenosGPU/test/dc2-run.sh --run`, on the lead's word.
+1. **Row 280 (dc2):** step 1 PASSED 09:27, step 4 PASSED 09:41 (median 210.1, maximum 258.4 ms). The boot one by
+   one and the night are rows still to write, on the lead's word.
 2. **Row 281 (dm1)** after row 279's look: `bash gpu-work/gpusys-dm1-frozen/XenosGPU/test/dm1-run.sh --run` (needs row
    280's passed record).
 3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
