@@ -1,8 +1,8 @@
 #!/bin/bash
-# dc1-run.sh --dry | --run   (2026-12-29, gpusys; the default candidate's step 3, entry dc1, decision 116): the reading on
+# dc1-run.sh --dry | --run   (2026-12-29, gpusys; the default candidate's step 3, entry dc1, decisions 116 and 117): the reading on
 # the dc1 boot, FIRST after the lead's desk.sh state, before any play. XDC1.MKE is XST1.MKE's content (row 258, PASS) with
 # only XenosGPU's Info.plist changed: XenosGPUFullScreenTest, XenosGPUFullScreenUser, XenosGPURing64K and
-# XenosGPUSubmitWordsFullScreenOnly true (fo11's tested play keys) and XenosGPUFullScreenWatchdogMS 10000.
+# XenosGPUSubmitWordsFullScreenOnly true (fo11's tested play keys) and XenosGPUFullScreenWatchdogMS 25000 (decision 117).
 # The desktop WITHOUT a full-screen client: the st1 run's reading word for word (st1-run.sh 918fb41f: the looks, the
 # sizes gs1-submit --sizes 1,4096,7680 1000 as the login user, health), judged against st1's numbers, plus the keys read
 # back from the registry and the desktop's frame rate at rest over 20 s. Nothing of the play: the owner's play and gpu's
@@ -182,8 +182,8 @@ crit "S6 no stall line in this boot's log, before and after" \
 crit "S8 health" "grep -q '^HEALTH PASS' $R"
 crit "S9 the same desktop after (by pid)" \
      "( for p in WindowServer loginwindow Finder Dock; do a=\$(sed -n \"s/^process \$p: //p\" $R); b=\$(sed -n \"s/^again process \$p: //p\" $R); [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] || exit 1; done )"
-crit "S10 the keys read back: XL3S's five and the play's four true, the watchdog 10000, the submit sizes 7680 and 15360" \
-     "( for k in XenosGPUCachedReadbackWindowServer XenosGPUCursorTest XenosGPUEdramInit XenosGPUScreen XenosGPUScreenTest XenosGPUFullScreenTest XenosGPUFullScreenUser XenosGPURing64K XenosGPUSubmitWordsFullScreenOnly; do grep -q \"^keys counter: \$k true\$\" $R || exit 1; done ) && grep -q '^keys counter: XenosGPUFullScreenWatchdogMS 10000\$' $R && grep -q '^keys counter: XenosGPUSubmitWords 7680\$' $R && grep -q '^keys counter: XenosGPUSubmitWordsFullScreen 15360\$' $R"
+crit "S10 the keys read back: XL3S's five and the play's four true, the watchdog 25000, the submit sizes 7680 and 15360" \
+     "( for k in XenosGPUCachedReadbackWindowServer XenosGPUCursorTest XenosGPUEdramInit XenosGPUScreen XenosGPUScreenTest XenosGPUFullScreenTest XenosGPUFullScreenUser XenosGPURing64K XenosGPUSubmitWordsFullScreenOnly; do grep -q \"^keys counter: \$k true\$\" $R || exit 1; done ) && grep -q '^keys counter: XenosGPUFullScreenWatchdogMS 25000\$' $R && grep -q '^keys counter: XenosGPUSubmitWords 7680\$' $R && grep -q '^keys counter: XenosGPUSubmitWordsFullScreen 15360\$' $R"
 read -r r1 r2 <<< "$(sed -n 's/^rest: frames \([0-9]*\) to \([0-9]*\) in 20 s$/\1 \2/p' "$R" | head -1)"
 crit "S11 the desktop's rate at rest: $(LC_ALL=C awk -v a="${r1:-x}" -v b="${r2:-x}" 'BEGIN { if (a ~ /^[0-9]+$/ && b ~ /^[0-9]+$/) printf "%.1f", (b - a) / 20; else printf "none" }') a second over 20 s (at least 3/4 of st1's 66.0 at 1 word: 49.5)" \
      "awk -v a='${r1:-x}' -v b='${r2:-x}' 'BEGIN { exit !(a ~ /^[0-9]+\$/ && b ~ /^[0-9]+\$/ && (b - a) >= 990) }'"

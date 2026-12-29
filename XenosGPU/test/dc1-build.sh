@@ -1,9 +1,9 @@
 #!/bin/bash
-# dc1-build.sh WATCHDOG_MS [OUT_DIR]   (2026-12-29, gpusys; the default candidate's step 3, entry dc1, decision 116)
+# dc1-build.sh WATCHDOG_MS [OUT_DIR]   (2026-12-29, gpusys; the default candidate's step 3, entry dc1, decisions 116 and 117)
 # Builds XDC1.MKE: XST1.MKE's content (row 258's archive, XenosGPU 0.0.6d15) with only XenosGPU's Info.plist changed.
 # Five keys are added to XenosGPU's personality: XenosGPUFullScreenTest, XenosGPUFullScreenUser, XenosGPURing64K and
 # XenosGPUSubmitWordsFullScreenOnly true (the four of fo11's tested play configuration), and XenosGPUFullScreenWatchdogMS
-# = WATCHDOG_MS (decision 116: 10000; the kernel clamps it to 500..30000, XenosFullScreen.h). The executable stays
+# = WATCHDOG_MS (decision 117: 25000, which replaced decision 116's 10000; the kernel clamps it to 500..30000, XenosFullScreen.h). The executable stays
 # XST1's (af75aaad), so every executable of the archive is XST1's.
 # Made as XST1 was: from XH13.MKE (5cf6d9f6) by one tools/host/repack_kext.py, which appends the new payload and leaves
 # the old one in the file unused. From XST1.MKE it would carry two unused copies (783,520 bytes, a size no boot has

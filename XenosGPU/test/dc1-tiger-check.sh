@@ -1,9 +1,9 @@
 #!/bin/bash
-# dc1-tiger-check.sh [--dry] (2026-12-29, gpusys; the default candidate's step 3, entry dc1, decision 116): Tiger's own
+# dc1-tiger-check.sh [--dry] (2026-12-29, gpusys; the default candidate's step 3, entry dc1, decisions 116 and 117): Tiger's own
 # check of XDC1.MKE against XST1.MKE (row 258's tested archive), under gpusys's claim on a running boot (the mkext
 # composition rule), before XDC1 is staged. XDC1 is XST1's content with only XenosGPU's Info.plist changed (dc1-build.sh
-# 10000): the five keys XenosGPUFullScreenTest, XenosGPUFullScreenUser, XenosGPURing64K and
-# XenosGPUSubmitWordsFullScreenOnly true and XenosGPUFullScreenWatchdogMS 10000; the executable stays af75aaad.
+# 25000): the five keys XenosGPUFullScreenTest, XenosGPUFullScreenUser, XenosGPURing64K and
+# XenosGPUSubmitWordsFullScreenOnly true and XenosGPUFullScreenWatchdogMS 25000 (decision 117); the executable stays af75aaad.
 # From st1-tiger-check.sh (4e6b7e0b, PASS at 20:59 on 12-28): the candidate, the base and T3 changed.
 # - Copies both archives from the G5 (~/osx360-build/gpusys) to /tmp/osx360-gpusys-dc1tc on the Xbox.
 # - Tiger's mkextunpack of both, every file compared, the plist diff, kextload -n -t of the old and the new XenosGPU,
@@ -15,7 +15,7 @@ dry=${1:-}
 D=$(cd "$(dirname "$0")" && pwd)/../../../../coordination/xbox/desk.sh
 [ -x "$D" ] || D=${DC1_DESK:-}
 S="ssh -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
-NEW=1d9588d6da85310924ab4bd984546c96; OLD=eecc3c4e7a80e1003e6726d72e591a4d
+NEW=2ae801956421a1fcc69f4f10516b6787; OLD=eecc3c4e7a80e1003e6726d72e591a4d
 [ -n "$D" ] && [ -x "$D" ] || { echo "DC1 STOP: no desk script (set DC1_DESK)"; exit 1; }
 st=$("$D" status 2>&1)
 echo "$st" | grep -q 'quiet=yes' && { echo "DC1 STOP: the desk says quiet=yes"; exit 1; }
@@ -78,15 +78,15 @@ v "T1 XST1 unpacked" '^unpack XST1.MKE: exit 0$'
 v "T2 20 files each, the same names" '^files: XST1 20, candidate 20; '
 v "T2 the names" '^names the same: yes$'
 d=$(echo "$out" | sed -n '/^differing files:/,/^plist diff:/p' | grep -c '^  \./')
-if [ "$d" = 1 ] && echo "$out" | grep -q "^  ./XenosGPU.kext/Contents/Info.plist f8c59ff1ed8b4581713aa80dd8492e77$"; then
-  echo "PASS T3 only XenosGPU's plist differs (f8c59ff1)"; else echo "FAIL T3 the differing files ($d)"; bad=1; fi
+if [ "$d" = 1 ] && echo "$out" | grep -q "^  ./XenosGPU.kext/Contents/Info.plist 3eca84a2440ff5e924eba69dc9e43c03$"; then
+  echo "PASS T3 only XenosGPU's plist differs (3eca84a2)"; else echo "FAIL T3 the differing files ($d)"; bad=1; fi
 v "T3 XenosGPU's executable XST1's in both (af75aaad)" '^XenosGPU executables: old af75aaad62b3d706b0ed57ec8c5458fb new af75aaad62b3d706b0ed57ec8c5458fb$'
 pa=$(echo "$out" | sed -n '/^plist diff:/,/^XenosGPU executables:/p' | grep -c '^  >'); pr=$(echo "$out" | sed -n '/^plist diff:/,/^XenosGPU executables:/p' | grep -c '^  <')
 for k in XenosGPUFullScreenTest XenosGPUFullScreenUser XenosGPUFullScreenWatchdogMS XenosGPURing64K XenosGPUSubmitWordsFullScreenOnly; do
   echo "$out" | sed -n '/^plist diff:/,/^XenosGPU executables:/p' | grep -q "^  > [[:space:]]*<key>$k</key>$" || pa=x
 done
-if [ "$pa" = 10 ] && [ "$pr" = 0 ] && echo "$out" | grep -q '^  > [[:space:]]*<integer>10000</integer>$'; then
-  echo "PASS T3 the plist: the five keys added (10 lines, the watchdog 10000), no line removed"; else echo "FAIL T3 the plist diff (added $pa, removed $pr)"; bad=1; fi
+if [ "$pa" = 10 ] && [ "$pr" = 0 ] && echo "$out" | grep -q '^  > [[:space:]]*<integer>25000</integer>$'; then
+  echo "PASS T3 the plist: the five keys added (10 lines, the watchdog 25000), no line removed"; else echo "FAIL T3 the plist diff (added $pa, removed $pr)"; bad=1; fi
 v "T4 kextload -n -t valid, the new XenosGPU" '^kextload -n -t new: .*appears to be valid'
 v "T5 the link check (-n -t -z) valid" '^link check new: .*(appears to be valid|appears to be loadable|no problems)'
 v "T6 the no-load link: exit 0" '^no-load link: exit 0$'
