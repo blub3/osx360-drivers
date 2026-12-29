@@ -133,6 +133,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 09:43 to 10:08: row 282 met on dc2; decision 124: row 285 (r_primitives 2) and r55a (queue same's compare)
+
+- Row 282 (the native cgame round, decision 121; C4 by decision 123), on dc2 (the boot of 09:38:26), 09:49 to 09:54:
+  C1 to C7 met. Records demo-1229-0949 (A, qvm, 29.0 fps), -0950 (B1, native, 30.8) and -0952 (B2, 32.1). B1 = B2 byte
+  for byte. A against B1: picture 20 equal, 50 only inside the head's box, 80 30 pixels outside at step 1 (as row 275).
+- Row 277's full profile (host): the game thread waits 2 %; the raster threads wait 29 to 30 %. The game thread's own
+  samples: our GLD 24.4 %, the engine 24.1 % (VM_CallInterpreted 10.2 %), libSystem 22.6 % (memcmp 16.7 %, all from
+  xenos_raster_queue_draw), Apple's GL 15.2 %.
+- Decision 124 (1), row 285: `r_primitives 2` as a demo round for dm1 (kit d285). From id's source: 1 draws strips by
+  glArrayElement, 2 one glDrawElements of triangles; 0 picks 2 only with GL_EXT_compiled_vertex_array, which the Mac
+  build does not find. Row 234's pictures (12-27), compared now: strips against elements differ by a speckle where the
+  dynamic light falls (0.00 / 1.45 / 0.61 %, steps up to 250, half brighter on each side). So byte-equal cannot hold.
+  New tool q3-picture-speckle.py (d15c2c3a) judges a speckle bound fixed from that record; row 282's turned head fails it.
+- Decision 124 (2), r55a (gpu/same-words fb2dae20, from main): queue same's compare (1,364 bytes a drawing, 93 to 95 %
+  equal) by xenos_same_words, eight words a turn, the same answer as memcmp. test-same-words PASS, 30,015,652 checks,
+  here and on the G5; G5 1.30x (a floor). Design: docs/gpu-same-words-design.md on that branch. A change counter or a hash
+  is not sound here (GLEngine writes its state without telling the GLD). No hardware row before the lead has read it.
+- r54zm (the full cross-check of r54z) runs on the G5 from 09:42, about 5.4 hours.
+- Next step (10:08): r54zm's result (about 15:10), then row 284 on the lead's word; then r55a's side build (make-gld with
+  the replay under queue same); row 285 on dm1 on the lead's word; row 283 on the owner's words.
+
 ### 2026-12-29 09:27 to 09:43: row 277 met; GLD r54z built; rows 283 and 284 written; decision 123 in row 282
 
 - Row 277 (the corrected profiled map), on the owner's words of 09:27:00, on dc1: L1 to L4 met (gpu-work/demo-1229-0928).
