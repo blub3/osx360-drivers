@@ -239,6 +239,16 @@ enum { XR_NC_STENCIL = 1, XR_NC_DEPTH = 2, XR_NC_DEPTH_PART = 3, XR_NC_BACKGROUN
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */
 extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */
+/* r54z (decision 122 (a), after row 278's hitch: a late XR_DEPTH_RANGE refusal whose z the record did not hold): the facts of
+   the last XR_DEPTH_RANGE refusal, written where it is refused, read for the `app late depth` line */
+typedef struct {
+  uint32_t site;                           /* 1: a vertex's window z outside [0, 1]; 2: the depth function out of range */
+  float z, vertexZ, offset;                /* site 1: the window z (scaled, with offset), the vertex's own z, the offset */
+  uint32_t slot, count, vertex;            /* the drawing's primitive slot, its vertex count, the triangle * 3 + corner */
+  uint32_t depthTest, depthFunc, depthMask, offsetFill;
+  float depthNear, depthFar, offsetFactor, offsetUnits;
+} XenosRasterRefusedDepth;
+extern XenosRasterRefusedDepth xenos_raster_refused_depth;
 extern int xenos_raster_keep_constants;   /* r45 (conf `constants keep`, decision 48 b): the fragment constants not sent again
                                              after a shader switch when they are what the band last sent (0: off) */
 /* r46 (G-2): a clock in microseconds (NULL: nothing timed); the time xenos_raster_build_part spent since the caller last zeroed

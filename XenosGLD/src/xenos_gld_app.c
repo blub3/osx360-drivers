@@ -253,6 +253,23 @@ static AppContext *find(uint32_t context, int make) {
   return found;
 }
 
+/* r54z (decision 122 (a)): after a late refusal for the depth range, one more line with its facts (xenos_raster.h's
+   XenosRasterRefusedDepth): context, frame, site, the window z, the vertex's z and the offset (float bits), slot, vertex
+   count, vertex, depth test, function, mask, near and far (float bits), offset on, factor and units (float bits). The
+   `app late refusal` line itself is unchanged. */
+static void lateDepth(uint32_t context, uint32_t frame, XenosRasterReason reason) {
+  const XenosRasterRefusedDepth *d = &xenos_raster_refused_depth;
+  uint32_t words[17];
+  if (reason != XR_DEPTH_RANGE || !hooks.line) return;
+  words[0] = context; words[1] = frame; words[2] = d->site;
+  memcpy(&words[3], &d->z, 4); memcpy(&words[4], &d->vertexZ, 4); memcpy(&words[5], &d->offset, 4);
+  words[6] = d->slot; words[7] = d->count; words[8] = d->vertex;
+  words[9] = d->depthTest; words[10] = d->depthFunc; words[11] = d->depthMask;
+  memcpy(&words[12], &d->depthNear, 4); memcpy(&words[13], &d->depthFar, 4);
+  words[14] = d->offsetFill; memcpy(&words[15], &d->offsetFactor, 4); memcpy(&words[16], &d->offsetUnits, 4);
+  hooks.line('D', "app late depth", words, 17);
+}
+
 /* r48: the queued drawings played; a late refusal marked */
 static void settle(void) {
   AppContext *x = queuedBy;
@@ -266,6 +283,7 @@ static void settle(void) {
     if (hooks.line) {
       const uint32_t words[5] = {x->context, x->policy.frames, (uint32_t)x->frame->reason, (uint32_t)x->frame->textureReason, lateFrames};
       hooks.line('D', "app late refusal", words, 5);
+      lateDepth(x->context, x->policy.frames, x->frame->reason);   /* r54z */
     }
   }
 }
@@ -306,6 +324,7 @@ static void endOnPlayer(void *arg, uint32_t number, uint32_t sideSeq) {
     if (hooks.line) {
       const uint32_t words[5] = {x->context, number, (uint32_t)r->reason, (uint32_t)r->textureReason, lateFrames};
       hooks.line('D', "app late refusal", words, 5);
+      lateDepth(x->context, number, r->reason);   /* r54z */
     }
   } else {
     if (hooks.line) {
