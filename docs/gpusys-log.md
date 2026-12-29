@@ -10,6 +10,39 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 10:51 to 10:59: row 288, row 281's five again on the same dm1 boot with the lead's logger
+
+The lead (10:51): the logger runs on dm1 since 10:48:47 (row 286, watch-37, kmem=1); repeat row 281's five with it
+and fix the attribution before the run. Row 288 (287 is firmware's hold; my script's claim and release text said 287:
+a desk note of 10:59 corrects it). `dm1l-run.sh` (default-candidate `c67bde31`, frozen `gpu-work/gpusys-dm1l-frozen/`,
+`00d6f7ee`): row 281's script with L1 (the logger's pid 3928 alive first and after), L2 (the boot of 10:09:47) and the
+rule: the median of the five 7,680-word rates below 24 the logger, above 28 the memory, 24 to 28 undecided.
+
+Ran 10:56:40 to 10:58:09: "dm1l run: FAIL" by D5 alone, 57 PASS. Record `gpu-work/gpusys-dm1l-run/` (never committed;
+it holds the logger's command line, which names an account: never copy it out).
+
+| 7,680 words, five runs | row 281 (dm1, 10:39) | row 288 (dm1, 10:56) | row 280 (dc2, logger) |
+| --- | --- | --- | --- |
+| rates (frames a second) | 31.4 to 34.9 (median 33.4) | 18.9, 18.7, 21.8, 20.4, 16.4 (median 18.9) | 18.3 to 20.6 (median 19.6) |
+| waits of a millisecond (of 1000) | 803 to 843 | 976 to 997 | 991 to 997 |
+| the submit call's p90 (us) | 3124 to 3160 | 2991 to 3008 | 3001 to 3011 |
+| longest gaps, median (ms) | 129.8 | 209.4 | 210.1 |
+| the 4,096-word gap (ms) | 16.5 in all five | 30.3 in three | 30.5 to 30.6 in three |
+
+- The pass lines held (D9 median 209.4 at most 315.15, maximum 242.0 at most 387.60; D10 17.3 and 30.3); 5,000 of
+  5,000 at each size; L1 PASS (the logger's CPU time 1.01 to 1.12 s over the run), L2 PASS; pageouts 902 before and
+  after; the heap all free; HEALTH PASS.
+- D5 FAIL: XenosGPUFullScreenAttaches 3 first and after: gpu's demo (row 285, 10:41 to 10:46) attached three times
+  before the run, none during it. D5 was written for the boot's first reading.
+- By the rule fixed before: "the logger explains it". **But three things changed between rows 281 and 288, not
+  one:** gpu's demo (three full-screen sessions), the logger (10:48:47), firmware's 160 MiB touch twice (10:51:36 to
+  10:51:41, pageouts +648). Shown: the memory size alone does not give the 1.7 (the same 366 MiB boot fell back to
+  dc2's numbers in every measure). Not shown: which of the three. The logger is the likeliest by row 280 and the six
+  272 MiB readings, all with a logger. The separating step on this boot: the logger stopped and the five again (about
+  90 s), on the lead's word. My rule should have named the other changes on the boot as a void; a lesson for the next.
+- gpu's demo (the lead, 10:56): 30.4 fps on dm1 without the logger (row 285) against 29.0 on dc2 with it (row 282),
+  1.05 times: the demo does not show the synthetic load's difference.
+
 ## 2026-12-29, 10:43 to 10:47: dm1's faster 7,680 words: memory or the logger? (host only, from the records)
 
 The lead's question (10:43). From my records, nothing run.
@@ -2820,10 +2853,9 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 
 1. **Row 280 (dc2):** step 1 PASSED 09:27, step 4 PASSED 09:41 (median 210.1, maximum 258.4 ms). The boot one by
    one and the night are rows still to write, on the lead's word.
-2. **Row 281 (dm1)** PASSED 10:39:50 to 10:41:19 on dm1's second start (median 129.8, maximum 195.3 ms at 7,680
-   words; the heap published, 0 overlap lines; record `gpu-work/gpusys-dm1-run/`). Open from it: why 7,680 words run
-   about 1.7 times faster with 366 MiB (vm_stat's pageouts during the runs would show it); dm1's first start's stall
-   is the lead's and firmware's.
+2. **Row 281 (dm1)** PASSED 10:41; **row 288** (the five again with the logger) ran 10:56 to 10:58: FAIL by D5 alone (the demo's
+   attaches before it); the rates fell back to dc2's (median 18.9): not the memory; the logger, gpu's demo or
+   firmware's touch, not separated. Next, on the lead's word: the logger stopped and the five again on this boot.
 3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 4. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 5. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
