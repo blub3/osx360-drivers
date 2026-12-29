@@ -133,6 +133,42 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 15:39 to 20:45: r56b on `dc2`, 49 maps whole (rows 310 and 312); the settings file's copy made durable
+
+State: `dc2` (the owner's restart of 15:39:41 after row 309's stop), three processors, GLD r56b (AppG side build
+`ac001c2d`, conf `inflight 2`), Quake 3 maps by the scripted runner (the owner's standing word of 14:06:38;
+decisions 133 and 134).
+
+- **Cleanup first (15:45):** the App GLD conf removed, `/tmp/q3` absent, HEALTH PASS.
+- **Row 310 (decision 133 (2)), 15:46:51 to 16:57:45: ten maps, all whole.** R 33.54 to 34.97, mean 34.26
+  (spread 2.1 %); 0 watchdog lines, 0 hang lines, 0 late refusals, 0 frames off the GPU; q3config equal each time;
+  HEALTH PASS each time.
+- **Row 312 (decision 134), 16:58:26 to 20:38:53: 39 maps, all whole.** R 33.47 to 35.02, mean 34.64 (sd 0.30);
+  each map exit 0, one attach ended by its client, 0 watchdog lines, 0 frames off the GPU, q3config 16694b24 before
+  and after, HEALTH PASS. A first try at 16:58:09 was my slip (I stopped a start that had worked, inside its
+  pixel-format check, before anything was staged). The runner left `/tmp/q3` behind; I removed it at 20:41 (HEALTH
+  PASS) and released at 20:41:10.
+- **The kernel's drain counters** (`XenosGPUDrain*`, read after every tenth map): after map 39 Submits 400,084,
+  Waited 2, LongestUS 1,701, Busy 0, 49 attaches. The per-attach lines put the two waits in maps 3 and 4 (attaches
+  13 and 14, 1,701 and 1,424 µs); none in maps 5 to 39 and none in row 310.
+- **What the 49 maps show, and what not.** On `dc2` r56b ran 49 maps without a stop; at `dm1`'s one stop in 13 maps
+  that has a chance of 2.0 %, so the stop is rarer on `dc2` than it was on `dm1`, or `dm1`'s rate was a high draw
+  from one event. The overlap differs too: submissions met an undrained ring in 4 of 7 two-frame attaches on `dm1`
+  (5 waits, 822 to 1,609 µs) and in 2 of 49 on `dc2` (one-sided Fisher 0.13 %), and `dm1` ran faster (R 35.41 over
+  its five r56b maps against 34.56 over `dc2`'s 49, 2.4 %). Not shown: that the overlap causes the stop (`dc2` had
+  two overlaps without one, and `dm1`'s stopped attach left no line), that `dm1`'s boot itself is the cause, or that
+  r56b is safe; other differences between the runs (the log tails, the settings file, `dm1`'s larger memory) are not
+  separated. The stop of row 309 stays unexplained, and nothing of r56b goes further (decision 133).
+- **The settings file's copy (branch `gpu/q3config-durable`, `e7339b26`, q3-demo-run.sh `40b37507`):** the runner's
+  copy in `/tmp` was lost with row 309's stop, so the runner now also keeps a dated copy in the game's own settings
+  folder, checked by md5 before anything is staged. It ran in every map of row 312.
+- **The full checks (decision 129 (2)):** r55am (AppG `73c275bc`) and r55pm (`9729111a`) ended 20:31, make-gld exit
+  0, 46 PASS and 0 FAIL each: rows 299 and 300 count. r55qm, r55cm and r56bm still run on the G5.
+
+Next step: the three remaining full checks (rows 301 to 312), then the table of play configurations and the GLD
+word that forces the overlap in a demo (decision 135, point 4: design and side build only, no row before
+gpusys's row 313).
+
 ### 2026-12-29 15:05 to 15:30: the soak of r56b (row 309) stopped by the Xbox's loss in map 4; the test-free build switch
 
 - **Row 309** (12 scripted live maps planned on one claim, r56b with `inflight 2`, by the owner's standing word of
