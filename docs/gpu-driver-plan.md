@@ -133,6 +133,34 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 13:36 to 14:02: GLD r55c (r55q with r55a), the owner's three afternoon maps (rows 303 to 305)
+
+- **The owner's words:** "Yes, run the three live maps" (desk log 13:35:59). **Decision 130** (the lead) took this design:
+  - M1: the reference;
+  - M2: the combined build r55c (gpu/play-combo 42e97dfb: gpu/same-words merged into gpu/levels-room, no conflict)
+    with `r_primitives 2` on the command line and `enter 1`;
+  - M3: M2 profiled.
+- **r55c's side build** passed: 732 s, 44 PASS, 0 FAIL, AppG 1a9aedb0. Its full check r55cm runs since 13:49.
+- **The load measure** (mapload.py in the frozen kit): the load frames are frames 21 on with a wall time over 250 ms.
+  "R without them" leaves them out of both the count and the span.
+- **M1, row 303** (main979): R 27.36, median 25.9 ms; the late refusal at 0x4b as expected; 4 load frames, 5.37 s;
+  28.36 without them. Map 289 this morning, by the same tools: 27.62 / 28.89.
+- **M2, row 304:** the sum of four changes, no single cause named.
+  - R 29.32 (1.072); median 18.6 ms (0.718).
+  - No late refusal, and no frame off the GPU after the attach.
+  - 2 load frames, both on the GPU, 2.83 s; 29.91 without them (1.055).
+- **M3, row 305**, the game thread's own shares against row 292:
+  - memcmp 0.0 % (13.8). xenos_raster_queue_draw 9.1 % (3.4), with r55a's compare inside it: the two together 9.1 %
+    against 17.2 %.
+  - VM_CallInterpreted 12.2 % (10.5), now the largest.
+  - semaphore_wait 5.8 % (0.8): the game thread now waits for the drawing side.
+- Rows 304 and 305 count when r55cm gives AppG 1a9aedb0 and passes.
+- Next step (14:02):
+  - The full checks r55am, r55pm, r55qm and r55cm, then decision 129 (2) for rows 299, 300, 302, 304 and 305.
+  - Then r55c for the owner's play, with `enter 1`; r_primitives 2 is the owner's choice.
+  - Then the drawing thread's own cost, which the game now waits on. The native game code (VM 12 %) needs the
+    owner's words.
+
 ### 2026-12-29 12:55 to 13:36: decision 129 (quick side builds), rows 284, 299, 300, 301 (void), 302: the load's refusal fixed
 
 - **r54zm's full cross-check** ended 12:50:04 and passed: 45 PASS, 0 FAIL, test-raster three times. Its binaries are
