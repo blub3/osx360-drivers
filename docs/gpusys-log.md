@@ -10,6 +10,30 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 11:19 to 11:22: row 293 PASSED: not the logger
+
+The lead (11:19): the logger stopped ("PASS stop" 11:19:24). Row 293 ran 11:19:53 to 11:21:22 from the frozen kit
+(`f328b2db`): "dm1n run: PASS", 57 PASS, 0 FAIL; L1 (no pid 3928, nothing naming beacon) and L2 PASS; D5 recorded:
+7 full-screen attaches first and after (gpu's maps 289 to 291 and demo row 294 since row 288), none during the run.
+
+| 7,680 words, five runs | row 281 (10:39, no logger) | row 288 (10:56, logger) | row 293 (11:20, logger stopped) |
+| --- | --- | --- | --- |
+| rates (frames a second) | 31.4 to 34.9 (median 33.4) | 16.4 to 21.8 (median 18.9) | 17.4, 17.4, 21.1, 19.1, 17.1 (median 17.4) |
+| waits of a millisecond (of 1000) | 803 to 843 | 976 to 997 | 993 to 999 |
+| the submit call's p90 (us) | 3124 to 3160 | 2991 to 3008 | 2991 to 2997 |
+| longest gaps, median (ms) | 129.8 | 209.4 | 193.3 |
+| full-screen attaches on the boot | 0 | 3 | 7 |
+
+- The outcome by the rule fixed before: "not the logger: the demo's or the touch's leftover"; the second line agrees
+  (waits median 996). The pass lines held (median 193.3 at most 315.15, maximum 306.2 at most 387.60; controls 17.2
+  and 30.3); HEALTH PASS.
+- What it does not show: row 280 on dc2 was slow too, with 0 full-screen sessions (and the logger), so a full-screen
+  leftover alone does not explain dc2. On this boot only row 281's state differs: the boot's first reading, 0
+  full-screen sessions, right after firmware's 10-minute hold of 96 MiB (10:28:47 to 10:38:49), before firmware's
+  160 MiB touch (10:51). Which of these made row 281 fast is not known; the six 272 MiB readings were all slow.
+- What would separate them: the five as the first thing on a fresh boot (no logger, no full-screen session), then
+  again right after a hold like firmware's; on the lead's word.
+
 ## 2026-12-29, 11:01 to 11:05: decision 127: row 293 written; why the logger could raise the millisecond waits
 
 **Row 293** (the next free number by Python; gpu holds 289 to 292): the five again on dm1's boot of 10:09:47 after the
@@ -2891,9 +2915,9 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 
 1. **Row 280 (dc2):** step 1 PASSED 09:27, step 4 PASSED 09:41 (median 210.1, maximum 258.4 ms). The boot one by
    one and the night are rows still to write, on the lead's word.
-2. **Row 281 (dm1)** PASSED 10:41; **row 288** (with the logger) FAIL by D5 alone, rates back to dc2's (median 18.9).
-   **Row 293** (decision 127) PROPOSED 11:04: the five with the logger stopped; runs on the lead's word after gpu's
-   maps 289 to 291, gpu's demo run A and the lead's stop: `bash gpu-work/gpusys-dm1n-frozen/XenosGPU/test/dm1n-run.sh --run`.
+2. **Rows 281, 288, 293 (dm1)** done: 281 fast (median 33.4), 288 with the logger and 293 without it slow (18.9, 17.4):
+   not the logger. Open: what made row 281 fast (the boot's first reading, no full-screen session yet, right after
+   firmware's hold); a fresh-boot reading would show it, on the lead's word.
 3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 4. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 5. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
