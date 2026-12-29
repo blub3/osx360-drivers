@@ -2643,10 +2643,60 @@ would have to run at 44,100 Hz. XenonAudio would have to offer that rate, either
 (whether it can is not known) or by converting to 48,000 in the driver, behind a key. That is an
 AU-3 item.
 
+### 08:07: narrowed to music against video (the lead, from the owner's words)
+
+The owner, in the desk log, answering the lead: "Yes, I heard music in the menu and on the
+maps". That was the same session on `fo11`; the effects were heard on 12-27. So only the videos'
+sound is missing. Music and video share the raw-sample ring, the mixer and the one stream to the
+device. This is what differs between them (from the source):
+
+1. **Supply.**
+   - Music is pulled by the game's sound clock. At every update it is refilled to 16,384
+     samples ahead of the playback point (snd_dma.c 1550).
+   - A video's sound is pushed by the wall clock, 30 frames a second (cl_cin.c 1443). Its lead
+     over the playback point is whatever the file gives at the start.
+   - Under a sound clock 2.18 times too fast (cause 1), music keeps sounding and the video
+     starves. This explains the owner's pair of facts exactly, but only if the music was too
+     fast and too high.
+2. **The lead a video needs.**
+   - The mixer starts one chunk beyond the playback point (snd_dma.c 1228). The chunk is 1024 on
+     a 44,100 Hz device and 2048 on any other rate (sndcore.m 230; the log says 2048).
+   - So even with a correct clock, a video's sound must lead by more than 93 ms of 22,050 Hz
+     samples on the Xbox, against 46 ms on a 44,100 Hz Mac. Music leads by 0.74 s.
+   - How far id's video files lead is not known (guess). A lead between 46 and 93 ms would play
+     on a usual G5 and be lost at 48,000 Hz.
+   - A stall of the main loop does not cut the lead: the video's chunks are placed against the
+     playback point of the last update. Only a supply slower than the clock loses it, and a
+     video never gets it back after that: each later push ends at the playback point.
+3. **The start.** `S_StopAllSounds` before a video also stops the music (snd_dma.c 696). The
+   video then sets the ring's end to the playback point (cl_cin.c 1559, and 1224 to 1225 for a
+   stereo file). Music has no such reset. This is the same on every Mac.
+4. **Not causes.**
+   - Format and byte order: the video's decoder computes 16-bit samples in the processor's own
+     order, and the music WAV is byte-swapped by `S_ByteSwapRawSamples`. Both are right on
+     PowerPC.
+   - Volume: the video is handed over at 1.0, the music at its own volume. The video is the
+     louder of the two.
+   - The mute: it would silence the effects and the music too.
+   - For a mono video file the call names 1 channel for stereo data (cl_cin.c 1217 to 1218).
+     That garbles the sound on every Mac rather than silencing it.
+   - XenonAudio: it receives music and video mixed into one stream, so nothing in it can tell
+     the two apart. It enters only through its single rate of 48,000 Hz, which feeds 1 and 2.
+
+**Tests, in this order.**
+1. **By ear, one minute.** Were the menu music and the map music at the right tempo and pitch?
+   Compare the same menu on the G5, if memory does not tell. More than twice the tempo and over
+   an octave high means difference 1.
+2. **On the G5 (the lead's or the owner's word: a change of settings).** Play the same video at
+   the G5's usual rate, then with Built-in Output at 48,000 Hz in Audio MIDI Setup, then set it
+   back.
+   - Silent at 48,000 Hz: the game's own handling of 48,000 Hz (1 or 2), not XenonAudio.
+   - Sound at 48,000 Hz on the G5: the cause is on the Xbox's side.
+
 ### Next step
 
-The study waits for the owner's ear (cause 1, the first test) and for the lead's word on the G5
-test. Nothing of sound waits on the Xbox. On a later Xbox slot (the lead's word):
+The study waits for the owner's ear (the music's pitch, the first test) and for the lead's word
+on the G5 test. Nothing of sound waits on the Xbox. On a later Xbox slot (the lead's word):
 
 - the first real run of `audio-au11.sh check` with the new `bootline()`: one look, no sound;
 - au12 in a boot of its own: entry `au12`, `AU12.ELF`, `XAU12.MKE`,
