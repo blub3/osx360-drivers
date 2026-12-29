@@ -133,6 +133,34 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 10:51 to 11:29: the owner's four live maps (rows 289 to 292) and decision 127's logger check (rows 294, 295)
+
+- On the owner's "Yes to both" (desk log 10:46:08), dm1's second start (booted 10:09:47), each row written before its run,
+  kit gpu-work/frozen/dmaps (runmaps.sh; q3-demo-run.sh from gpu/queue-same d1efcd9c, which adds `Q3_DEMO_PURE=0`).
+  A bot match on q3dm1 by script, main's AppG, `queue same`, `fsdrop on`, `depthfree on`; all four met:
+
+| Row | Configuration | Logger | R (made a second) | Against 289 | Median frame work |
+|---|---|---|---|---|---|
+| 289 | today's play conf | on | 27.63 | 1.000 | 25.9 ms |
+| 290 | `r_primitives 2` | on | 28.96 | 1.048 | 20.8 ms |
+| 291 | native cgame, `+set sv_pure 0` | on | 27.25 | 0.986 | 26.0 ms |
+| 292 | `r_primitives 2`, profiled | off | 26.99 (with the sampler) | | 21.1 ms |
+
+- 289 to 291: 4,038 presents of 4,073 made each, 0 watchdog lines, one late texture refusal at the load, q3config equal.
+- 290: the calls a frame 3,111 to 2,003 (-36 %).
+- 291: the Mac binary loads the native cgame in a live map with `+set sv_pure 0` (no qvm fallback), and q3config stays
+  byte-equal. No gain in R: the gap between frames fell 6.7 to 5.1 ms, the frame did not.
+- Decision 127 (the lead): demo A with the logger 30.3 fps (row 294), without it 30.2 (row 295): 0.997, so the logger
+  costs the demo nothing measurable and map 292 was the profile.
+- Row 292's game thread, each function's own samples against row 277's: memcmp 13.8 % (16.7), VM_CallInterpreted 10.5 %
+  (10.2), our xenos_* 11.3 % (14.7), Apple's gl 10.0 % (14.2). glArrayElement and Apple's strip renderer are gone.
+- Where map 290's time goes: frames over 50 ms are 0.5 %, but four load frames hold 5.4 s of 139.9 s (R about 30.1
+  without them). The interval median fell only 1.8 ms while the GLD's work fell 5.1 ms; not explained by these records.
+- Row 277's tree: the server (SV_Frame, qagame and the bots, interpreted) 4.2 % of the game thread, the cgame 11.5 %. A
+  native qagame (built, 4aff5650) can give at most about 4 %; a fifth live map needs the owner's words.
+- Next step (11:29): r54zm's cross-check on the G5 (expected about 15:10), then the r55a side build and decision 125's
+  hardware row; memcmp still leads the game thread.
+
 ### 2026-12-29 09:43 to 10:08: row 282 met on dc2; decision 124: row 285 (r_primitives 2) and r55a (queue same's compare)
 
 - Row 282 (the native cgame round, decision 121; C4 by decision 123), on dc2 (the boot of 09:38:26), 09:49 to 09:54:
