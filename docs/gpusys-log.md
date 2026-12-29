@@ -2765,8 +2765,10 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 
 1. **Row 280 (dc2):** step 1 PASSED 09:27, step 4 PASSED 09:41 (median 210.1, maximum 258.4 ms). The boot one by
    one and the night are rows still to write, on the lead's word.
-2. **Row 281 (dm1)** waits: dm1's boot of 09:58:40 lost SSH at 10:00 (the lead, 10:01; nothing of mine ran). After row 279's look: `bash gpu-work/gpusys-dm1-frozen/XenosGPU/test/dm1-run.sh --run` (needs row
-   280's passed record).
+2. **Row 281 (dm1)** PASSED 10:39:50 to 10:41:19 on dm1's second start (median 129.8, maximum 195.3 ms at 7,680
+   words; the heap published, 0 overlap lines; record `gpu-work/gpusys-dm1-run/`). Open from it: why 7,680 words run
+   about 1.7 times faster with 366 MiB (vm_stat's pageouts during the runs would show it); dm1's first start's stall
+   is the lead's and firmware's.
 3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 4. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 5. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
