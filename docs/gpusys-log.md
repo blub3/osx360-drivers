@@ -10,6 +10,20 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 17:02 to 17:34: decision 135, the overlap test and the test build (host only, nothing run)
+
+The lead (decision 135, 17:02): (1) the overlap test client, its runner dry-run, and a row; (2) one test build of
+XenosGPU for a later sitting; (3) in the row, how the readings separate. Details in
+`docs/gpusys-inflight2-kernel.md`, section 6; the run is queue row 313.
+- (1) `gpusys/overlap-test`: `ov1-overlap` b7e9d0db (the G5's build a1bf666b; the host test 17 of 17) and
+  `ov1-run.sh` f7b676bb, with three arms (d15, off, on), frozen in gpu-work/gpusys-ov1-frozen2. 39 dry cases as
+  expected, 0 real ssh calls. The dry work found one fault: every attach line matched the watchdog count. Fixed.
+- (2) `gpusys/flip-idle-test`: XenosGPU 0.0.6d16 (0d9b63a6). The G5 build 57540a3d, the VM's EQUAL, no new import.
+  The archives XFI0.MKE 4b41c478 (the key absent) and XFI1.MKE cb619a54 (the key true) from XDC2 with only XenosGPU
+  replaced (a3c841ca): checked on this computer and on the G5, PASS. Tiger's link check is written, not run.
+- (3) Row 313: a stop with the key off and none with it on = K1. Stops in both = the submit's spin under the gate.
+  No stop with the condition reached = the overlap alone is not enough. A run failing V3 says nothing.
+
 ## 2026-12-29, 16:59 to 17:01: the waits for a drained ring, dm1 against dc2 (host only, from the records)
 
 The lead: my "4 of 7" against gpu's dc2 registry numbers after row 310's ten maps (XenosGPUDrainSubmits 81,610,
@@ -3034,8 +3048,10 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
    gpu-work/gpusys-dn2-night.console 2>&1 < /dev/null &`; in the morning: the verdict in `gpu-work/gpusys-dn2-night/night.txt`.
 4. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 5. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
-6. **Open, not started:** the silence of 15:23 (`docs/gpusys-inflight2-kernel.md` sections 4 and 5): the K1 test build
-   (`XenosGPUFullScreenFlipIdle` and the window's two maxima) and the boot mark's survival line, on the lead's word; the
-   per-submit map (K6); the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
+6. **Row 313 (the overlap test, decision 135), proposed:** the owner at the console; arm A (`d15`, dc2's boot) first,
+   after row 311. Arms B and C need Tiger's link check of XFI0 and XFI1 (`fi1-tiger-check.sh`, under my claim on the
+   lead's word) and the lead's staging at a sitting. Kits: gpu-work/gpusys-ov1-frozen2 (runner f2a3d62c) and
+   gpu-work/gpusys-fi1 (the archives).
+7. **Open, not started:** the per-submit map (K6); the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.

@@ -144,3 +144,46 @@ division.
   - Which SMC command sets the Slim's light is not known [?].
 - **A line over the network before the stop:** a panic runs no network code, and without boot arguments Tiger's kdp
   stays off. A polled send from the panic path would need XenonEthernet and XenonPE changed together: not cheap.
+
+## 6. The overlap test and the test build, built (decision 135, 12-29 from 17:02; nothing run)
+
+Decision 135 replaced section 4's plan: first a user program forces the overlap, with no driver change; one test build
+carries the key and the marks for a later sitting. Queue row 313 holds the run, its criteria and the readings.
+
+- **The client `ov1-overlap`** (`gpusys/overlap-test`, `XenosGPU/test/ov1-overlap.c` and `ov1-batch.h`; the G5's
+  build a1bf666b):
+  - It attaches to the whole screen. Thread A, per frame: 8 fills of 1920x1080 (1,776 words), a 480x270 copy
+    stretched onto the back buffer (222 words), then Present.
+  - Thread B starts on A's signal "copy submitted" and submits two 640x360 fills (444 words) back to back, for 10 ms
+    and, unless `--b-strict`, until the flip (at most 100 ms). It counts the flips that came while it submitted.
+  - The batches pass the kernel's command check: the host test `test-ov1-batch.c`, 17 of 17.
+- **The runner `ov1-run.sh`** (f7b676bb, frozen in gpu-work/gpusys-ov1-frozen2):
+  - three arms: `d15` on dc2's 0.0.6d15 with B until the flip, and `off` and `on` on the test build, both with B for
+    10 ms alone, so that the two submit alike;
+  - V3 per arm, as row 313 has it;
+  - 39 dry cases behind fakes as expected.
+  - **One fault found by the dry work:** the watchdog count was `grep -ci watchdog`, and every attach line says
+    "watchdog 25000 ms". Every session would have failed. It now counts the watchdog's own line.
+- **The test build, XenosGPU 0.0.6d16** (`gpusys/flip-idle-test` 0d9b63a6; not for main):
+  - The key `XenosGPUFullScreenFlipIdle` (absent: off), read at each attach. With it on, the full-screen flip waits
+    until the last submitted fence is done, at most 100 ms, then goes ahead and is counted as forced. The way back
+    is never held.
+  - The interrupts-off windows of `flipDuringVBlank` and `flipOff`, measured by the time base: the longest with the
+    GPU busy and with it idle, with their counts. They are given per attach (a line every 600 flips and at the off)
+    and per boot (the registry: `XenosGPUFlipWindowBusyUS`/`IdleUS`, `FlipWindowsBusy`/`Idle`, `FlipHeld`,
+    `FlipForced`).
+  - The boot mark's start line, and `XenosGPUBootMarkEarlier`: whether the mark at heap 0xF000 is an earlier boot's.
+  - The "where" words at 0x0820F010, written uncached: 1 inside a flip's interrupts-off window, 2 inside flipOff's,
+    0 outside, and the present timer's last time base and ticks. They are read at the next start of 0.0.6d16
+    (`XenosGPUWhereState`, `XenosGPUWhereTicks`).
+  - Whether the memory keeps its words through a power cycle is not known; that start line shows it.
+  - Built from clean on the G5: XenosGPU 57540a3d, Info.plist d4e958c6, 0 warnings, the same 418 undefined symbols
+    as 0.0.6d15 (no new kernel import). No 64-bit division: the µs are 32-bit ticks divided by 50. The Leopard VM's
+    build is EQUAL (decision 132, count 1 of 5).
+- **The archives** (`fi1-build.sh`, PASS): dc2's XDC2.MKE (4b0ddf8b) with only XenosGPU replaced.
+  - XFI0.MKE 4b41c478: XDC2's plist with only CFBundleVersion 0.0.6d16 (the key absent).
+  - XFI1.MKE cb619a54: the same with the key true.
+  - Both are 514,880 bytes, with header checks PASS; decision 34's keys show only those differences.
+  - `fi1-g5-check.sh` PASS on the G5 (mkextunpack, every file).
+  - Tiger's no-load link check `fi1-tiger-check.sh` is written (10 dry cases as expected). It runs under gpusys's
+    claim on the lead's word, before staging, and loads nothing.
