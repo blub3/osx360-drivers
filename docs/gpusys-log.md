@@ -10,6 +10,36 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 10:08 to 10:10: the dm1 stall, the lead's three questions, by reading (host only)
+
+The lead (10:08): dm1's boot of 09:58:40 (366 MiB, XDC2's drivers) stalled about a minute in, the kernel alive (the
+owner: desktop there, pointer moves); ram1's 366 MiB with XL3S's drivers ran 69 min with the logger. Read in
+gpusys/default-candidate (XenosGPU 0.0.6d15, XenosAccel 0.0.5d1) against XL3S's b23 `8903ba4` and XenosAccel `960d431`:
+
+1. **Fixed addresses.** With `XenosGPUTigerMemory` absent (dc2, dm1) XenosGPU takes no memory from Tiger's map for the
+   GPU: the heap is XenonPE's published 0x08200000 to 0x10000000 (`XenosGPU_Ring.cpp` 105 to 160: the ring at +64 KiB
+   with the 64 KiB ring, the marker, the vertices and the fences in the first 128 KiB); the second screen buffer must
+   be 0x0F800000 (the heap's top 8 MiB); the scan-out is read from the display register and must be 0x1F800000
+   (`XenosGPU.cpp` 187), Tiger's linear framebuffer 8 MiB below it; registers at 0xEC800000 and 0xED0A0000. A
+   full-screen client maps 0x1F800000 and 0x0F800000 at its attach only. None of it lies in the new bank (0x02000000
+   to 0x07E00000); the nearest is the heap, 4 MiB above its end, with OpenBIOS and the panic record between. One
+   address the firmware leaves: CP_ME_PS_EVENT_ADDR 0x01B7C002 (physical 0x01B7C000, Tiger's bank 0 in both layouts)
+   in 15 dumps at load, 0 in all 171 dumps after 100 presents and 3 at a stall: XenosGPU's start clears it, and it sets
+   it only with `XenosGPUPsEvent` (absent). VS_EVENT_ADDR and CF_EVENT_ADDR 0 in every dump (290, 311).
+2. **Against XL3S's versions:** the heap's reserved part 64 -> 128 KiB (inside the heap); the submit buffer by
+   IOMalloc 16 -> 60 KiB and a new 4 KiB handle array (kernel virtual memory, no physical address); the full-screen
+   maps at an attach (0 attaches on dc2); a fence timer. No contiguous allocation from Tiger in either (that path is
+   only behind `XenosGPUTigerMemory`). XenosAccel: one 4 KiB IOMalloc in both; 0.0.5d1 adds only log counters.
+3. **Address widths in our writes:** whole 32-bit words: CP_RB_BASE (0x0700) gets the ring's physical address
+   (`XenosGPU_Ring.cpp` 1020), CP_MEM_WRITE's address word is the address with the swap in its 2 low bits, the copy
+   destination the scan-out's address, and the scan-out at 0x1F800000 (above 256 MiB) works today. No 28-bit field and
+   no "below 256 MiB" test, but the heap's end at 0x10000000 (the screen buffer's place). The chip's own limits are not
+   in our sources.
+
+So by reading, nothing of the two kexts lies in or relies on 32 to 126 MiB. Not excluded: other drivers' DMA in the
+new bank, the map's two ranges "not available; owner unknown" (0x02000000 to 0x047FFFFF, 0x05000000 to 0x055FFFFF)
+now given to Tiger (firmware's side), and the logger's reads of kernel memory on a new layout.
+
 ## 2026-12-29, 10:01 to 10:06: the kernel side's milestones for the owner (host only)
 
 The lead (10:01): the desk is the lead's with quiet=yes; dm1 booted 09:58:40 with 366 MiB and lost SSH at 10:00:04
