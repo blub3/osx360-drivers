@@ -77,7 +77,10 @@ tool "$here/tools/host/l2-install.sh" install "$GLD" "$GLDMD5" "$PLUG" "$PLUGMD5
 if [ $DRY = 0 ]; then tail -3 "$out/install.txt" | grep -q -i 'fail\|refus' && { log "the install failed: the way back"; back; exit 1; }; fi
 XBOX_GUI_WAKE=/tmp/sw/saver-wake tool "$here/tools/host/xbox-gui.sh" restart 2>&1 | tee -a "$out/gui-on.txt" | tail -2
 server=PID
-[ $DRY = 1 ] || server=$(xbox 'ps -axwwo pid,command | awk "\$2 ~ /\/CoreGraphics.framework\/Resources\/WindowServer\$/ {print \$1}" | tail -1')
+# row 231's first try (19:20 on 12-27): the path match found a second process (1215) besides WindowServer 1042; the
+# name match of the per-scene check (below) is the one that is right: every candidate is logged, the first is taken
+[ $DRY = 1 ] || { xbox 'ps -axco pid,command | awk "\$2 == \"WindowServer\" {print \$1}"' | tr '\n' ' ' | sed 's/^/WindowServer candidates: /' | tee -a "$out/steps.txt"; echo | tee -a "$out/steps.txt"
+  server=$(xbox 'ps -axco pid,command | awk "\$2 == \"WindowServer\" {print \$1}" | head -1'); }
 dlog=/var/tmp/xenos-display.$server.log; echo "display log $dlog" | tee -a "$out/steps.txt"
 if [ $DRY = 0 ]; then
   xbox "for i in \$(jot 30); do grep -m1 'display: reuse (decision 21)' $dlog && grep -m1 'display: texlog' $dlog && exit 0; sleep 1; done; exit 1" | tee -a "$out/steps.txt" ||
