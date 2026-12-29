@@ -10,6 +10,24 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 08:37 to 08:38: row 274's run on the `dc1` boot: FAIL, S7 at 7,680 words alone
+
+The lead's word of 08:37 (the owner's "Yes, make dc1 the default and shut it down", 08:32:36; booted 08:35:59, a cache
+boot). `DC1_KIND=cache dc1-run.sh --run` from the frozen kit (`470c9786`), 08:37:41 to 08:38:31, under my claim
+(released 08:38). The lead's logger watch-34 ran, as watch-33 ran through row 258's run.
+
+- **FAIL S7 at 7,680 words:** the longest gap without a new frame 275.6 ms against the limit 242.9 (1.5 times st1's
+  161.9). Its rate 17.8 a second (st1 17.6); the batch times as st1's (submit to the wait's return, median 4,035.9
+  against 4,032.5 us; the submit call 3,010.6 against 3,006.5; 72 against 71 frames in 4.05 s).
+- **The other 20 PASS:** S1 to S6, S8 and S9 as on st1 (1 word 65.6 a second and 15.1 ms, 4,096 words 63.3 and
+  30.7 ms; 1000 of 1000 at each size, 0 lost, 0 refusals, 0 stall lines, 0 hangs; health PASS; the same pids); S10
+  the keys from the registry (the nine true, the watchdog 25000, `XenosGPUSubmitWords` 7680 and
+  `XenosGPUSubmitWordsFullScreen` 15360); S11 the rate at rest 66.8 a second; S12 0 full-screen attaches.
+- **What it shows and what not:** the longest gap at 7,680 words on record is 161.9 ms (st1), 243.9 ms (the h13
+  control of 12-28, an older kernel) and 275.6 ms (dc1), one run each. My limit came from st1's single sample.
+  Whether dc1's keys (the 64 KiB ring is the one that touches submission) or the spread between runs make the
+  difference is not known; repeated sizes readings on dc1 and on a boot with st1's keys would show it.
+
 ## 2026-12-29, 08:13 to 08:29: the candidate's entry `dc1`: XDC1.MKE built, row 274, Tiger's check PASSED
 
 The lead's order of 08:13 (my proposal taken as the plan; decision 116, then decision 117 at 08:17), on the new branch
@@ -2559,9 +2577,9 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 12-29).
 
-1. **Row 274 (`dc1`):** step 1 PASSED. The lead stages `dc1` (`DC1.ELF`, `XDC1.MKE` `2ae80195`); the restart into
-   it is the owner's word through the lead. FIRST on that boot, under my claim: `DC1_KIND=<prediction> bash
-   gpu-work/gpusys-dc1-frozen/XenosGPU/test/dc1-run.sh --run` (`470c9786`), S1 to S12. The play and row 273 come after.
+1. **Row 274 (`dc1`): "dc1 run: FAIL"** on S7 at 7,680 words alone (275.6 ms against 242.9). What follows is the
+   lead's: whether the gap's spread is read again (repeated sizes readings on dc1 and with st1's keys) before the
+   candidate goes on.
 2. **The default candidate's later steps** (`docs/gpusys-default-candidate.md`): what a default carries is asked of the
    owner after the play on `dc1` (decision 117).
 3. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
