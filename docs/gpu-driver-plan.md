@@ -133,6 +133,26 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 09:24 to 09:27: row 282, the native cgame by decision 121 (option 3); option 2's question
+
+- tools/gpu/q3-picture-compare.py: compares two records' captures 20, 50, 80, as a whole or outside a box, and reports
+  the places and the largest channel difference outside. On row 275's records it gives:
+  - picture 20 equal;
+  - picture 50: 1,458 pixels differ, all inside the head's box 285,420 60x60;
+  - picture 80: 1,631 inside the box and 30 outside, each by exactly 1 in one channel (at x 378 to 579, y 370 to 458,
+    the view weapon).
+- Row 282 for dc2: A (the qvm), B1 and B2 (native). The criteria:
+  - C3: B1 equals B2 byte for byte;
+  - C4: A equals B1 outside the box;
+  - void only without the three result lines.
+  Frozen gpu-work/frozen/d282, dry run 0 ssh calls. Row 275's data predict that C4 is not met. Inferred: the qvm's
+  doubles are 4-byte floats, so the weapon rounds one step apart; that would also defeat option 2's equality by
+  construction. The lead chooses before naming the row.
+- Option 2's file, from the tree listing only (nothing fetched): code/game/bg_lib.c at dbe4ddb1, 39,177 bytes, blob
+  bf1ac1e9060aa88411bd2fb6ae5012a2099e01ec.
+- Next step (09:27): row 282 on dc2 when the lead names it; row 277 on the owner's words; the z on the late refusal line
+  (host only).
+
 ### 2026-12-29 09:25 to 09:24: row 278's hitch placed (host only, from the record)
 
 The owner saw "one brief moment where it hang". From gpu-work/play-1229-0903's GLD log, on the GLD's clock:
