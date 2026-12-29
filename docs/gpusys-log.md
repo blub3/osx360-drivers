@@ -10,6 +10,37 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 08:13 to 08:29: the candidate's entry `dc1`: XDC1.MKE built, row 274, Tiger's check PASSED
+
+The lead's order of 08:13 (my proposal taken as the plan; decision 116, then decision 117 at 08:17), on the new branch
+`gpusys/default-candidate` from main `90a9960f`.
+
+- **XDC1.MKE `2ae801956421a1fcc69f4f10516b6787`, 646,080 bytes** (`dc1-build.sh 25000`, commit `4a154061`): XST1.MKE's
+  content with only XenosGPU's Info.plist changed (`3eca84a2`): `XenosGPUFullScreenTest`, `XenosGPUFullScreenUser`,
+  `XenosGPURing64K` and `XenosGPUSubmitWordsFullScreenOnly` true, `XenosGPUFullScreenWatchdogMS` 25000. Built from
+  XH13.MKE as XST1 was: `repack_kext.py` appends the new payload and leaves the old one as dead bytes, so a repack of
+  XST1 came out at 783,520 bytes. Repack reproducible; entry by entry against XST1 only XenosGPU's plist differs; Tiger's
+  mkextunpack on the G5: 20 files, only `XenosGPU.kext/Contents/Info.plist` differs. Decision 34: XFO11's XenosGPU
+  personality has the same four full-screen keys, all true; the other differences are CFBundleVersion (0.0.6d11 ->
+  0.0.6d15) and the watchdog key (none there, so 3000).
+- **The watchdog's value:** first built at 10000 (decision 116; `1d9588d6`, 08:16), rebuilt at 25000 after decision 117
+  (08:26 note to the lead; the 10000 build kept aside as `xdc1-w10000`, not for the stick). My proposal's cap of
+  20,000 came from decision 114's bound for `fshold`, not from the code: the kernel clamps to 500..30,000, the ticks are
+  ms x 50,000 in 32 bits (1.25e9 for 25,000) and the compare is signed (good to 42.9 s).
+- **Scripts** (`XenosGPU/test/`): `dc1-build.sh WATCHDOG_MS`, `dc1-tiger-check.sh` (from st1's; T3: exactly one
+  differing file, the executables `af75aaad` in both, the ten added lines with the watchdog, none removed) and
+  `dc1-run.sh` (st1's reading word for word, judged against row 258's numbers, plus S10 the keys from the registry,
+  S11 the desktop's rate at rest over 20 s, at least 49.5 a second, and S12 no full-screen attach). The source shows
+  that the timer's present counts a frame on every tick with the ring drained (`presentDesktop`), so the count grows at
+  rest, and that `XenosGPUFullScreenAttaches` is published at 0 from the start. Dry runs behind rebuilt strict fakes
+  (the scratchpad was cleared by this computer's restart): the Tiger check PASS on the good case and FAIL or STOP on 13
+  faults, the run PASS and FAIL or STOP on 21; no unexpected call, no real ssh. Two faults of my own were found by
+  them: S11's threshold was doubled, and the rate printed with a decimal comma in this computer's locale.
+- **Queue row 274** written at 08:27, before any run.
+- **Step 1 PASSED 08:28:06 to 08:28:28**, "dc1 tiger check: PASS", T1 to T7, under my claim on the st1 boot of 08:05:11
+  (released 08:28): one differing file, the plist; `kextload -n -t` and the link check valid; the no-load link exit 0
+  with 34 loaded kexts given, 0 error lines.
+
 ## 2026-12-29, 08:08: row 258 (XenosGPU 0.0.6d15 on `st1`) PASSED; the default candidate proposed
 
 - **Row 258** ran 08:08:27 to 08:08:56 (29 s) under my claim, on the st1 boot of 08:05:11. It was a cache boot as
@@ -2526,12 +2557,13 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Main is `c664f268` (merged into my branches 12-29). XenosAccel 0.0.5d1 has been in main since 01045e1.
+Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 12-29).
 
-1. **Row 258 PASSED** (08:08 on 12-29). The merge of gpusys/stall-moving-ring `29ac32b5` (0.0.6d15) is the owner's
-   question. Its second restart (back from `st1`) is the lead's and the owner's.
-2. **The default candidate** (`docs/gpusys-default-candidate.md`): waiting for the lead's word to build. gpu's map-load
-   numbers give the watchdog's time. The full screen in a default needs the owner's own words.
+1. **Row 274 (`dc1`):** step 1 PASSED. The lead stages `dc1` (`DC1.ELF`, `XDC1.MKE` `2ae80195`); the restart into
+   it is the owner's word through the lead. FIRST on that boot, under my claim: `DC1_KIND=<prediction> bash
+   gpu-work/gpusys-dc1-frozen/XenosGPU/test/dc1-run.sh --run` (`470c9786`), S1 to S12. The play and row 273 come after.
+2. **The default candidate's later steps** (`docs/gpusys-default-candidate.md`): what a default carries is asked of the
+   owner after the play on `dc1` (decision 117).
 3. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 4. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type

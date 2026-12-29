@@ -44,6 +44,9 @@ Read from the G5's unpacked XL3S (`~/osx360-build/gpusys/h13/u-XL3S/`).
 - **The watchdog's time N:**
   - The kernel clamps it to 500 to 30,000 ms (`XenosFullScreen.h` 32 to 49) and reads it at each attach.
   - My rule: twice the longest no-frame gap of the measured loads, rounded up to a whole second, at most 20,000 (decision 114's bound).
+  - Decided otherwise (decision 117, 08:17 on 12-29): 25,000 for `dc1`, from gpu's numbers (the longest gap in a load while
+    attached on record 19.72 s). The 20,000 had no reason in the code, only decision 114's bound for `fshold`; the kernel
+    clamps to 500..30,000 and its arithmetic holds to 42.9 s.
   - The cost: a client that hangs whole holds the screen for N ms instead of 3,000. A crash or an exit still ends it at once.
   - Not known: the longest load. gpu sends the numbers.
 - **The present priority (`XenosGPUPresentPriority`, 2 in XPP2) stays off here.**
