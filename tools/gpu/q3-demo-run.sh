@@ -36,6 +36,9 @@ GS=${Q3_DEMO_GPU_SAMPLE:-0}; case $GS in 0|1) ;; *) echo "Q3_DEMO_GPU_SAMPLE 0 o
 # the result copied here as sample.txt and /tmp/qp removed. sample stops the game briefly at each sample, so the round's own
 # speed numbers do not count; the stacks say where the game thread's time goes.
 PROF=${Q3_DEMO_PROFILE:-0}; case $PROF in 0|[2-5][0-9]|60) ;; *) echo "Q3_DEMO_PROFILE 0 or 20 to 60"; exit 2;; esac
+# Q3_DEMO_PROFILE_FROM=attach (2026-12-29, after row 273): the N s count from the kernel's "full screen test attached" line
+# (q3-profile.sh's second word); its time is printed as "seen". Default start: from Quake3's pid, as before.
+PFROM=${Q3_DEMO_PROFILE_FROM:-start}; case $PFROM in start|attach) ;; *) echo "Q3_DEMO_PROFILE_FROM start or attach"; exit 2;; esac
 XG=osx360-build/gpusys/r64t2/xenos-gpu; XGMD5=6ac90631268025295f352e4197119b67
 FP=osx360-build/gpusys/fo11/tools/fs-props; FPMD5=00463bb14df774d866d32faa9da6d800
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "the desk is not held by gpu; nothing done"; exit 1; }
@@ -188,13 +191,13 @@ if [ $GS = 1 ]; then
   xbox "cd /tmp/gs && (nohup sh sample.sh > /dev/null 2>&1 < /dev/null &); sleep 2; echo sampler pid \$(cat pid 2>/dev/null), samples \$(wc -l < samples.txt 2>/dev/null)" | tee -a "$out/check.txt"
 fi
 if [ $PROF != 0 ]; then
-  log "3c) the sample watcher (q3-profile.sh): Quake3's pid, then $PROF s, then sample 10 s at 10 ms"
+  log "3c) the sample watcher (q3-profile.sh): Quake3's pid$( [ $PFROM = attach ] && echo ", the kernel's attach line"), then $PROF s, then sample 10 s at 10 ms"
   PMD5=$(md5sum "$here/q3-profile.sh" | cut -c1-32)
   xbox "sudo rm -rf /tmp/qp; mkdir -p /tmp/qp && echo qp folder" | tee -a "$out/check.txt"
   if [ $DRY = 1 ]; then echo "DRY copy q3-profile.sh to xbox:/tmp/qp/profile.sh ($PMD5)"; else
     (set -o pipefail; timeout 60 ssh $S xbox "cat > /tmp/qp/profile.sh && chmod 755 /tmp/qp/profile.sh && [ \$(md5 -q /tmp/qp/profile.sh) = $PMD5 ]") < "$here/q3-profile.sh" || { log "the watcher's copy failed or its md5 differs: stopped"; xbox "sudo rm -rf /tmp/qp"; exit 1; }
   fi
-  xbox "cd /tmp/qp && (nohup sh profile.sh $PROF > /dev/null 2>&1 < /dev/null &); sleep 1; echo watcher started" | tee -a "$out/check.txt"
+  xbox "cd /tmp/qp && (nohup sh profile.sh $PROF $PFROM > /dev/null 2>&1 < /dev/null &); sleep 1; echo watcher started" | tee -a "$out/check.txt"
 fi
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
@@ -206,7 +209,7 @@ if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AF
 else Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
 if [ $PROF != 0 ]; then
   log "4p) the sample copied here; /tmp/qp removed"
-  xbox "cd /tmp/qp; i=0; while [ \$i -lt 90 ]; do i=\$((i + 1)); [ \$(wc -l < at 2>/dev/null || echo 0) -ge 2 ] && break; grep -q Quake3 at 2>/dev/null && break; sleep 1; done; echo sample pid \$(cat pid 2>/dev/null), at \$(cat at 2>/dev/null | tr '\\n' ' '), lines \$(wc -l < sample.txt 2>/dev/null); tail -2 out 2>/dev/null" | tee -a "$out/check.txt"
+  xbox "cd /tmp/qp; i=0; while [ \$i -lt 90 ]; do i=\$((i + 1)); [ \$(wc -l < at 2>/dev/null || echo 0) -ge 2 ] && break; grep -q Quake3 at 2>/dev/null && break; sleep 1; done; echo sample pid \$(cat pid 2>/dev/null), seen \$(cat seen 2>/dev/null || echo -), at \$(cat at 2>/dev/null | tr '\\n' ' '), lines \$(wc -l < sample.txt 2>/dev/null); tail -2 out 2>/dev/null" | tee -a "$out/check.txt"
   if [ $DRY = 1 ]; then echo "DRY copy xbox:/tmp/qp/sample.txt"; : > "$out/sample.txt"; else timeout 60 ssh $S -n xbox "sudo cat /tmp/qp/sample.txt" > "$out/sample.txt"; fi
   xbox "sudo rm -rf /tmp/qp; ls -d /tmp/qp 2>&1 | grep -c 'No such' | sed 's/^/sample folder removed: /'" | tee -a "$out/check.txt"
 fi
