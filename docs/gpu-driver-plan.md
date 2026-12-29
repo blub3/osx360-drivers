@@ -133,6 +133,24 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 20:45 to 21:45: today's full checks all passed; GLD r56c (`probe N`) built on the VM
+
+- **The G5's full checks (decision 129 (2)), all make-gld exit 0, 0 FAIL, each AppG the side build's md5:**
+  r55am 20:31:09 (46 PASS, `73c275bc`), r55pm 20:31:53 (46, `9729111a`), r55qm 21:10:58 (46, `988746d3`), r55cm
+  21:13:05 (47, `1a9aedb0`), r56bm 21:38:03 (48, `ac001c2d`). So rows 299 to 302 and 304 to 312 count (row 303 ran
+  main's GLD); row 309's result, the Xbox's stop in map 4, stands as recorded.
+- **GLD r56c** (branch `gpu/overlap-probe`, `dc01dd0a`; on `gpu/build-quick`): conf `probe N`, 0 to 8, default 0, a
+  test word for decision 135 (4). Right after each frame handed to the presenter, N batches of 16 type-2 filler words
+  from their own 4 KiB, so each submission meets the ring still fetching the frame's last part; with `inflight 1` the
+  overlap alone, with `inflight 2` together with two frames in flight (`docs/gpu-inflight-design.md`, "The probe").
+  On this computer test-app-conf PASS, 9,137,954 checks (6 new; a bound broken to 9 fails it). The VM's side build
+  (order gpu-r56c, emulated): exit 0 in 616 s, 45 PASS, 0 FAIL, test-raster not run; AppG `4e97d61c`, App
+  `dcf645b4`, direct `88f3b1a6` (r56b's); no new warning. The G5's full check of it is still open. No row before
+  gpusys's row 313.
+
+Next step: after row 313, a demo row of r56c with `probe` in two arms (`inflight 1` and `inflight 2`), its criteria
+written before, on the lead's order; the G5's full check of r56c before it counts.
+
 ### 2026-12-29 15:39 to 20:45: r56b on `dc2`, 49 maps whole (rows 310 and 312); the settings file's copy made durable
 
 State: `dc2` (the owner's restart of 15:39:41 after row 309's stop), three processors, GLD r56b (AppG side build
