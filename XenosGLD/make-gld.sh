@@ -251,6 +251,9 @@ TEST_RASTER_THREAD=1 TEST_RECORD="$out/t/record-3t.bin" "$out/t/test-gld-app"   
 TEST_RASTER_THREAD=2 TEST_RECORD="$out/t/record-3p.bin" "$out/t/test-gld-app"   # r48c: and with `raster pipeline`
 TEST_RASTER_THREAD=3 TEST_RECORD="$out/t/record-3q.bin" "$out/t/test-gld-app"   # r48f: and with `raster pair`
 TEST_RASTER_THREAD=3 TEST_QUEUE_SAME=1 TEST_RECORD="$out/t/record-3s.bin" "$out/t/test-gld-app"   # r51a: and with `queue same`
+# r55a: xenos_same_words (queue same's compare) gives memcmp's == 0 answer; the timing line is printed, not judged
+gcc $sdk -std=c99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-same-words" "$src/test/test-same-words.c"
+"$out/t/test-same-words" 2000000
 # r46s: a recorded frame (test-gld-app's record 3) played again by raster-replay: every answer and the end's counts the same
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/XenosGPU/src" -I "$1/tools/gpu" -o "$out/t/raster-replay" \
   "$1/tools/gpu/raster-replay.c" "$src/src/xenos_raster.c" "$src/src/xenos_raster_queue.c" "$src/src/xenos_texture.c" "$src/src/xenos_texture_place.c" "$src/src/xenos_fragment.c" \
