@@ -133,6 +133,30 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 15:05 to 15:30: the soak of r56b (row 309) stopped by the Xbox's loss in map 4; the test-free build switch
+
+- **Row 309** (12 scripted live maps planned on one claim, r56b with `inflight 2`, by the owner's standing word of
+  14:06:38):
+  - Maps 1 to 3 were whole: R 35.10, 36.10 and 35.64. With rows 307 and 308 that is five maps from 34.97 to 36.10.
+  - **Map 4:** the game started at 15:23:10. By 15:23:49 at the latest (its ssh keepalive, 15 s x 3) the Xbox was
+    off the network, inside the map's load. No ping at 15:25:08. Panic or hang is not known: nobody saw the screen.
+  - The runner stopped and released. Nothing of map 4 was read and nothing was put back: q3config and /tmp/q3 are as
+    the game left them.
+  - No restart by gpu (rule 12). gpusys's night on this boot (18:00) cannot start without the owner.
+- **What it does not say:** whether r56b's two frames in flight are the cause.
+  - This boot had run five r56b maps and two r56b demo rounds before.
+  - A lost network on a three-processor boot is also the picture of the processor hang (rule 12), which dm1 has not
+    shown so far.
+  - The system.log kernel lines from 15:22:50 on, read after the restart, are the first evidence.
+- **MAKE_GLD_TESTS=none** (gpu/build-quick 545e8264, decision 132): make-gld.sh builds the products and tools with
+  unchanged command lines and builds and runs no test. On the Leopard VM (order gpu-quick1) it built in 129 s, against
+  1,326 s with the tests. App 569336c9, AppG ac001c2d and direct 88f3b1a6 are equal to r56b's G5 side build.
+- Next step (15:30):
+  - After the owner's restart: q3config compared with the copy (29bfdef8) and put back; /tmp/q3 checked; system.log
+    read for map 4's kernel lines.
+  - Then the decision whether r56b goes on.
+  - The full checks run on the G5 meanwhile.
+
 ### 2026-12-29 14:02 to 15:02: GLD r56b, two frames in flight (conf `inflight 2`): 1.197 times in live play (rows 306 to 308)
 
 - **What bounded R after today's gains** (row 304's times and row 305's sample):
