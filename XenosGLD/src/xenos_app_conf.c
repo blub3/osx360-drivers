@@ -29,7 +29,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->depthFree = 0; out->census = 0; out->record = 0; out->fullScreen = 0; out->presentThread = 0; out->rasterThread = 0; out->queueSame = 0; out->hideWindow = 0; out->beginDraw = 0; out->depthPart = 0; out->sharedStreams = 0; out->acceleratedBit = 0; out->fsFormatBit = 0; out->fsDrop = 0; out->fsDropCap = 0; out->splitWords = 0; out->background = 0; out->mipmaps = 0; out->lodGpu = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1; out->count = 0; out->submitKernel = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->depthFree = 0; out->fsHoldMs = 0; out->fsHoldMost = 20; out->census = 0; out->record = 0; out->fullScreen = 0; out->presentThread = 0; out->rasterThread = 0; out->queueSame = 0; out->hideWindow = 0; out->beginDraw = 0; out->depthPart = 0; out->sharedStreams = 0; out->acceleratedBit = 0; out->fsFormatBit = 0; out->fsDrop = 0; out->fsDropCap = 0; out->splitWords = 0; out->background = 0; out->mipmaps = 0; out->lodGpu = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1; out->count = 0; out->submitKernel = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -79,6 +79,15 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       if (!strcmp(value, "on")) { out->fsDrop = 1; out->fsDropCap = 0; }
       else if (!strcmp(value, "off")) { out->fsDrop = 0; out->fsDropCap = 0; }
       else if (number(value, &cap) && cap >= 1000 && cap <= 15360) { out->fsDrop = 1; out->fsDropCap = cap; }
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "fshold")) {               /* r54 (decision 114): the last picture shown again after N ms without a present */
+      uint32_t ms = 0;
+      if (!strcmp(value, "off")) out->fsHoldMs = 0;
+      else if (number(value, &ms) && ms >= 250 && ms <= 2500) out->fsHoldMs = ms;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "fsholdmax")) {            /* r54: the bound of one hold, in seconds */
+      uint32_t t = 0;
+      if (number(value, &t) && t >= 1 && t <= 60) out->fsHoldMost = t;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "fsformat")) {             /* r50i: one candidate full-screen bit (0x1 to 0x80000000) or off */
       if (!strcmp(value, "off")) out->fsFormatBit = 0;

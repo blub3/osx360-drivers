@@ -88,6 +88,72 @@ int main(void) {
     CHECK(state == 1);
     CHECK(f.statusCalls == 11);                        /* Apple frames 300 to 310 while attached, none after the end */
   }
+  /* r54 (decision 114 (f)): the hold against a simulated clock: N 1000 ms, T 20 s */
+  {
+    XafHold h = {0, 0, 0, 0, 0, 0};
+    uint32_t now = 0xFFF00000u, n, presents = 0, firstAt = 0, lastAt = 0, count = 0, ms = 0, ended = 0, t, boundAt = 0;
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, now) == XAF_HOLD_NONE);     /* no picture yet */
+    for (n = 0; n < 40; n++) { now += 50000; CHECK(xenos_app_fs_hold_game(&h, now, &count, &ms) == 0); }   /* 20 fps, 2 s */
+    CHECK(xenos_app_fs_hold_next(&h, 0, 20, 1, 0, now + 5000000u) == XAF_HOLD_NONE);   /* off */
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 0, 0, now + 5000000u) == XAF_HOLD_NONE);   /* not attached */
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, -1, 0, now + 5000000u) == XAF_HOLD_NONE);  /* given up */
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 1, now + 5000000u) == XAF_HOLD_NONE);   /* the game is closing */
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, now + 999999u) == XAF_HOLD_NONE);
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, now + 1000000u) == XAF_HOLD_PRESENT);
+    /* the game stops presenting (its load, the clock crosses its wrap); the presenter wakes every 250 ms for 30 s */
+    t = now;
+    for (n = 1; n <= 120; n++) {
+      const int what = xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, t + n * 250000u);
+      if (what == XAF_HOLD_PRESENT) { xenos_app_fs_hold_did(&h, t + n * 250000u); presents++; if (!firstAt) firstAt = n * 250; lastAt = n * 250; }
+      if (what == XAF_HOLD_BOUND) { CHECK(!boundAt); boundAt = n * 250; ended = xenos_app_fs_hold_end(&h, XAF_HOLD_ENDED_BOUND, t + n * 250000u, &count, &ms); }
+    }
+    CHECK(firstAt == 1000);                            /* the first hold after N ms without a present */
+    CHECK(presents == 20);                             /* every 1,000 ms from 1 s to 20 s */
+    CHECK(lastAt == 20000);
+    CHECK(boundAt == 21000);                           /* T s after the hold's first present */
+    CHECK(ended == 1 && count == 20 && ms == 21000);   /* the log line: 20 presents, 21 s since the game's present */
+    CHECK(lastAt + 3000 < 30000);                      /* the watchdog ends it 3 s after the last present (23 s) */
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, t + 60000000u) == XAF_HOLD_NONE);   /* no second hold after the bound */
+    /* the game presents again: the bound is lifted, no line (no hold ran), and a later stop holds again */
+    CHECK(xenos_app_fs_hold_game(&h, t + 30000000u, &count, &ms) == 0);
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, t + 31000000u) == XAF_HOLD_PRESENT);
+    xenos_app_fs_hold_did(&h, t + 31000000u);
+    xenos_app_fs_hold_did(&h, t + 32000000u);
+    /* (c) the game presents during a hold: it ends at once, one line with its 2 presents and 2.5 s */
+    CHECK(xenos_app_fs_hold_game(&h, t + 32500000u, &count, &ms) == 1 && count == 2 && ms == 2500);
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, t + 32600000u) == XAF_HOLD_NONE);   /* the game's present counts */
+    /* (c) the attach ends during a hold: one line; no hold after it, attached again or not, until the game presents */
+    xenos_app_fs_hold_did(&h, t + 33500000u);
+    CHECK(xenos_app_fs_hold_end(&h, XAF_HOLD_ENDED_ATTACH, t + 34000000u, &count, &ms) == 1 && count == 1 && ms == 1500);
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 0, 0, t + 40000000u) == XAF_HOLD_NONE);
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, t + 40000000u) == XAF_HOLD_NONE);   /* attached again, no picture */
+    CHECK(xenos_app_fs_hold_game(&h, t + 41000000u, &count, &ms) == 0);
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, t + 42000000u) == XAF_HOLD_PRESENT);
+    /* (c) the game's end: no line without a hold, no hold after it */
+    CHECK(xenos_app_fs_hold_end(&h, XAF_HOLD_ENDED_CLOSE, t + 41500000u, &count, &ms) == 0);
+    CHECK(xenos_app_fs_hold_next(&h, 1000, 20, 1, 0, t + 50000000u) == XAF_HOLD_NONE);
+    /* the shortest and longest settings: N 250 ms, T 1 s: presents at 250, 500, 750 and 1,000 ms, the bound 1 s after
+       the first, at 1,250 ms; N 2500 ms, T 60 s: 24 presents, the bound at 62.5 s */
+    {
+      XafHold g = {0, 0, 0, 0, 0, 0};
+      uint32_t base = 1000, p = 0, b = 0, m;
+      xenos_app_fs_hold_game(&g, base, NULL, NULL);
+      for (m = 1; m <= 2000 && !b; m++) {
+        const int what = xenos_app_fs_hold_next(&g, 250, 1, 1, 0, base + m * 1000u);
+        if (what == XAF_HOLD_PRESENT) { xenos_app_fs_hold_did(&g, base + m * 1000u); p++; }
+        if (what == XAF_HOLD_BOUND) b = m;
+      }
+      CHECK(p == 4 && b == 1250);
+      xenos_app_fs_hold_game(&g, 10000000u, NULL, NULL);
+      p = b = 0;
+      for (m = 1; m <= 100000 && !b; m++) {
+        const int what = xenos_app_fs_hold_next(&g, 2500, 60, 1, 0, 10000000u + m * 1000u);
+        if (what == XAF_HOLD_PRESENT) { xenos_app_fs_hold_did(&g, 10000000u + m * 1000u); p++; }
+        if (what == XAF_HOLD_BOUND) b = m;
+      }
+      CHECK(p == 24 && b == 62500);
+    }
+  }
   printf("test-app-fs: %s (%d checks, %d failures)\n", failures ? "FAIL" : "PASS", checks, failures);
   return failures != 0;
 }

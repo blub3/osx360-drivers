@@ -321,6 +321,22 @@ int main(void) {
          "r53: fsdrop on", (long)c.fsDrop, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 4000\n", P, &c) == XAC_OK && c.fsDrop == 1 && c.fsDropCap == 4000,
          "r53: fsdrop 4000", (long)c.fsDropCap, 4000);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.fsHoldMs == 0 && c.fsHoldMost == 20,
+         "r54: fshold off by default, its bound 20 s", (long)c.fsHoldMs, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfshold 1000\n", P, &c) == XAC_OK && c.fsHoldMs == 1000 && c.fsHoldMost == 20,
+         "r54: fshold 1000", (long)c.fsHoldMs, 1000);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfshold 1000\nfshold off\n", P, &c) == XAC_OK && c.fsHoldMs == 0,
+         "r54: fshold off", (long)c.fsHoldMs, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfshold 249\n", P, &c) == XAC_BAD_LINE,
+         "r54: fshold 249 refused", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfshold 2501\n", P, &c) == XAC_BAD_LINE,
+         "r54: fshold 2501 refused (the watchdog is 3000 ms)", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsholdmax 5\n", P, &c) == XAC_OK && c.fsHoldMost == 5,
+         "r54: fsholdmax 5", (long)c.fsHoldMost, 5);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsholdmax 0\n", P, &c) == XAC_BAD_LINE,
+         "r54: fsholdmax 0 refused", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsholdmax 61\n", P, &c) == XAC_BAD_LINE,
+         "r54: fsholdmax 61 refused", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 999\n", P, &c) == XAC_BAD_LINE,
          "r53: fsdrop 999 refused", (long)c.fsDropCap, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 15361\n", P, &c) == XAC_BAD_LINE,

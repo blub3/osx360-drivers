@@ -93,6 +93,9 @@ typedef struct {
   int fsDrop;                        /* r53: "fsdrop on|off|N" (default off): dropped frames count toward `fullscreen N` and the attach
                                         may come on one; N (1000 to 15360) also caps the words at N while not attached (a test aid) */
   uint32_t fsDropCap;                /* r53: that N, 0 for none */
+  uint32_t fsHoldMs;                 /* r54 (decision 114, row 270): "fshold off|N" (default off; N 250 to 2500 ms): attached, the
+                                        presenter shows the last presented picture again when nothing was presented for N ms */
+  uint32_t fsHoldMost;               /* r54: "fsholdmax T" (1 to 60 s, default 20): a hold presents again for at most T s in a row */
   uint32_t fsFormatBit;              /* r50i: "fsformat 0xBIT|off" (default off; one bit, 0x1 to 0x80000000): AGL_FULLSCREEN (54) dropped
                                         from the chooser's list (Apple's renderer finds no format with it, row 220) and this bit ORed
                                         into the renderer's and the formats' flags (the full-screen bit search, row 227) */
