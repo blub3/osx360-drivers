@@ -10,6 +10,32 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 10:39 to 10:42: row 281 PASSED (the GPU reading with 366 MiB, dm1's second start)
+
+Branch gpusys/default-candidate `5c0bcd00`, the frozen kit `gpu-work/gpusys-dm1-frozen2/` (`9e4b2799`), XDC2's drivers
+(XenosGPU 0.0.6d15, XenosAccel 0.0.5d1), dm1's second start (booted 10:09:47, 366 MiB, three processors, a cache boot;
+the stick's default dc2). Claimed 10:39 after firmware's release of row 279, run 10:39:50 to 10:41:19, released 10:41.
+"dm1 run: PASS", D1 to D13, 0 FAIL lines; record `gpu-work/gpusys-dm1-run/` (never committed).
+
+| Size | dm1: the longest gaps, five runs (ms) | dm1: rates (a second) | dc2, row 280 (gaps; rates) |
+| --- | --- | --- | --- |
+| 1 word | 15.2, 15.1, 17.2, 17.2, 15.1 | 64.6 to 65.4 | max 17.2 |
+| 4,096 words | 16.4, 16.5, 16.5, 16.5, 16.5 | 64.5 to 65.2 | max 30.6 |
+| 7,680 words | 144.9, 195.3, 81.2, 129.8, 128.9 (median 129.8) | 31.4 to 34.9 | 246.5, 177.6, 258.4, 161.5, 210.1 (median 210.1); 18.3 to 20.6 |
+
+- Limits (1.5 times dc2's): median 315.15, maximum 387.60, controls 25.80 and 45.90: all met.
+- 5,000 of 5,000 accepted and completed at each size, lost 0; no stall line, no refusal; the rest rate 66.8 a second;
+  0 full-screen attaches; the accel values equal to 12-15's; HEALTH PASS (crash logs 22, not compared with a count
+  before); the same desktop by pid.
+- D13: the platform publishes XenosGPUHeapBase 136,314,880 and XenosGPUHeapSize 132,120,576; 0 "overlaps Tiger's memory"
+  lines; XenosGPUTigerMemory absent; XenosGPU's heap 120,704 KiB, all free, 0 allocations (the ring at 0x08200000, the
+  screen buffer at 0x0F800000), as on dc1 and dc2.
+- Reported, not judged: at 7,680 words dm1 is faster than dc2 (rates about 1.7 times, gaps about 0.6 times). Why is not
+  known; more of Tiger's memory for the client (less paging) is a guess, and vm_stat's pageouts during the runs would
+  show it. One run on each boot.
+- Not covered: no full-screen client and no level 2 on this boot; the stall of dm1's first start (inside the lead's
+  logger's start) is not touched by this row.
+
 ## 2026-12-29, 10:22 to 10:25: row 281's script corrected before its run (host only)
 
 The lead (10:22): dm1's second start runs since 10:09:47 without the lead's logger; the stick's default is dc2 again
