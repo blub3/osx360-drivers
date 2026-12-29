@@ -10,6 +10,26 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 09:14 to 09:15: XDC2's header against Tiger's kernel checks, in numbers
+
+The lead's question after firmware's reading (the firmware takes the length from the header and checks nothing). Read
+in xnu-792.24.17's public source (the built-in browser, nothing saved): `libsa/catalogue.cpp`
+`extractExtensionsFromArchive` line 958 (magic, signature), line 966 (the header's length equal to the memory-map
+entry's), lines 974 to 979 (adler32 from `&mkext_data->version` to `mkext_data + length`); `libsa/libsa/mkext.h` 31 to
+36 (version at byte 16); `libsa/mkext.c` 42 to 64 (adler32 with s1 1, s2 0, NMAX 5000, BASE 65521).
+`XenosGPU/test/mkext-header-check.py` (`b27c15ef`) runs that loop as written:
+
+| Archive | File and header length | Header adler32 | The kernel's over [16, length) |
+| --- | --- | --- | --- |
+| XDC1.MKE (booted 08:35:59) | 646,080 = 646,080 | 0x3ce09127 | 0x3ce09127 |
+| XDC2.MKE (compacted) | 512,512 = 512,512 | 0xd85ea3d7 | 0xd85ea3d7 |
+| XDC2 appended (`56256cb6`) | 676,896 = 676,896 | 0x9abfa2b3 | 0x9abfa2b3 |
+
+XST1, XAK1 and XL3S pass the same way; every payload lies inside the length in all six. A byte flipped where no row
+points in XDC1 changes the kernel's sum (the dead payload is covered), and a length 32 bytes short fails.
+**XDC2.MKE is the compacted one** (`4b0ddf8b`, 512,512 bytes): its layout is `make-mkext.py`'s, the layout of XL3S
+and so of every default boot, and it holds no bytes nothing reads; the appended one passes too and is kept.
+
 ## 2026-12-29, 09:04 to 09:08: decision 119's orders: the archive without dead bytes, XDC2 built, five against five
 
 - **(2) The size.** `repack_kext.py` (the lead's, unchanged) appends and leaves the old payloads. My
