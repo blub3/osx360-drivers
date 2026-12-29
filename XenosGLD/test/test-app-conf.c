@@ -104,6 +104,18 @@ int main(void) {
          "r56: inflight 2", (long)c.inflight, 2);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ninflight 3\n", P, &c) == XAC_BAD_LINE,
          "r56: inflight 3 is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.probe == 0,
+         "r56c: probe 0 by default", (long)c.probe, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nprobe 4\n", P, &c) == XAC_OK && c.probe == 4,
+         "r56c: probe 4", (long)c.probe, 4);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nprobe 8\n", P, &c) == XAC_OK && c.probe == 8,
+         "r56c: probe 8", (long)c.probe, 8);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nprobe 9\n", P, &c) == XAC_BAD_LINE,
+         "r56c: probe 9 is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nprobe 10\n", P, &c) == XAC_BAD_LINE,
+         "r56c: probe 10 is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nprobe on\n", P, &c) == XAC_BAD_LINE,
+         "r56c: probe on is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.times == 0,
          "r40: times off by default", (long)c.times, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntimes on\n", P, &c) == XAC_OK && c.times == 1,

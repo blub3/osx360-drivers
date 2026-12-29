@@ -65,3 +65,19 @@ The demo round on the Xbox (B r55c, D r56b with `inflight 1`, I and I2 with `inf
 - Pictures 20, 50 and 80 byte-equal to r55c.
 - At least 1.03 times r55c in the same round.
 - The note "app inflight" counts the frames in flight and the drains by kind.
+
+## The probe (r56c, conf `probe N`, decision 135 (4)): forcing the overlap in a demo
+
+Row 309 stopped the Xbox on `dm1`. On that boot the kernel's per-attach drain line counted submissions that met a ring the
+command processor had not yet fetched to its end: 5 in 4 of 7 attaches with two frames in flight. On `dc2` the count was 2 in
+49 maps, without a stop. Whole maps are a weak test while the overlap is rare, so `probe N` makes it frequent:
+- Right after each frame is handed to the presenter, the drawing thread submits N batches of 16 type-2 filler words. Each
+  submission comes while the ring still holds the frame's last part, so the kernel's submit waits for the drained ring (its
+  `IODelay(10)` loop under the command gate, up to 100 ms, then `kIOReturnBusy`).
+- The words sit in their own 4 KiB, written once; nobody waits for their fences. The command checker passes type-2 filler.
+- With `inflight 1` this is the overlap alone; with `inflight 2` it comes together with two frames in flight. So two arms of
+  one demo row tell them apart.
+- Notes: "app probe memory" once, "app probe" (submitted, refused) every 3,000, "app probe refused" (reason, word) the first
+  four times. The kernel's counters `XenosGPUDrainWaited` and `XenosGPUDrainBusy` and its per-attach line give the waits.
+- Default 0: no conf of a play has it, and without the word the code path is the same as r56b's.
+- No row before gpusys's row 313 (decision 135). Its run needs its own criteria and the lead's order.

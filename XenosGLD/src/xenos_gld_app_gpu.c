@@ -591,6 +591,31 @@ static void presentRoom(int limit) {
   while (flight0.busy > limit) pthread_cond_wait(&presentChange, &presentLock);
   pthread_mutex_unlock(&presentLock);
 }
+/* r56c (decision 135 (4), conf `probe N`, default 0: a test word, never in a play's conf): right after a frame is handed to the
+   presenter, N batches of 16 type-2 filler words each, so each submission meets the ring still fetching the frame's last part:
+   with `inflight 1` the overlap alone, with `inflight 2` together with two frames in flight. The kernel's per-attach drain line
+   counted that overlap 5 times on dm1 before row 309's stop and 2 times in 49 maps on dc2. The words are written once into their
+   own memory and never again; nobody waits for their fences, which come in order after the frame's. The kernel's drain counters
+   (XenosGPUDrain*) and its per-attach line count the waits. */
+static XenosBuffer probeBuffer;
+static int probeState;                               /* 0 not tried, 1 there, -1 refused */
+static uint32_t probesSubmitted, probesRefused;
+enum { kProbeBytes = 4096, kProbeWords = 16 };
+static void probeSubmit(int n) {
+  uint32_t i, sequence, reason, word;
+  if (probeState == 0) {
+    probeState = xenos_alloc(&client, kProbeBytes, &probeBuffer) == KERN_SUCCESS ? 1 : -1;
+    if (probeState == 1) for (i = 0; i < kProbeWords; i++) probeBuffer.cpu[i] = 0x80000000u;   /* type 2: filler */
+    else memset(&probeBuffer, 0, sizeof probeBuffer);
+    note("app probe memory", probeState == 1, kProbeBytes);
+  }
+  if (probeState != 1) return;
+  for (i = 0; i < (uint32_t)n; i++) {
+    if (xenos_submit(&client, &probeBuffer, 0, kProbeWords, &sequence, &reason, &word) == KERN_SUCCESS) probesSubmitted++;
+    else if (++probesRefused <= 4) note("app probe refused", reason, word);
+  }
+  if (probesSubmitted % 3000 < (uint32_t)n) note("app probe", probesSubmitted, probesRefused);
+}
 static XenosBuffer workTwo;                          /* r56: the second command and vertex set */
 static int workTwoState;                             /* 0 not tried, 1 there, -1 refused */
 static uint32_t flightFrames, flightDrains[4];       /* frames drawn in flight; drained: growth, textures, more bands, the end */
@@ -871,6 +896,7 @@ static int draw(uint32_t context, XenosRaster *r) {
     presentHanded++;
     pthread_cond_broadcast(&presentChange);
     pthread_mutex_unlock(&presentLock);
+    if (conf.probe) probeSubmit(conf.probe);         /* r56c: the forced overlap (a test word), with inflight 1 or 2 */
     if (presentHanded % 300 == 0) note("app present handed", presentHanded, presentLate);
     if (flight && flightFrames % 600 == 0) {         /* r56: the frames in flight, drained for growth, textures, more bands, the end */
       const uint32_t w[5] = {flightFrames, flightDrains[0], flightDrains[1], flightDrains[2], flightDrains[3]};

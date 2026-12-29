@@ -57,6 +57,7 @@ typedef struct {
   int homogeneous;                   /* r28: "homogeneous on|off" (default off) */
   int depthFree;                     /* r53e: "depthfree on|off" (default off) */
   int inflight;                      /* r56: "inflight 1|2" (default 1): the frames handed to the presenter and not yet shown */
+  int probe;                         /* r56c: "probe N", 0 to 8 (default 0): a test word, N filler batches after each frame handed over */
   int mipmaps;                       /* r39: "mipmaps gpu|cpu" (default cpu, 0) */
   int lodGpu;                        /* r46y (decision 61): "lod gpu|cpu" (default cpu, 0): the GPU chooses every mipmapped level */
   int border;                        /* r42: "border cpu|gpu|gpu-opaque" (0, 1, 2; default cpu) */
