@@ -2956,8 +2956,9 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 2. **Rows 281, 288, 293 (dm1)** done: 281 fast (median 33.4), 288 with the logger and 293 without it slow (18.9, 17.4):
    not the logger. Open: what made row 281 fast (the boot's first reading, no full-screen session yet, right after
    firmware's hold); a fresh-boot reading would show it, on the lead's word.
-3. **Row 298 (the candidate's night)** PROPOSED: runs only on the owner's own words and the lead's word after them:
-   `OWNER_WORDS='…' LEAD_WORD='…' setsid nohup bash gpu-work/gpusys-dn1-frozen/XenosGPU/test/dn1-night.sh --run 420 >
+3. **Row 298 (the candidate's night)** PROPOSED; the owner's words given ("Yes, dm1 can run tonight.", desk 12:51:46);
+   480 minutes, the end about 8 h 03 min after the start; waits for the lead's reading and word in the evening:
+   `OWNER_WORDS='…' LEAD_WORD='…' setsid nohup bash gpu-work/gpusys-dn1-frozen/XenosGPU/test/dn1-night.sh --run 480 >
    gpu-work/gpusys-dn1-night.console 2>&1 < /dev/null &`; in the morning: the verdict in `gpu-work/gpusys-dn1-night/night.txt`.
 4. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 5. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
