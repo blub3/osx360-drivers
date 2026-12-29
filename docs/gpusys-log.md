@@ -10,6 +10,37 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 15:42 to 16:05: the silence of 15:23:28 on dm1: row 311 for dc2, and the kernel side (host only)
+
+The lead (15:42): dm1 went silent at 15:23:28, about 8 s into gpu's soak map 4 (GLD r56b, two frames in flight); the
+owner restarted, dc2 since 15:39:41. (1) Row 298 for a dc2 boot; (2) what two frames in flight ask of XenosGPU.
+
+- **(1) Row 311** (`XenosGPU/test/dn2-night.sh`, `gpusys/default-candidate` `92025a75`; frozen
+  `gpu-work/gpusys-dn2-frozen/`, `feeaad77`, r-xr-xr-x): row 298's night with B1 for dc2's boot (1798555181,
+  hw.memsize 285212672) and B5 also counting a Quake3 process (gpu's row 310 plays on this boot). N1 to N5 keep their
+  numbers: the load is a3p's, which ran 420 minutes with 272 MiB; on 272 MiB XenosGPU's contiguous buffers are back at
+  256 MiB and above. The pageouts are recorded, not judged. Dry run: 36 cases as designed (row 298's 35, plus a
+  running game: B5 FAIL, nothing started, released), 0 real ssh calls. Row 298 marked not run.
+- **(2) The kernel side** (`docs/gpusys-inflight2-kernel.md`):
+  - With two in flight the kernel saw the same calls (2 submits a present, 0 busy, 0 refusals). Only their timing
+    changed: in 4 of 7 attaches a submit found the ring not yet drained (0 of 13 with one in flight), and the
+    longest fence-to-flip wait rose from 32 to 35 ms to 46 to 50 ms. The memory was not new in map 4: free pages
+    near 1,000 in every map.
+  - XenosGPU's own way back (2 s for a standing ring, 25 s watchdog) would have changed the picture; the photo at
+    15:39 still showed frame 250, so its work loop did not run: the kernel stopped, not only the GPU.
+  - A panic is not excluded: its text goes only into the desktop's buffer 0x1F800000 (`XenonPE_GPU.cpp` 247),
+    which on the whole screen is shown every second frame, and the record's start line is lost on these archives (my
+    look of 15:48: none).
+  - Candidates:
+    - K1 is the only one in XenosGPU's own code that stops the machine with its network: the flip with interrupts
+      off (`XenosGPU_Flip.cpp` 57 to 76) now runs while frame N+1 draws, if a register read can stall then [?].
+    - K2 (the gate held longer), K3 (two sleepers in the gate) and K5 (lock order) stop XenosGPU alone.
+    - K4 (the watchdog) never came.
+    - K6 (Tiger's TLB-lock hang, through the per-submit map) and K7 (a GLD thread at real-time priority spinning,
+      gpu's side) stop the whole machine without a XenosGPU fault.
+- On the Xbox: one look (15:48, gpu's claim, quiet=no). My guard read only the status's first line; the claim said
+  quiet=no, so the look was allowed, and the guard now reads the whole status.
+
 ## 2026-12-29, 12:37 to 12:57: row 298, the candidate's night, written before its run (host only, not run)
 
 The lead (after 12:37): prepare the candidate's night for this dm1 boot as a row, host only; it runs only on the
@@ -2956,12 +2987,15 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 2. **Rows 281, 288, 293 (dm1)** done: 281 fast (median 33.4), 288 with the logger and 293 without it slow (18.9, 17.4):
    not the logger. Open: what made row 281 fast (the boot's first reading, no full-screen session yet, right after
    firmware's hold); a fresh-boot reading would show it, on the lead's word.
-3. **Row 298 (the candidate's night)** PROPOSED; the owner's words given ("Yes, dm1 can run tonight.", desk 12:51:46);
-   480 minutes, the end about 8 h 03 min after the start; waits for the lead's reading and word in the evening:
-   `OWNER_WORDS='…' LEAD_WORD='…' setsid nohup bash gpu-work/gpusys-dn1-frozen/XenosGPU/test/dn1-night.sh --run 480 >
-   gpu-work/gpusys-dn1-night.console 2>&1 < /dev/null &`; in the morning: the verdict in `gpu-work/gpusys-dn1-night/night.txt`.
+3. **Row 311 (the candidate's night on dc2's start of 15:39:41)** PROPOSED 15:56; row 298 cannot run (dm1's boot went
+   silent at 15:23:28). It needs the owner's NEW words (the lead asks at about 16:40) and the lead's word; it holds
+   for the boot of 15:39:41 only (gpu's row 310 plays on it until about 16:45); 480 minutes, the end about 8 h 03 min
+   after the start:
+   `OWNER_WORDS='…' LEAD_WORD='…' setsid nohup bash gpu-work/gpusys-dn2-frozen/XenosGPU/test/dn2-night.sh --run 480 >
+   gpu-work/gpusys-dn2-night.console 2>&1 < /dev/null &`; in the morning: the verdict in `gpu-work/gpusys-dn2-night/night.txt`.
 4. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 5. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
-6. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
+6. **Open, not started:** the silence of 15:23 (`docs/gpusys-inflight2-kernel.md`): K1's A/B (flips held to a drained
+   ring, a key of a test build) and the per-submit map (K6) on the lead's word; the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.
