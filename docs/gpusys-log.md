@@ -10,6 +10,29 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 16:24 to 16:29: the K1 test and a mark for panic or hang, as designs (host only)
+
+The lead (16:24:34): the owner's "Yes, run it" (desk 16:24:27) for row 311 on this boot, started at about 21:00 on
+the lead's word after gpu's soak. Until then: (1) the K1 test as a design; (2) a cheap mark to tell a panic from a hang
+next time. Both are in `docs/gpusys-inflight2-kernel.md`, sections 4 and 5.
+
+- **(1) The K1 test:**
+  - the key `XenosGPUFullScreenFlipIdle`, off by default: the full-screen flip waits until the last submitted fence is
+    done, so the interrupts-off window runs with the GPU idle; after 100 ms it goes ahead anyway, counted as "forced";
+  - in both arms, the window's longest time with the GPU busy and with it idle;
+  - the runs: 38 sessions of B without a stop show B below 1 in 13 at 95 % (58 at 99 %), about 3 h of play. That
+    rests on 1 in 13 being right (one stop: 0.2 % to 36 %);
+  - two arms measured alike need about 80 sessions each (75 %), with about 6 power cycles by the owner in A;
+  - first the measurement, in a few pairs.
+- **(2) The mark:**
+  - XenosGPU's boot mark at 0x0820F000 already holds its boot's time base. One start line in a test build ("the boot
+    mark of an earlier boot found", or none) says at the next restart, with no sitting of its own, whether this RAM
+    survives the owner's power cycle.
+  - If it does, a "where" word beside it (the tick's time base; 1 inside the flip's window) and the panic record
+    published by platform tell a panic, K1 and the rest apart.
+  - If it does not, only the SMC's light set at panic time is left: the owner's eyes, but no reading of the picture.
+- Row 311's state: the owner's words given. A timed check is set for 20:55.
+
 ## 2026-12-29, 15:42 to 15:58: the silence of 15:23:28 on dm1: row 311 for dc2, and the kernel side (host only)
 
 The lead (15:42): dm1 went silent at 15:23:28, about 8 s into gpu's soak map 4 (GLD r56b, two frames in flight); the
@@ -2987,15 +3010,15 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 2. **Rows 281, 288, 293 (dm1)** done: 281 fast (median 33.4), 288 with the logger and 293 without it slow (18.9, 17.4):
    not the logger. Open: what made row 281 fast (the boot's first reading, no full-screen session yet, right after
    firmware's hold); a fresh-boot reading would show it, on the lead's word.
-3. **Row 311 (the candidate's night on dc2's start of 15:39:41)** PROPOSED 15:56; row 298 cannot run (dm1's boot went
-   silent at 15:23:28). It needs the owner's NEW words (the lead asks at about 16:40) and the lead's word; it holds
-   for the boot of 15:39:41 only (gpu's row 310 plays on it until about 16:45); 480 minutes, the end about 8 h 03 min
-   after the start:
-   `OWNER_WORDS='…' LEAD_WORD='…' setsid nohup bash gpu-work/gpusys-dn2-frozen/XenosGPU/test/dn2-night.sh --run 480 >
+3. **Row 311 (the candidate's night on dc2's start of 15:39:41)**: the owner's words given ("Yes, run it", desk
+   16:24:27). It starts at about 21:00 on the lead's word, after gpu's soak (decision 134, to about 20:45), and only if
+   the boot of 15:39:41 is still whole; my timed check fires at 20:55. 480 minutes:
+   `OWNER_WORDS='"Yes, run it" (desk 16:24:27 on 12-29)' LEAD_WORD='…' setsid nohup bash gpu-work/gpusys-dn2-frozen/XenosGPU/test/dn2-night.sh --run 480 >
    gpu-work/gpusys-dn2-night.console 2>&1 < /dev/null &`; in the morning: the verdict in `gpu-work/gpusys-dn2-night/night.txt`.
 4. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 5. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
-6. **Open, not started:** the silence of 15:23 (`docs/gpusys-inflight2-kernel.md`): K1's A/B (flips held to a drained
-   ring, a key of a test build) and the per-submit map (K6) on the lead's word; the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
+6. **Open, not started:** the silence of 15:23 (`docs/gpusys-inflight2-kernel.md` sections 4 and 5): the K1 test build
+   (`XenosGPUFullScreenFlipIdle` and the window's two maxima) and the boot mark's survival line, on the lead's word; the
+   per-submit map (K6); the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.

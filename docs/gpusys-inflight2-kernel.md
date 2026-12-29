@@ -57,3 +57,85 @@ Marks: [S] read in source, [V] in a record, [I] my inference, [?] not known.
   - a panic text that can be seen: draw into the buffer the display shows, or point the display at 0x1F800000 first (platform's `XenonPE_Panic.cpp`);
   - the record's line written again later in the boot, as XenosGPU does at frame 50.
 - **The night (row 311) does not use this path.** Its GPU client is gs1-submit with the desktop's present. The night has no full screen, no flips with interrupts off from a client and no GLD.
+
+## 4. The K1 test, as a design (written 16:28 on 12-29, not built)
+
+The lead's order of 16:24. A test build of XenosGPU (0.0.6d15 with only the two parts below; the mkext composition rule:
+only XenosGPU replaced, in a test archive). No new kernel import (`mftb` and `getProperty` are already used), no 64-bit
+division.
+
+- **The key `XenosGPUFullScreenFlipIdle`** (boolean, only in the test archive's personality; absent means off, so every
+  other archive behaves as 0.0.6d15):
+  - In `fullScreenTick`'s Flip step (`XenosGPU_FullScreen.cpp` 266 to 296), before `flipDuringVBlank`, the flip waits
+    until the GPU has done all its work: `fenceCompleted(_fenceSubmitted)`. That fence is written last, after a
+    "3D idle and clean" wait, in every submit (`XenosGPU_Submit.cpp` 267 to 278), so the ring is drained and the 3D
+    engine idle.
+  - The tick holds the gate, so no submit can start between this check and the flip. The interrupts-off window then
+    runs with the GPU idle, as it always did with one frame in flight.
+  - A held flip polls again after 1 ms and is counted ("held").
+  - **The limit:** after 100 ms of holding (under Present's 250 ms wait) the flip goes ahead anyway and is counted
+    ("forced"). A session with a forced flip has met K1's condition again, and is reported apart from the others.
+- **The measurement, in both arms:**
+  - the interrupts-off window's length by the time base (read before `ml_set_interrupts_enabled(false)` and after it
+    is restored, `XenosGPU_Flip.cpp` 57 and 76);
+  - kept as two maxima, the longest window with the GPU busy and the longest with it idle (`fenceCompleted(_fenceSubmitted)` at the window's start);
+  - with the held and forced counts, in the 600-flip line and the off line.
+  - This tests K1's premise in every session, with no stop needed: if a register read slows while the GPU draws,
+    the busy maximum grows against the idle one. A read that never returns leaves no line, of course.
+- **The demo pair**, by the owner's standing word for scripted demos and maps:
+  - A: GLD r56b `inflight 2`, the test build with the key off;
+  - B: the same with the key on;
+  - each a row-307 map (290 s).
+- **Each pair shows:**
+  - the pictures equal (20, 50, 80);
+  - R of A and of B: B's cost, expected between `inflight 1`'s and `inflight 2`'s [I];
+  - B's held and forced counts;
+  - the two maxima of the window.
+- **How many runs** for a rate of one stop in 13 sessions against none:
+  - **One arm: 38 sessions of B without a stop** show, at 95 %, that B's rate is below 1 in 13 ((12/13)^38 = 0.048).
+    58 sessions show it at 99 %. 38 maps of 290 s are about 3 h 04 min of play.
+  - That holds only if 1 in 13 is the rate without the key. One stop in 13 sessions gives a 95 % interval of 0.2 % to
+    36 % per session.
+  - **Two arms measured alike:** with B at no stop and A at 1 in 13, a one-sided Fisher test at 5 % needs 5 stops in
+    A. With 80 sessions in each arm it finds the difference 75 % of the time (120 each: 96 %).
+  - Each stop in A ends the boot, and only the owner's power cycle brings it back (rule 12): about 6 power cycles
+    for 80 sessions of A.
+- **Recommendation:** the measurement first, as a pair of a few sessions. It is cheap and needs no stop. The 38-session
+  arm only if the busy maximum shows anything.
+
+## 5. Telling a panic from a hang next time without the owner's eyes (written 16:28)
+
+- **What exists** [S]:
+  - XenonPE writes a panic record (magic, text, time base) at 0x08100000 at panic time (`XenonPE_Panic.cpp` 262 to
+    282). Its report at the next start is lost on these archives.
+  - XenosGPU writes a boot mark (magic "XGPU", the time base at its start) at 0xF000 of its reserved heap,
+    0x0820F000 (`claimBoot`, `XenosGPU_Ring.cpp` 1130 to 1160).
+  - Its comment assumes that a power-off clears this RAM. That has not been checked.
+- **The first question is whether this RAM keeps its words across the owner's power cycle.** It is answered at the
+  next restart that happens anyway, with no sitting of its own:
+  - at its start, `claimBoot` already reads the old mark, but says nothing when the mark's time base is later than now
+    (a mark from an earlier boot);
+  - the test build writes one start line ("the boot mark of an earlier boot found: time base T", or "no boot mark") and
+    publishes it as a registry number;
+  - the start line is kept for frame 50, as the others, so it reaches `system.log`, and a look can read the number by
+    `ioreg`.
+- **If the RAM keeps its words, the mark for next time:**
+  - (a) **A "where" word** beside the boot mark, written by the test build. The tick writes its time base. The flip
+    writes 1 before the interrupts-off window and 0 after it. The next start reads the word before its own first
+    write and publishes it.
+  - (b) **The panic record found at the next start, published as a registry property**, not only as a start line.
+    That is platform's change in `XenonPE_Panic.cpp` 129 to 144. XenosGPU could read the magic itself through a
+    read-only map, but it is platform's memory.
+  - **Then:**
+    - the record there: a panic;
+    - no record and the word at 1: a stop inside the flip's window (K1);
+    - no record, the word at 0 and a tick time base seconds before the end: a stop elsewhere (K6, K7).
+  - It fits rule 12's limits: no restart for its own sake (it rides on the owner's power cycle after a stop), no boot
+    arguments or NVRAM, no new kernel import, the key and the test build off by default.
+- **If the RAM does not keep them:**
+  - only a live sign remains. At panic time XenonPE could set the SMC's power light without locks, as it draws the
+    screen without them. A hang runs no code, so a changed light means a panic.
+  - That needs the owner's eyes at the power cycle, but no reading of the picture.
+  - Which SMC command sets the Slim's light is not known [?].
+- **A line over the network before the stop:** a panic runs no network code, and without boot arguments Tiger's kdp
+  stays off. A polled send from the panic path would need XenonEthernet and XenonPE changed together: not cheap.
