@@ -106,29 +106,39 @@ or changed. Everything below was found by reading the game's own console logs an
    - It needs the owner's words for the row, as every live map does.
 4. **The owner's play with both modules**, on the owner's words.
 
-## Not checked, and how to check each by reading
+## Not checked, and how to check each by reading (results of 12-29 08:20 to 08:35, by reading only)
 
-1. **Which name Tiger's `dlsym` looks for.** id's source asks for "_dllEntry", which suits the old dlcompat. Tiger's
-   native `dlsym` may add the underscore itself. How to check:
-   - read Darwin's dyld source of 10.4's era (`dlsym` in dyldAPIs.cpp, opensource.apple.com, public source);
-   - and count, with no value printed, the strings "_dllEntry" and "dllEntry" in the 1.32c binary on the Xbox (a look:
-     `strings`, read only).
-   - The two spellings in our build make the answer not matter.
-2. **Whether 1.32c's `Sys_LoadDll` is id's 1.32b code.** Its messages are the same words, as the console shows. How to
-   check: the strings count of point 1 and the release notes of 1.32c (public documentation).
-3. **Whether 1.32c's syscall numbers are the GPL headers' numbers** (cg_public.h, g_public.h). A mismatch would show as
-   wrong behaviour or a crash in row 2. How to check by reading:
-   - 1.32c's release notes;
-   - that the pak files' qvms run on 1.32c, as they do. A qvm calls the engine by the same numbers, from the same
-     headers in id's tools (`code/cgame/cg_syscalls.asm` beside `cg_public.h`).
-   - Row 2's picture comparison checks it on the hardware.
-4. **The working directory under our wrapper.** It does not matter: the wrapper sets it.
-5. **That `sv_pure` is not archived in 1.32c** (the GPL source: system-info only). How to check: count, with no value
-   printed, `seta sv_pure` lines in the q3config.cfg the game wrote in row 3, before it is put back.
-6. **Native code against the interpreter:** floating-point rounding in bg_pmove.c may differ, so the client's
-   prediction can differ from a bytecode server's. Rows 3 and 4 run both modules native, so client and server agree.
-   Row 2 has no server. How to check: id's source, `cg_predict.c` and `cg_showmiss`; the console reports prediction
-   misses only with that cvar on.
+1. **Checked by reading: Tiger's `dlsym` adds the underscore itself.** Darwin's dyld-46.16 (`src/dyldAPIs.cpp` 1368 to
+   1382, Apple's public source, github.com/apple-oss-distributions/dyld) says "dlsym() assumes symbolName passed in is
+   same as in C source code" and looks up "_" + the name.
+   - So id's `dlsym(h, "_dllEntry")` finds only a C function named `_dllEntry` (Mach-O `__dllEntry`), and its
+     "_vmMain" only `_vmMain`.
+   - Our build's second spelling is therefore needed if 1.32c kept id's strings, and harmless if it did not.
+   - Still open, a look on the Xbox: whether 1.32c's binary holds "_dllEntry" or "dllEntry" (`strings`, a count only).
+     With both spellings exported it does not matter.
+2. **Not found: 1.32c's own release notes.** The web (MobyGames, GameWatcher) shows only that 1.32c (2006-05-08) is a
+   binary update for Windows, Linux and Mac OS X. No changelog was found. id's GPL release has no version note beyond
+   "1.32" in its file names.
+   - What is checked: 1.32c's console prints `Sys_LoadDll`'s words exactly as id's source has them ("Loading dll file
+     %s.", "Loading '%s'.", "Error loading dll: %s", "Failed to load dll, looking for qvm.").
+   - How to check further: the 1.32c archive's readme. It is a download and is not proposed.
+3. **Checked by reading, within id's source: the qvm traps and the native syscall numbers are the same table.**
+   - In `code/cgame/cg_syscalls.asm` the 90 traps named after `cg_public.h`'s enum are numbered -1 - the enum's value,
+     with 0 mismatches. The other 12 are the math helpers (memset, sin, sqrt and the like), named differently.
+   - So a native cgame calls the engine by the numbers the qvm uses.
+   - Still open: that the pak files' 1.32 qvms were built from these headers. Row 2's pictures check it on the
+     hardware: a wrong number would draw wrongly or fail at CG_INIT.
+4. **Checked by reading: the working directory decides.**
+   - dyld-46.16's load path (`src/dyld.cpp`, loadPhase0 to loadPhase5) opens a path with a slash as given, with
+     `open(2)`. "cgame.bundle/Contents/MacOS/cgame" is therefore relative to the process's working directory, which
+     our wrapper sets by `cd`.
+   - The second try, `dlopen("cgame")`, would search DYLD_FALLBACK_LIBRARY_PATH ($HOME/lib, /usr/local/lib, /usr/lib).
+     The plan does not use it.
+5. **Not checkable by reading 1.32c:** whether `sv_pure` is archived there (id's source: system-info only). How to check:
+   the count of `seta sv_pure` lines in the q3config.cfg the game wrote in row 3, before it is put back.
+6. **Checked by reading: prediction misses can be shown without changing a file.** `cg_showmiss` is created with flags
+   0, so it is not archived and is not a cheat (`code/cgame/cg_main.c` 255). With it on, `cg_predict.c` (543 to 545)
+   prints "prediction error". Rows 2 and 3 may add `+set cg_showmiss 1` to the command line and count those lines.
 7. **Checked by reading on 12-29: the single-player progress is written by the ui, which stays bytecode.**
    - `code/q3_ui/ui_gameinfo.c` sets `g_spScores<skill>` (511), `g_spAwards` (540) and `g_spVideos` (619).
    - `code/game/g_arenas.c`, `g_main.c` and `g_bot.c` name none of them.
