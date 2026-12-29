@@ -23,6 +23,9 @@
 # A hang or no answer (a look twice without its end, 60 s apart, or 300 s without a heartbeat): NOTHING more is sent to
 # the Xbox; the record keeps the heartbeat's and ping's last lines and the lead's logger's status and last lines (its
 # folder on this computer, read only); a desk note; release with what may be left. The owner's photo and power cycle next.
+# The storm's alive count (B7 and the looks) is the storm's own pid in ps with fork-storm in its command: counting every
+# line with fork-storm read 3 at B7 on 12-29 20:47:42 (the ssh command line and its subshell hold the name too) and
+# would read a forked child of the storm before its exec as a second storm.
 # DN_BOOT (below, at BOOT) is no fake. Fakes for the dry tests: DN_SSH, DN_PING, DN_DESK, DN_OUT, DN_HEALTH, DN_LOGGER, and the dry clock DN_LOOK_S (900),
 # DN_HANG_S (300), DN_GAP_S (60), DN_RETRY_S (60), DN_MINDT (60: the rates are judged only over at least this many
 # seconds since the last look), DN_MIN_OK (1: MINUTES below 420 allowed); with the real ssh the
@@ -151,7 +154,7 @@ for p in WindowServer loginwindow Finder Dock; do echo "process $p: $(ps -axc -o
 echo "panic: $(ls /Library/Logs/panic.log 2>/dev/null | wc -l | tr -d ' ')"
 echo "crash logs: $(ls ~/Library/Logs/CrashReporter /Library/Logs/CrashReporter 2>/dev/null | grep -c crash)"
 if [ -f storm.txt ]; then
-  echo "storm: alive $(ps -axww -o command | grep -c '[f]ork-storm'), bursts $(grep -c ' done$' storm.txt), last $(tail -1 storm.txt)"
+  echo "storm: alive $(ps -axww -o pid,command | awk -v p="$(cat storm.pid 2>/dev/null)" '$1 == p && /[f]ork-storm/' | wc -l | tr -d ' '), bursts $(grep -c ' done$' storm.txt), last $(tail -1 storm.txt)"
 else echo "storm: alive $(ps -axww -o command | grep -c '[f]ork-storm'), bursts 0, last none"; fi
 ./xenos-gpu status
 ./fs-props $NUMS
@@ -220,7 +223,7 @@ crit "B6 the client's first run: 1000 of 1000 at each size, lost 0, PASS; no ref
 ip=$($S -G xbox 2>/dev/null | awk '$1 == "hostname" {print $2}')
 [ -n "$ip" ] || { stopwhy="no address for the ping (ssh -G)"; say "DN STOP: $stopwhy"; exit 1; }
 started=1   # from here the Xbox may run the storm: every end but a hang stops it
-$S xbox "cd $C && { nohup sh fork-storm.sh storm.txt $((MIN + 3)) > storm.err 2>&1 < /dev/null & echo \$! > storm.pid; }; sleep 4; echo \"storm started: pid \$(cat storm.pid), alive \$(ps -axww -o command | grep -c '[f]ork-storm'), \$(head -1 storm.txt 2>/dev/null)\"" < /dev/null >> "$F" 2>&1 ||
+$S xbox "cd $C && { nohup sh fork-storm.sh storm.txt $((MIN + 3)) > storm.err 2>&1 < /dev/null & echo \$! > storm.pid; }; sleep 4; echo \"storm started: pid \$(cat storm.pid), alive \$(ps -axww -o pid,command | awk -v p=\$(cat storm.pid) '\$1 == p && /[f]ork-storm/' | wc -l | tr -d ' '), \$(head -1 storm.txt 2>/dev/null)\"" < /dev/null >> "$F" 2>&1 ||
   { stopwhy="no answer at the storm's start"; say "DN STOP: $stopwhy"; noanswer=1; exit 1; }
 grep -q '^storm started: pid [0-9][0-9]*, alive 1, .* B1 fork' "$F" && echo "PASS B7 the storm started" | tee -a "$R" ||
   { echo "FAIL B7 the storm started ($(v $F 'storm started'))" | tee -a "$R"; stopwhy="the storm did not start"; say "DN STOP: $stopwhy"; exit 1; }
