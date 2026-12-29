@@ -10,6 +10,21 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 09:04 to 09:08: decision 119's orders: the archive without dead bytes, XDC2 built, five against five
+
+- **(2) The size.** `repack_kext.py` (the lead's, unchanged) appends and leaves the old payloads. My
+  `XenosGPU/test/mkext-compact.py` (commit `b9299f39`) writes an archive again in `make-mkext.py`'s layout with every
+  stored payload copied as it is. compact(XL3S) is XL3S byte for byte (`e50f827d`), compact(XH13) is XH13 (`5cf6d9f6`).
+  compact(XDC1) is `2ee6dce7`, 509,632 bytes (136,448 removed), the same bytes when compacted again; on the G5 its
+  mkextunpack gives the 20 files of XDC1's, every one equal.
+- **(3) XDC2.MKE `4b0ddf8bb0b2d9393b06b758fbbde69e`, 512,512 bytes** (gpu-work/gpusys-xdc2/, G5 `dc4/`): the frozen
+  `dc4-build.sh` from XDC1 `2ae80195` (676,896 bytes, `56256cb6`, kept in `appended/`), then the frozen compactor.
+  Entry by entry: against XDC1 only XenosAccel's plist and executable differ, against XAK1 only XenosGPU's.
+  `dc4-g5-check.sh` G0 to G4 PASS. Tiger's check waits for the desk (the owner's replay and gpu's rows first).
+- **(1) Five against five** proposed in `docs/gpusys-default-candidate.md`, section 5a: the median of five at most
+  290 ms and the maximum at most 484 ms at 7,680 words (1.5 times row 276's 193.5 and 322.4), with what five readings
+  can and cannot tell apart.
+
 ## 2026-12-29, 09:00 to 09:01: row 276 run: "dc1 spread: PASS", outcome C
 
 The lead's word of 09:00 (gpu released at 08:58). `dc1-spread.sh --run` from the frozen kit (`94999bbe`), 09:00:41 to
@@ -2608,12 +2623,11 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 12-29).
 
-1. **Row 276 ran: outcome C** (not decided by the row; gaps 177.5 / 193.5 / 322.4 ms). What follows for row 274's
-   step 4 criterion and for step 4's base is the lead's decision.
-2. **Step 4** after that, on the lead's word and name: `dc4-build.sh NAME.MKE <base> <md5> gpu-work/gpusys-x<name>`, then
-   `dc4-g5-check.sh` into G5 `dc4`, then Tiger's check under my claim, and a row before any run.
-2. **The default candidate's later steps** (`docs/gpusys-default-candidate.md`): what a default carries is asked of the
-   owner after the play on `dc1` (decision 117).
+1. **Step 4, `dc2`:** XDC2.MKE `4b0ddf8b` stands (G5 `dc4/XDC2.MKE`). On the lead's acceptance of section 5a: the row,
+   then Tiger's check under my claim after the owner's replay and gpu's rows: `bash
+   gpu-work/gpusys-dc4-frozen/XenosGPU/test/dc4-tiger-check.sh XDC2.MKE 4b0ddf8bb0b2d9393b06b758fbbde69e XDC1.MKE
+   2ae801956421a1fcc69f4f10516b6787`.
+2. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 3. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 4. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type

@@ -105,6 +105,35 @@ Step 5 comes after step 4, not with it: the GPU heap and the screen buffers' pla
   - the boot kind's page numbers (they belong to a profile);
   - any desktop timing measured on l3t.
 
+## 5a. Step 4 (`dc2`): the longest gap, five readings against five (decision 119; proposed 2026-12-29 09:07)
+
+**The archive.** `XDC2.MKE` `4b0ddf8bb0b2d9393b06b758fbbde69e`, 512,512 bytes: XDC1's content with only XenosAccel
+replaced as XAK1 carries it (`633a9d6d`, `1bdb6181`), written without unreferenced payloads by `mkext-compact.py`
+(`dc4-build.sh` gives 676,896 bytes, `56256cb6`, kept as the intermediate). Compacting XL3S and XH13 gives them back
+byte for byte, so XDC2's layout is the one every default boot has had. Against dc1, two things differ: XenosAccel
+(0.0.5 -> 0.0.5d1) and the archive's layout (XDC1 is 646,080 bytes with 136,448 unreferenced); every plist and
+executable but XenosAccel's is byte-identical (entry by entry and by mkextunpack on the G5).
+
+**The reading.** `dc1-spread.sh`'s test (row 274's sizes test five times in a row) FIRST on the `dc2` boot, R1 to R9 as
+row 276 has them (with dc2's kexts and archive). Against row 276's five on dc1 (177.5, 193.4, 193.5, 242.2, 322.4 ms
+at 7,680 words; median 193.5, maximum 322.4):
+
+- **M, the median of the five at 7,680 words: at most 290 ms** (1.5 times row 276's 193.5).
+- **X, the maximum of the five: at most 484 ms** (1.5 times row 276's 322.4).
+- Controls, the same rule on the maximum: at most 26 ms at 1 word (1.5 times 17.2) and 68 ms at 4,096 words (1.5
+  times 45.6).
+- Reported, not judged: the ten sorted together and the count of step 4's five above row 276's maximum and below its
+  minimum.
+
+**What five against five can show:** a lengthening that moves the median by half or more, or a new gap beyond half
+again the longest seen; and a consistent shift: if nothing changed, all five of one boot above all five of the other
+happens by chance in 1 of 252 orders (0.4 % for one side, 0.8 % for either). **What it cannot show:** a change smaller
+than the spread inside one boot (row 276 spans a factor of 1.8: a median moved by 10 to 30 % is not told apart from
+it); a difference between boots (row 276 is one boot, and it ran after a live map and two demo rounds on that boot,
+where step 4's runs first); and a cause (the archive's layout and XenosAccel change together in step 4). The open point
+of decision 119 stays open: whether dc1's keys lengthen the gap against st1's needs five readings on a boot with st1's
+keys.
+
 ## 6. What in XenosGPU and XenosAccel depends on the memory's size or layout
 
 - **The GPU heap.**
