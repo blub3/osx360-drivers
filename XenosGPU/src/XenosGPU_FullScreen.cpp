@@ -81,14 +81,19 @@ IOReturn XenosGPU::fullScreenAttachAction(OSObject *owner, void *client, void *a
   self->_flipOn = true;
   self->_fullScreen = true;
   self->_fsAttaches++;                       // 0.0.6d8: the refusal log and the drain count start for this client
+  // 0.0.6d16 (the test build of decision 135): the key, and the counts of this attach.
+  self->_fsFlipIdle = self->getProperty("XenosGPUFullScreenFlipIdle") == kOSBooleanTrue;
+  self->_fsHolding = self->_fsForcing = false;
+  self->_fsHeld = self->_fsForced = 0;
+  self->_winBusyMax = self->_winIdleMax = self->_winBusy = self->_winIdle = 0;
   self->_fsRefusalClient = client;
   self->_fsRefusals = 0;
   xenosDrainClear(&self->_drainAttach);
   self->drainPublish();
   *value = self->_fs.back();
   IOLog("XenosGPU: full screen test attached: the program draws into 0x%08lx and 0x%08lx, the desktop's present stops; "
-        "watchdog %lu ms, compare %s\n", (unsigned long)self->_fs.second, (unsigned long)self->_fs.desktop,
-        (unsigned long)watchdogMS, compare ? "on" : "off");
+        "watchdog %lu ms, compare %s, flip idle %s\n", (unsigned long)self->_fs.second, (unsigned long)self->_fs.desktop,
+        (unsigned long)watchdogMS, compare ? "on" : "off", self->_fsFlipIdle ? "on" : "off");
   return kIOReturnSuccess;
 }
 
@@ -263,10 +268,13 @@ void XenosGPU::fullScreenTick(IOTimerEventSource *sender) {
     if (step == XenosFullScreen::Record) {
       fullScreenRecordDesktop();
       delayUS = 1000;
+    } else if (step == XenosFullScreen::Flip && fullScreenHoldFlip(now)) {
+      delayUS = 1000;                        // 0.0.6d16: held until the GPU has done all its work
     } else if (step == XenosFullScreen::Flip) {
       if (_fs.wantCompare()) fullScreenCompare();
       bool failed = false;
       if (flipDuringVBlank(_fs.target, &failed)) {
+        _fsHolding = _fsForcing = false;     // 0.0.6d16: the next flip is held anew
         const bool returning = _fs.returning;
         const bool back = _fs.flipped(now);
         fullScreenWake();                    // the waiting Present returns at once
@@ -284,6 +292,13 @@ void XenosGPU::fullScreenTick(IOTimerEventSource *sender) {
                   (unsigned long)_flipLate, (unsigned long)_flipRetries, (unsigned long)_fs.presents,
                   (unsigned long)_fs.busy, (unsigned long)_fs.comparisons, (unsigned long)_fs.mixed,
                   (unsigned long)_fs.stale, (unsigned long)(_fs.longestWait / (kTicksPerMS / 1000)));
+            // 0.0.6d16 (the test build of decision 135): the flips' interrupts-off windows of this attach.
+            IOLog("XenosGPU: full screen test flip windows: %lu flips; held %lu, forced %lu (flip idle %s); interrupts off: "
+                  "the longest %lu us with the GPU busy (%lu windows), %lu us with it idle (%lu windows)\n",
+                  (unsigned long)_fs.flips, (unsigned long)_fsHeld, (unsigned long)_fsForced, _fsFlipIdle ? "on" : "off",
+                  (unsigned long)(_winBusyMax / 50), (unsigned long)_winBusy, (unsigned long)(_winIdleMax / 50),
+                  (unsigned long)_winIdle);
+            flipWindowPublish();
           }
         }
         delayUS = 1000;
@@ -300,6 +315,32 @@ void XenosGPU::fullScreenTick(IOTimerEventSource *sender) {
     break;
   }
   sender->setTimeoutUS(delayUS);
+}
+
+//
+// 0.0.6d16 (the test build of decision 135; docs/gpusys-inflight2-kernel.md, section 4): with XenosGPUFullScreenFlipIdle,
+// the client's flip waits until the last submitted fence is done, so the flip's interrupts-off window runs with the GPU
+// idle. The tick holds the gate, so no submit starts between this check and the flip. True: hold this tick (counted once
+// per flip); after kFsFlipIdleHoldMS of holding the flip goes ahead anyway, counted once as forced. The way back is
+// never held.
+//
+static const UInt32 kFsFlipIdleHoldMS = 100;
+
+bool XenosGPU::fullScreenHoldFlip(UInt32 now) {
+  if (!_fsFlipIdle || _fs.returning || fenceCompleted(_fenceSubmitted)) return false;
+  if (!_fsHolding) {
+    _fsHolding = true;
+    _fsHeldSince = now;
+    _fsHeld++;
+    _fsHeldBoot++;
+  }
+  if ((int32_t)(now - _fsHeldSince) < (int32_t)(kFsFlipIdleHoldMS * kTicksPerMS)) return true;
+  if (!_fsForcing) {
+    _fsForcing = true;
+    _fsForced++;
+    _fsForcedBoot++;
+  }
+  return false;
 }
 
 //
@@ -364,5 +405,11 @@ void XenosGPU::fullScreenOff(const char *why) {
         (unsigned long)_fsRefusals,
         (unsigned long)(_fsRefusals < kXenosFullScreenRefusalLogLimit ? _fsRefusals : kXenosFullScreenRefusalLogLimit));
   drainPublish();
+  // 0.0.6d16 (the test build of decision 135): the flips' interrupts-off windows of this attach (flipOff's included).
+  IOLog("XenosGPU: full screen test flip windows (attach %lu): held %lu, forced %lu (flip idle %s); interrupts off: the "
+        "longest %lu us with the GPU busy (%lu windows), %lu us with it idle (%lu windows)\n", (unsigned long)_fsAttaches,
+        (unsigned long)_fsHeld, (unsigned long)_fsForced, _fsFlipIdle ? "on" : "off", (unsigned long)(_winBusyMax / 50),
+        (unsigned long)_winBusy, (unsigned long)(_winIdleMax / 50), (unsigned long)_winIdle);
+  flipWindowPublish();
   fullScreenUnmap();
 }

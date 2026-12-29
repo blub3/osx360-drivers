@@ -123,6 +123,11 @@ bool XenosGPU::start(IOService *provider) {
   _fsTicks = 0;
   _fsRefusalClient = NULL;                   // 0.0.6d8: the refusal log and the drain counters
   _fsAttaches = _fsRefusals = _fsRefusalTotal = 0;
+  _fsFlipIdle = _fsHolding = _fsForcing = false;   // 0.0.6d16 (the test build of decision 135)
+  _fsHeldSince = _fsHeld = _fsForced = _fsHeldBoot = _fsForcedBoot = 0;
+  _winBusyMax = _winIdleMax = _winBusy = _winIdle = 0;
+  _winBusyMaxBoot = _winIdleMaxBoot = _winBusyBoot = _winIdleBoot = 0;
+  _where = NULL;
   xenosDrainClear(&_drainBoot);
   xenosDrainClear(&_drainAttach);
   _drainPublished = 0;
@@ -484,6 +489,10 @@ void XenosGPU::presentDesktop(void) {
 void XenosGPU::present(IOTimerEventSource *sender) {
   if (!_presenting) {
     return;
+  }
+  if (_where != NULL) {             // 0.0.6d16: where this boot stood (claimBoot): the present timer's time base and ticks
+    _where[2] = timeBase();
+    _where[3] = _where[3] + 1;
   }
   reapScanoutTest();
   holdTick();                       // b07: a pointer hold never outlives 100 ms

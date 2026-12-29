@@ -245,6 +245,17 @@ private:
   bool                      _flipOn, _flipFrameReady, _flipNeedActive, _flipTargetDirty, _flipTiledTest;
   UInt32                    _flipFront, _flipLast;
   UInt32                    _flips, _flipLate, _flipRetries, _flipFailed, _flipLine;
+  // 0.0.6d16 (the test build of decision 135): the interrupts-off windows of the flips and of flipOff, by the time base,
+  // the longest with the GPU busy (the last submitted fence not done at the window's start) and with it idle, and their
+  // counts: of the current or last attach (reset at the attach) and of the boot (the registry). XenosGPU_Flip.cpp.
+  UInt32                    _winBusyMax, _winIdleMax, _winBusy, _winIdle;
+  UInt32                    _winBusyMaxBoot, _winIdleMaxBoot, _winBusyBoot, _winIdleBoot;
+  void flipWindow(UInt32 start, bool busy);
+  void flipWindowPublish(void);
+  // 0.0.6d16: the "where" words beside the boot mark (claimBoot, XenosGPU_Ring.cpp): 0 the magic, 1 the state (1 inside
+  // a flip's interrupts-off window, 2 inside flipOff's, 0 outside), 2 the present timer's last time base, 3 its ticks.
+  // Written uncached, so that the next start reads where this boot stood if the memory kept its words.
+  volatile UInt32           *_where;
   UInt32                    _tiledTestFence;
   void                      *_scanoutTestOwner;
   UInt32                    _scanoutTestFence;
@@ -275,6 +286,12 @@ private:
   static IOReturn fullScreenPresentBody(OSObject *owner, void *client, void *fence, void *next, void *);
   // 0.0.6d8: the refusal log of the client that attached last (XenosFullScreen.h, kXenosFullScreenRefusalLogLimit).
   void                      *_fsRefusalClient;     // compared only, never used; cleared at its close
+  // 0.0.6d16 (the test build of decision 135): XenosGPUFullScreenFlipIdle, read at each attach (absent: off). The
+  // client's flip waits until the GPU has done all its work (the last submitted fence), at most 100 ms, then goes ahead
+  // ("forced"). Held and forced flips counted per attach and for the boot.
+  bool                      _fsFlipIdle, _fsHolding, _fsForcing;
+  UInt32                    _fsHeldSince, _fsHeld, _fsForced, _fsHeldBoot, _fsForcedBoot;
+  bool fullScreenHoldFlip(UInt32 now);
   UInt32                    _fsAttaches;           // full-screen attaches of this boot
   UInt32                    _fsRefusals;           // refused calls of the current or last attach
   UInt32                    _fsRefusalTotal;       // of this boot

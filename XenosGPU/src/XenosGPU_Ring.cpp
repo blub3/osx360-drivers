@@ -227,6 +227,7 @@ void XenosGPU::releaseBuffers(void) {
     _fenceDesc = NULL;
   }
   _fence = NULL;
+  _where = NULL;                    // 0.0.6d16: the where words live in the heap's map
   if (_heapMap != NULL) {
     _heapMap->release();
     _heapMap = NULL;
@@ -1129,6 +1130,9 @@ restart:   // reached a second time only after the stream pass (XenosGPUXeGInitF
 //
 static const UInt32 kHeapBootMark = 0xF000;
 static const UInt32 kBootMarkMagic = 0x58475055;  // "XGPU"
+// 0.0.6d16 (the test build of decision 135): the "where" words, 16 bytes after the mark (XenosGPU.hpp, _where).
+static const UInt32 kWhereWords = 4;
+static const UInt32 kWhereMagic = 0x57484552;     // "WHER"
 
 bool XenosGPU::claimBoot(void) {
   if (!_useHeap || _heapMap == NULL) {
@@ -1143,6 +1147,30 @@ bool XenosGPU::claimBoot(void) {
   } while (tbu != tbu2);
   bool earlier = (mark[0] == kBootMarkMagic) &&
                  (mark[1] < tbu || (mark[1] == tbu && mark[2] < tbl));
+  // 0.0.6d16 (the test build of decision 135): a mark whose time base is not earlier than now is an earlier boot's (the
+  // time base starts again near zero at a restart), so the memory kept its words across that restart; its where words
+  // say where that boot stood. One start line, and the registry numbers XenosGPUBootMarkEarlier (1 or 0),
+  // XenosGPUWhereState (that boot's state, 0xFFFFFFFF none) and XenosGPUWhereTicks.
+  volatile UInt32 *where = mark + kWhereWords;
+  const bool earlierBoot = mark[0] == kBootMarkMagic && !earlier;
+  const bool whereFound = earlierBoot && where[0] == kWhereMagic;
+  {
+    char line[224];
+    if (earlierBoot) {
+      snprintf(line, sizeof(line), "the boot mark of an earlier boot: its time base 0x%08lx%08lx, now 0x%08lx%08lx; where: "
+               "%s, state %lu, the last present tick at 0x%08lx, %lu ticks", (unsigned long)mark[1], (unsigned long)mark[2],
+               (unsigned long)tbu, (unsigned long)tbl, whereFound ? "found" : "none", (unsigned long)where[1],
+               (unsigned long)where[2], (unsigned long)where[3]);
+      startLine(line);
+    } else if (mark[0] != kBootMarkMagic) {
+      snprintf(line, sizeof(line), "no boot mark of an earlier boot (the mark's word 0x%08lx, where's 0x%08lx)",
+               (unsigned long)mark[0], (unsigned long)where[0]);
+      startLine(line);
+    }
+    setProperty("XenosGPUBootMarkEarlier", earlierBoot ? 1ULL : 0ULL, 32);
+    setProperty("XenosGPUWhereState", whereFound ? (unsigned long long)where[1] : 0xFFFFFFFFULL, 32);
+    setProperty("XenosGPUWhereTicks", whereFound ? (unsigned long long)where[3] : 0ULL, 32);
+  }
   if (earlier && getProperty("XenosGPUAllowRestart") != kOSBooleanTrue) {
     IOLog("XenosGPU: the GPU was already started in this boot (time base 0x%08lx%08lx, now 0x%08lx%08lx); "
           "a second start stalls it, so the CPU refresh keeps the display until the next boot\n",
@@ -1156,7 +1184,11 @@ bool XenosGPU::claimBoot(void) {
   mark[2] = tbl;
   asm volatile("sync" ::: "memory");
   mark[0] = kBootMarkMagic;
+  where[1] = where[2] = where[3] = 0;   // 0.0.6d16: this boot's where words from here on
   asm volatile("sync" ::: "memory");
+  where[0] = kWhereMagic;
+  asm volatile("sync" ::: "memory");
+  _where = where;
   return true;
 }
 

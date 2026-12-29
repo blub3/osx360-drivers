@@ -54,12 +54,16 @@ bool XenosGPU::flipDuringVBlank(UInt32 address, bool *failed) {
   if (_flipNeedActive) {
     return false;
   }
+  const bool busy = !fenceCompleted(_fenceSubmitted);   // 0.0.6d16: the GPU's state at the window's start
+  const UInt32 windowStart = flipTimeBase();
   boolean_t interrupts = ml_set_interrupts_enabled(false);
+  if (_where != NULL) _where[1] = 1;
   UInt32 before = readReg(kRegScanline) & kScanlineMask;
   if (!(readReg(kRegScanStatus) & kVBlankActive) || before < height || before >= height + kEarlyBlankLines ||
       readReg(kRegCrtcUpdate) != 0 || readReg(kRegCrtcApply) != 0 || (readReg(kRegSurfaceUpdate) & 1) != 0 ||
       (readReg(kRegScalerUpdate) & 0x10000) != 0) {
     ml_set_interrupts_enabled(interrupts);
+    flipWindow(windowStart, busy);
     _flipRetries++;
     return false;
   }
@@ -74,6 +78,7 @@ bool XenosGPU::flipDuringVBlank(UInt32 address, bool *failed) {
   UInt32 after = readReg(kRegScanline) & kScanlineMask;
   bool inBlank = (readReg(kRegScanStatus) & kVBlankActive) != 0 && after >= before && after >= height;
   ml_set_interrupts_enabled(interrupts);
+  flipWindow(windowStart, busy);
   _flipNeedActive = true;
   _flipLine = after;
   if (!accepted) {
@@ -86,6 +91,36 @@ bool XenosGPU::flipDuringVBlank(UInt32 address, bool *failed) {
   }
   _flips++;
   return true;
+}
+
+//
+// 0.0.6d16 (the test build of decision 135): one interrupts-off window ended (start: its time base before the interrupts
+// went off; busy: the last submitted fence not done then). The where state back to 0.
+//
+void XenosGPU::flipWindow(UInt32 start, bool busy) {
+  const UInt32 length = flipTimeBase() - start;
+  if (_where != NULL) _where[1] = 0;
+  if (busy) {
+    _winBusy++;
+    _winBusyBoot++;
+    if (length > _winBusyMax) _winBusyMax = length;
+    if (length > _winBusyMaxBoot) _winBusyMaxBoot = length;
+  } else {
+    _winIdle++;
+    _winIdleBoot++;
+    if (length > _winIdleMax) _winIdleMax = length;
+    if (length > _winIdleMaxBoot) _winIdleMaxBoot = length;
+  }
+}
+
+// The boot's numbers (ioreg -n XenosGPU); the time base runs at 50 MHz: ticks / 50 = us.
+void XenosGPU::flipWindowPublish(void) {
+  setProperty("XenosGPUFlipWindowBusyUS", (unsigned long long)(_winBusyMaxBoot / 50), 32);
+  setProperty("XenosGPUFlipWindowIdleUS", (unsigned long long)(_winIdleMaxBoot / 50), 32);
+  setProperty("XenosGPUFlipWindowsBusy", (unsigned long long)_winBusyBoot, 32);
+  setProperty("XenosGPUFlipWindowsIdle", (unsigned long long)_winIdleBoot, 32);
+  setProperty("XenosGPUFlipHeld", (unsigned long long)_fsHeldBoot, 32);
+  setProperty("XenosGPUFlipForced", (unsigned long long)_fsForcedBoot, 32);
 }
 
 //
@@ -215,13 +250,17 @@ void XenosGPU::flipOff(const char *why) {
     _displayTimer->cancelTimeout();
   }
   if (!flipScanoutAt((UInt32)_scanoutPhys)) {
+    const bool busy = !fenceCompleted(_fenceSubmitted);   // 0.0.6d16: as in flipDuringVBlank
+    const UInt32 windowStart = flipTimeBase();
     boolean_t interrupts = ml_set_interrupts_enabled(false);
+    if (_where != NULL) _where[1] = 2;
     writeReg(kRegDisplayBase, (UInt32)_scanoutPhys);
     writeReg(kRegSurface, (UInt32)_scanoutPhys);
     writeReg(kRegCrtcApply, 1);
     for (UInt32 i = 0; readReg(kRegCrtcApply) != 0 && i < kApplyPolls; i++) {
     }
     ml_set_interrupts_enabled(interrupts);
+    flipWindow(windowStart, busy);
   }
   _flipFront = 0;
   IOLog("XenosGPU: %s off (%s): %lu flips, %lu late, %lu failed, display at 0x%08lx/0x%08lx\n",
