@@ -133,6 +133,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 12:55 to 13:36: decision 129 (quick side builds), rows 284, 299, 300, 301 (void), 302: the load's refusal fixed
+
+- **r54zm's full cross-check** ended 12:50:04 and passed: 45 PASS, 0 FAIL, test-raster three times. Its binaries are
+  byte-equal to the side build's (AppG d2ecffee). **Row 284** (r54z against main979 in the demo) met: pictures equal,
+  30.1 against 30.5 fps.
+- **Decision 129** (the lead): demo rows may run on a side build (`MAKE_GLD_RASTER=none`). A row counts only when the
+  full cross-check later gives the same md5 and passes. Full cross-checks r55am, r55pm (since 13:06) and r55qm (13:35) run
+  on the G5.
+- **Row 299, r55a** (queue same's compare, side build AppG 73c275bc) met: pictures equal, 30.0 against 30.8 and 30.4 fps.
+- **Row 300, r55p** (side build 9729111a) named the place: "app levels where 2045c00 26 2 5 2422e00 0 80 80". At frame
+  0x26, unit 0's chain entry found the frame's 256-entry table full. The frame is id's RB_ShowImages:
+  RE_EndRegistration draws every loaded image once (renderer source at dbe4ddb1, read today). The game's console says
+  "7 msec to draw all images"; the cost is the three Apple frames after the late refusal.
+- **GLD r55q** (gpu/levels-room fceba1ef): the table holds 1,024 entries (XTP_MAX), and a frame's textures at most
+  32 MiB, the area `cache 32` holds, so the area never grows. The largest frame among 164,246 on record used 12.8 MiB.
+  - Row 301 is void by its F2's wording: the reference's three Apple frames came at 0x28 to 0x2a, not 0x27 to 0x29.
+  - **Row 302 met**: no late refusal, no Apple frame after the attach, and frame 0x26 drawn on the GPU (301 textures,
+    23.0 MiB). Pictures byte-equal. 30.3 against 31.2 and 31.4 fps (1.030, 1.036).
+- Next step (13:36): the three full cross-checks (about 16:30), then decision 129 (2) for rows 299, 300 and 302. After
+  that, a combined build (r55a with r55q) for the owner's play, and the owner's choice of r_primitives 2 and enter 1.
+
 ### 2026-12-29 12:34 to 12:50: rows 296 and 297 (demo rounds), decision 128's diagnosis build r55p
 
 - **Row 296, the combination** (demo-1229-1236 to -1241): K1 to K6 met. A 30.4 fps, `r_primitives 2` 32.3 (1.063),
