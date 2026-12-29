@@ -23,6 +23,8 @@
  *   nearest N                   N/65536 texel added to s and t of NEAREST triangles (-65536 to 65536; default 0)
  *   census N                    r29: frame N's calls counted by their stencil and depth state (default none)
  *   homogeneous on|off          r28: a textured vertex's q equal to its 1/w divided out of s and t (default off)
+ *   depthfree on|off            r53e: a depth test no stored depth can fail (writes off; ALWAYS, or LEQUAL at window depth 0)
+ *                               dropped where the frame has no depth clear for it, instead of refusing the frame (default off)
  *   times on|off                r40: per frame an "app times" line (wall, glue, calls) and per GPU frame an "app gpu times"
  *                                line (build with the texture conversion, submit and wait, copy back; microseconds)
  *   border cpu|gpu|gpu-opaque   r42: GL_CLAMP with linear filtering on the GPU (the fetch constant's clamp mode 4) when GL's
@@ -53,6 +55,7 @@ typedef struct {
   int32_t nearest;                   /* A1b: "nearest N", N/65536 texel added to NEAREST coordinates (signed; default 0) */
   uint32_t zscale;                   /* r25: "zscale N" (default 1) */
   int homogeneous;                   /* r28: "homogeneous on|off" (default off) */
+  int depthFree;                     /* r53e: "depthfree on|off" (default off) */
   int mipmaps;                       /* r39: "mipmaps gpu|cpu" (default cpu, 0) */
   int lodGpu;                        /* r46y (decision 61): "lod gpu|cpu" (default cpu, 0): the GPU chooses every mipmapped level */
   int border;                        /* r42: "border cpu|gpu|gpu-opaque" (0, 1, 2; default cpu) */
@@ -87,6 +90,9 @@ typedef struct {
   int beginDraw;                     /* r49: "begin draw|clear" (default clear): with background, a frame begins at its first drawing too */
   uint32_t acceleratedBit;           /* r50e: "accelerated 0x2|0x100|0x2000|off" (default off): AGL_ACCELERATED (73) dropped from the
                                         chooser's list and this bit ORed into the renderer's and the formats' flags (the bit search) */
+  int fsDrop;                        /* r53: "fsdrop on|off|N" (default off): dropped frames count toward `fullscreen N` and the attach
+                                        may come on one; N (1000 to 15360) also caps the words at N while not attached (a test aid) */
+  uint32_t fsDropCap;                /* r53: that N, 0 for none */
   uint32_t fsFormatBit;              /* r50i: "fsformat 0xBIT|off" (default off; one bit, 0x1 to 0x80000000): AGL_FULLSCREEN (54) dropped
                                         from the chooser's list (Apple's renderer finds no format with it, row 220) and this bit ORed
                                         into the renderer's and the formats' flags (the full-screen bit search, row 227) */
@@ -96,6 +102,8 @@ typedef struct {
   int sharedStreams;                 /* r50d: "streams shared|own" (default own): one stream group per band, VGT_INDX_OFFSET per batch */
   int depthPart;                     /* r49: "depth part on|off" (default off): a frame's first depth clear may be of a part (xenos_raster_depth_part) */
   int hideWindow;                    /* r47a: "hide window" (default off): the program's windows ordered out while shown on the whole screen */
+  int queueSame;                     /* r51a: "queue same" (1; default off, "queue full"): a drawing with the last queued one's
+                                        state goes without it (xenos_raster_queue_same) */
   int rasterThread;                  /* r48 (decisions 63 (3b), 64): "raster thread" (1; default off): the drawings' raster on a thread
                                         of its own (xenos_raster_queue); a refusal found late skips the frame (counted, logged);
                                         r48c "raster pipeline" (2): the frame's begin, end, build and capture on it too;

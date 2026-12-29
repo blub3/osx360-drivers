@@ -8,7 +8,9 @@
  * client while the full screen is attached and no other client submits in between: colour (queue row 216) and depth with
  * HiZ off (row 221), 600 of 600 frames each, measured by gpusys on XenosGPU 0.0.6d8 (2026-12-27). Outside the full screen
  * the kernel's present draws through EDRAM between submissions, and nothing guards against another client's batch; the App
- * GLD's `split` (r50f) relies on the measured case only and counts gaps in the fence sequence.
+ * GLD's `split` (r50f) relies on the measured case only and counts gaps in the fence sequence. The kernel's own presents
+ * take no fence (only a client's submission moves it), so that count cannot see them: since App GLD r52 (decision 94)
+ * `split` runs only while the full screen is attached.
  */
 
 #ifndef xenos_bands_h
