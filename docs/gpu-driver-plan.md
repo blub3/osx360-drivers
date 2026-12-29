@@ -133,6 +133,21 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 09:00 to 09:20: row 278, the owner's replay on dc1: the flash is gone
+
+- The boot was the only change against row 270: dc1, XenosGPU 0.0.6d15, the full-screen watchdog at 25 s instead of 3 s.
+  Main's AppG b9b94159 and row 270's runner and conf (gpu-work/frozen/dplay2) were used unchanged.
+- The owner played Q3DM1 to the fraglimit and won. Record gpu-work/play-1229-0903. P1 to P7 met:
+  - 0 watchdog ends and 1 attach (row 270: 2 ends and 3 attaches);
+  - 22.33 frames made a second over the attach, 99.89 % presented;
+  - q3config kept with the old file saved beside it, HEALTH PASS.
+  The record's only kernel refusal is the health suite's own test, before the game.
+- Open: a 2.6 s stretch of Apple frames about 28 s into the map (61.7 to 64.3 s, after two late refusals). It is to be
+  read in the GLD log; the owner's eye is asked by the lead.
+- Host only: the picture criterion for the native cgame without the random head (docs/gpu-q3-native-modules-plan.md):
+  no command-line word fixes the seed; three options, the cheapest `+set cg_draw2D 0` in both steps.
+- Next step (09:20): row 277 (the corrected profiled map) on the owner's words; the hitch at 61.7 s read from the log.
+
 ### 2026-12-29 08:41 to 09:01: rows 273 and 275 on the dc1 boot; row 277 written
 
 - On the owner's "Yes, run both" (desk log 08:41:01), on dc1 (XenosGPU 0.0.6d15, the watchdog 25 s), one run each.

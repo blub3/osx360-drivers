@@ -159,3 +159,32 @@ of the manifest's 87 files (desk log 08:21:43).
 8. **The modules' size and the build's warnings:** cgame 256,892 bytes, qagame 358,876 bytes, 0 warnings with -Wall.
 9. **The licence:** GPL-2.0. The bundles are built and used privately, never published or committed. The source stays
    in gpu-work.
+
+## A picture criterion that does not depend on the random head (12-29, after row 275; host only, nothing run)
+
+Row 275's pictures 50 and 80 differed at the status bar's head (x 299 to 330, y 425 to 476 of 640 x 480). The head is
+drawn at x 185 + 3 x CHAR_WIDTH (32) + TEXT_ICON_SPACE (4) = 285, 60 pixels square (ICON_SIZE 48 x 1.25), y 420 to 480
+(cg_draw.c 565, 461; cg_local.h 69 to 72). It turns at times and to angles from random() and crandom() (cg_draw.c 444,
+445, 457 and the head's end time).
+
+- **No command-line word fixes the seed.** The 24 cgame sources hold no srand call. rand(), random() and crandom()
+  (q_shared.h 750, 751) are used in cg_effects.c (51 times), cg_marks.c (36), cg_weapons.c (16), cg_draw.c (6),
+  cg_localents.c (5) and elsewhere. In the qvm, rand is the qvm's own library function. By reading only, that is
+  bg_lib.c, which is not among the 87 fetched files; its seed starts the same at each load. In the native module,
+  rand is libSystem's, whose state the whole process shares. Whether the engine seeds it (srand) is not checked: the
+  engine's source was not fetched. So the two sequences differ by construction, and no cvar reaches them.
+- **Option 1: `+set cg_draw2D 0` in both steps** (a command-line word, no file changed). cg_draw2D (cg_main.c 217,
+  CVAR_ARCHIVE) skips the 2D drawing (cg_draw.c 2505), the head included. The scripted rounds put q3config back byte
+  for byte, so the archived value does not stay. Criterion: pictures 20, 50 and 80 equal byte for byte. It
+  holds only if no random effect (smoke, marks, sparks) is visible in those frames. In row 275 nothing outside the
+  head differed in 50 and 80, but that is one demo's three frames, not a proof.
+- **Option 2: the native cgame built with the qvm's own rand** (bg_lib.c's rand and srand linked into the bundle
+  before libSystem's). The sequence is then the qvm's whenever the same calls come in the same order, and the full
+  pictures can be compared byte for byte. It needs bg_lib.c: one more file of the same GPL commit. That is a
+  download, and "Yes, fetch them" covered the manifest only, so it needs the owner's word.
+- **Option 3: native against native.** Run the native cgame twice and compare B1 with B2 byte for byte (is the module
+  repeatable?), and compare A with B outside the head's 60 x 60 box only. The box is fixed by the defines above,
+  before the run.
+
+Option 1 is the cheapest: it adds one word to both steps and changes no module. The criterion is to be written in a
+row before any run.
