@@ -23,7 +23,7 @@
 # A hang or no answer (a look twice without its end, 60 s apart, or 300 s without a heartbeat): NOTHING more is sent to
 # the Xbox; the record keeps the heartbeat's and ping's last lines and the lead's logger's status and last lines (its
 # folder on this computer, read only); a desk note; release with what may be left. The owner's photo and power cycle next.
-# Fakes for the dry tests: DN_SSH, DN_PING, DN_DESK, DN_OUT, DN_HEALTH, DN_LOGGER, and the dry clock DN_LOOK_S (900),
+# DN_BOOT (below, at BOOT) is no fake. Fakes for the dry tests: DN_SSH, DN_PING, DN_DESK, DN_OUT, DN_HEALTH, DN_LOGGER, and the dry clock DN_LOOK_S (900),
 # DN_HANG_S (300), DN_GAP_S (60), DN_RETRY_S (60), DN_MINDT (60: the rates are judged only over at least this many
 # seconds since the last look), DN_MIN_OK (1: MINUTES below 420 allowed); with the real ssh the
 # script refuses any of them.
@@ -45,7 +45,10 @@ C=/tmp/osx360-gpusys-night
 G5=osx360-build
 PROPS=00463bb14df774d866d32faa9da6d800; SUBMIT=f402b8ad84bbf2efb0fe2fb39d27806f; XGPU=6ac90631268025295f352e4197119b67
 WAKE=310a660e6e441394530be4fbfd6ec07c; STORMSUM=9af90e4f78306a13f9be62592655e1c5
-BOOT=1798555181   # dc2's start, 12-29 15:39:41
+BOOT=${DN_BOOT:-1798555181}   # dc2's start, 12-29 15:39:41
+# DN_BOOT: B1's kern.boottime, 1798555181 or 1798555182 only, also with the real ssh. The lead's word of 20:42:24 on
+# 12-29: kern.boottime reads 1798555182 on the same boot since the clock was set (the lead's logger unbroken since 15:41:52).
+case $BOOT in 1798555181|1798555182) ;; *) echo "DN STOP: DN_BOOT '$BOOT' is not 1798555181 or 1798555182"; exit 1;; esac
 KEXTS='fish.goldfish64.osx360.XenonAudio (0.0.5)
 fish.goldfish64.osx360.XenonEthernet (0.0.6d1)
 fish.goldfish64.osx360.XenonFramebufferTest (0.0.5d3)
@@ -87,7 +90,7 @@ echo "$st" | head -1 | grep -q '^free' || { echo "DN STOP: the desk is not free"
 mkdir -p "$OUT" || exit 1
 R=$OUT/night.txt; HB=$OUT/hb.log; PG=$OUT/ping.log
 say() { echo "$(date '+%F %T') $*" | tee -a "$R"; }
-echo "== dn2 night (row 311), host $(date '+%Y-%m-%d %H:%M:%S'), $MIN minutes; the owner's words: $OWNER_WORDS; the lead's word: $LEAD_WORD" > "$R"
+echo "== dn2 night (row 311), host $(date '+%Y-%m-%d %H:%M:%S'), $MIN minutes; the owner's words: $OWNER_WORDS; the lead's word: $LEAD_WORD; B1 takes kern.boottime $BOOT" > "$R"
 "$DESK" claim gpusys "row 311: the candidate's night on dc2's start (boot 12-29 15:39:41): fork-storm.sh for $MIN minutes on the three processors, a look every 15 min (a pointer move, gs1-submit --sizes 1,4096,7680 1000 as the login user, the counters), health at the end; loads nothing; the owner's words: $OWNER_WORDS; quiet=no" | tail -1
 done_=0; noanswer=0; started=0; hp=; pp=; stopwhy=
 lstop() { [ -n "$hp" ] && { pkill -P "$hp"; kill "$hp"; wait "$hp"; } 2>/dev/null; [ -n "$pp" ] && { kill "$pp"; wait "$pp"; } 2>/dev/null; hp=; pp=; }
