@@ -158,6 +158,13 @@ fi
 fi
 log "2) helpers, the settings file's copy"
 xbox "mkdir -p /tmp/q3 /tmp/sw && ps -axco command | grep -qx Quake3 && { echo 'Quake3 runs: stopped'; exit 1; }; [ -f \"$CFG\" ] && cp -p \"$CFG\" /tmp/q3/q3config.before && md5 -q /tmp/q3/q3config.before | sed 's/^/q3config before: /'" | tee -a "$out/check.txt"
+# 2026-12-29 (decision 133 (3)): the copy above lived only in /tmp/q3, and a restart empties /tmp: after the silence of
+# 15:23 (row 309's map 4) the owner's file could not be put back. So a second copy goes to a durable folder of the login
+# user's, outside the game's folder, under a dated name, and is checked there against the live file before anything else;
+# without it the run stops here. The put-back below still uses /tmp's copy; the durable copies stay as the record.
+dur=$(xbox "D=\"\$HOME/Library/Application Support/OSX360/q3config-saves\"; mkdir -p \"\$D\" && n=\"\$D/q3config.cfg.before-\$(date +%Y%m%d-%H%M%S)\" && cp -p \"$CFG\" \"\$n\" && sync && a=\$(md5 -q \"$CFG\") && b=\$(md5 -q \"\$n\") && [ \"\$a\" = \"\$b\" ] && echo \"q3config durable copy: \${n##*/} \$b\"")
+echo "$dur" | tee -a "$out/check.txt"
+[ $DRY = 1 ] || echo "$dur" | grep -q '^q3config durable copy: q3config.cfg.before-[0-9-]* [0-9a-f]\{32\}$' || { log "the durable copy of q3config failed: nothing staged, stopped"; xbox "rm -rf /tmp/q3/q3config.before /tmp/sw"; exit 1; }
 copy osx360-build/gpu/q3/pfcheck /tmp/q3/pfcheck befef6fa79614b20d23cb8da67d76c95
 copy osx360-build/gpu/wake/saver-wake /tmp/sw/saver-wake 310a660e6e441394530be4fbfd6ec07c
 log "2b) the pixel-format check with this GLD in a renderer folder of its own (nothing else staged before it)"
