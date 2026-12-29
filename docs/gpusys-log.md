@@ -10,6 +10,61 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 10:43 to 10:47: dm1's faster 7,680 words: memory or the logger? (host only, from the records)
+
+The lead's question (10:43). From my records, nothing run.
+
+**What the "rate" is.** D8's rate is the desktop's new frames a second while the client submits, not submissions:
+1000 submissions of 7,680 words take 4.03 to 4.04 s on dc2 and 3.89 to 3.92 s on dm1 (4 % less).
+
+| 7,680 words, five runs | dc2 (272 MiB, the logger watch-35 running) | dm1 (366 MiB, no logger) |
+| --- | --- | --- |
+| the submit call, median (us) | 2994.1 to 3000.2 | 3015.2 to 3019.3 |
+| the submit call, p90 (us) | 3001.1 to 3010.6 | 3123.7 to 3160.2 |
+| submissions whose wait slept 1 ms or more (of 1000) | 991 to 997 | 803 to 843 |
+| desktop frames (in the stream's time) | 74 to 83 | 122 to 136 |
+| the 4,096-word longest gap (ms) | 30.6, 30.5, 30.6, 15.9, 15.4 | 16.4, 16.5, 16.5, 16.5, 16.5 |
+
+- The factors: 1 word 66.8 against 65.0 a second (median of five; 0.97), 4,096 words 64.7 against 64.6 (1.00), at rest
+  66.7 against 66.8 (1.00); only 7,680 words differ, 19.6 against 33.4 (1.70).
+- The CPU's part is not faster on dm1: the call's median is 17 us longer, its slowest tenth about 140 us longer. What
+  changed is the GPU's side: on dm1 16 to 20 % of the fences are written at the wait's first look (0.3 to 0.9 % on dc2),
+  and the desktop's frames get through more often.
+- The other 272 MiB readings at 7,680 words, all with a logger running by the desk log: r64 (watch-14) 997 waits,
+  19.5 frames a second; fo11 (watch-23, 285,212,672 bytes) 995, 21.8; pp2's control (watch-27) 992, 19.7; st1 (watch-33)
+  991, 17.6; dc1 (watch-34) 996, 17.8; dc2 (watch-35) 991 to 997, 18.3 to 20.6. The 4,096-word gap was 30.4 to 45.6 ms in
+  most of them. **No 7,680-word reading of mine on 272 MiB without a logger exists:** 7,680 words came with 0.0.6d10's
+  64 KiB ring (12-27), and the logger ran on every such boot. Whether each logger read kernel memory (kmem=1) is in the
+  lead's records, not mine.
+
+**The submit path (0.0.6d15), and what could depend on the memory or the logger:**
+1. The client's words are read from its buffer through a new cache-inhibited map each call (`XenosGPU_Submit.cpp`
+   159 to 168: `source->map(kIOMapInhibitCache)`, 7,680 uncached reads, about 0.39 us a word); the map enters and removes
+   Tiger's page table entries (the hash table Tiger sizes by its memory). CPU side, inside the call: its median did not
+   change, so not this.
+2. The check, then the words written one by one into the uncached ring at 0x08200000 (the same address on both); the
+   write pointer is written only at the end (`XenosGPU_Ring.cpp` 326), so the GPU starts the batch after the call. The
+   batch begins and ends with WAIT_UNTIL 3D idle (`XenosGPU_Submit.cpp` 256 and 267): a desktop present still drawing
+   holds the client's batch back.
+3. The wait (`XenosGPU_Debug.cpp` 123 to 150): one uncached look at the fence, else about 1 ms asleep (commandSleep in the
+   gate, or IOSleep(1)). It is the GPU's progress that differs.
+- So the candidates are outside our code: the GPU's reads of the ring and its 3D work against the memory traffic of
+  three processors (the logger's reads of kernel memory are such traffic), or when the desktop's present lands against
+  the client's batch (a busy processor moves it). Whether the memory controller treats 366 MiB differently is not known.
+
+**The cheapest test that separates them on one boot** (what I would run; not written as a row):
+- On the next dc2 start (the stick's default): six readings of 20 s each (gs1-submit `--sizes 1,4096,7680 1000`, as
+  rows 280 and 281), the lead's logger stopped and started between them: stopped, running, stopped, running, stopped,
+  running (a stop and start on 272 MiB is proven). Each reading records the waits of a millisecond and the desktop's
+  frames at 7,680 words, the 4,096-word gap, vm_stat's pageouts, and `ps` of the logger. About 4 minutes, no restart
+  beyond that start.
+- Written beforehand: the logger is the cause if the three stopped readings give at most 900 waits and at least 28
+  frames a second and the three running ones at least 980 and at most 23; the memory if all six give at least 980 and
+  at most 23. Anything else: neither shown.
+- On dm1 the counterpart (the logger started) is barred on a dm1 boot without the owner there. A complement without a
+  restart on the running dm1 boot: the same readings while firmware's hold wires 96 MiB (Tiger left with about 270 MiB
+  free): unchanged, the free memory is not the cause (the layout and the hash table stay as they are).
+
 ## 2026-12-29, 10:39 to 10:42: row 281 PASSED (the GPU reading with 366 MiB, dm1's second start)
 
 Branch gpusys/default-candidate `5c0bcd00`, the frozen kit `gpu-work/gpusys-dm1-frozen2/` (`9e4b2799`), XDC2's drivers
