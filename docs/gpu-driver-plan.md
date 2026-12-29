@@ -133,6 +133,17 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 08:04: r54 `fshold`, the design and the host test (decision 114)
+
+- Branch gpu/fshold 69794a7e from main c664f268: the conf words `fshold off|N` and `fsholdmax T` (default off and 20 s),
+  the decision logic in xenos_app_fs.h, and docs/gpu-fshold.md (the design, the integration, the kernel questions, the
+  two demo rounds). Host: test-app-fs PASS (4,221 checks), test-app-conf PASS. No GLD integration, no G5 build, no run.
+- Waits for gpusys's answer from the kernel's source (decision 114 (e)): is a present of the last frame's picture accepted,
+  does it count for the watchdog, and does it have side effects. The lead passes it on.
+- Next step (08:04): on gpusys's answer, the presenter's integration (timed wait, trylock, the context's-end hook), the G5
+  build, and queue rows for the hold round (TWICE 2650, fsholdmax 60) and the guard round (TWICE 2900, fsholdmax 20);
+  the Xbox rounds after the way back to fo11 if `st1` runs first.
+
 ### 2026-12-29 07:38 to 07:54: row 270, the owner's play of main's AppG
 
 - **Row 270 (07:38 to 07:50, AppG b9b94159 = main's, fsdrop and depthfree on, the progress kept): P1 to P5 met as
