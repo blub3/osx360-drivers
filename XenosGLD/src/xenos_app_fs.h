@@ -60,4 +60,29 @@ static inline int xenos_app_fs_words_changed(uint32_t inUse, uint32_t now) {
   return now != 0 && now != inUse;
 }
 
+/* r53 (conf `fsdrop`, decision 104): a frame dropped for its size counts toward `fullscreen N` too, and the attach may come on
+   such a frame (before r53 only drawn frames counted, so a map whose frames were all dropped never attached: row 238 (2)).
+   1 when the attach is due: on, not attached yet, and the frames seen (this one counted) at least N. */
+static inline int xenos_app_fs_attach_on_drop(int on, int state, uint32_t seen, uint32_t at) {
+  return on && state == 0 && at != 0 && seen >= at;
+}
+
+/* r53 (`fsdrop N`, a test aid): the words a frame may use while not attached capped at N, so the demo's frames drop before
+   the attach as the map's do at 7,680; attached, the kernel's number as before. A cap of 0 changes nothing. */
+static inline uint32_t xenos_app_fs_words_cap(uint32_t words, uint32_t cap, int attached) {
+  return cap != 0 && !attached && words > cap ? cap : words;
+}
+
+/* r53g (decision 109 (c), row 262): a frame of Apple's renderer ended while the GLD holds the full screen (state 1). The GLD
+   learned of an end only from a present's answer, and Apple's frames present nothing: when the kernel's watchdog ended the
+   full screen under them (3 s without a present), the GLD stayed "attached" with the game's windows hidden (row 252's first
+   start, row 262). So at each such frame the screen's status is asked: 1 when it reads 0 (not attached: ended), 0 otherwise
+   (not attached here, the status not readable, or attached or shown or on the way back). No call unless the state is 1. */
+static inline int xenos_app_fs_apple_frame(XenosAppScreenCall call, void *ctx, int state) {
+  uint32_t status = 1;
+  if (state != 1) return 0;
+  if (call(ctx, XAF_STATUS, 0, &status) != 0) return 0;
+  return status == 0;
+}
+
 #endif

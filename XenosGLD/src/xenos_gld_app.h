@@ -68,6 +68,9 @@ typedef struct {
      draws it into the drawable; NULL: none */
   void (*appleDrew)(uint32_t context);
   void (*frameEnd)(uint32_t context);   /* r48c (`raster pipeline`): a frame's end on the drawing thread (the window hide) */
+  /* r53g (decision 109 (c)): a frame's end on the drawing thread that was not submitted (Apple's renderer drew it), before
+     the capture; NULL: none */
+  void (*appleEnd)(uint32_t context);
 } XgaHooks;
 
 void xenos_gld_app_setup(const XgaHooks *hooks);

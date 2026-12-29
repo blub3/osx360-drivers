@@ -308,6 +308,7 @@ static unsigned gTexPerspective, gTexPerspectiveRefused, gTexPerspectiveTaken, g
 static unsigned gAlphaDrawings, gAlphaPixels, gAlphaKilled, gAlphaTies, gTexturedPixels, gTexelEdges, gPerspectiveDrawings, gPerspectivePixels, gPerspectiveHalves, gPerspectiveAffine;
 static uint32_t *refColor;
 static float *refDepth;
+static int gDepthFree;                         /* r53e: the `depthfree on` phase */
 static uint8_t *refStencil;                                /* S1: GL's 8 stencil bits */
 static int gStencil;                                       /* S1: the stencil phase (frames clear stencil, drawings test it) */
 static unsigned gStencilFrames, gStencilDrawings, gStencilPixels, gStencilFailed, gStencilDepthFailed, gStencilChanged, gMaskDrawings;
@@ -552,7 +553,8 @@ static void refTriangle(uint32_t width, uint32_t height, const Corner c[3], cons
       if (s->depthTest) {
         const float z = (float)(w[0] * c[0].z + w[1] * c[1].z + w[2] * c[2].z), stored = refDepth[at];
         const uint32_t f = rs->depthFunc - 0x200;
-        if (fabsf(z - stored) < 2e-6f) refUnsure[at] = 1;     /* also its stencil, and everything later at this pixel */
+        /* r53h: in the depthfree phase a test that passes whatever is stored (ALWAYS, LEQUAL at exactly 0) is no tie */
+        if (fabsf(z - stored) < 2e-6f && !(gDepthFree && (f == 7 || (f == 3 && z == 0.0f)))) refUnsure[at] = 1;
         const int pass = f == 7 || (f == 1 && z < stored) || (f == 2 && z == stored) || (f == 3 && z <= stored) ||
                          (f == 4 && z > stored) || (f == 5 && z != stored) || (f == 6 && z >= stored);
         if (!pass) {
@@ -639,6 +641,7 @@ typedef struct { uint32_t slot, n; In v[16]; XenosGLDState s; XenosGLDRaster rs;
 
 static float colorValue(void) { return rnd(4) == 0 ? (float)rnd(256) / 255 : (float)rnd(100001) / 100000; }
 
+static unsigned gDepthFreeDrawings, gDepthFreeWrites;   /* r53h: of them with depth writes on */
 static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depthFrame) {
   static const uint32_t slots[7] = {XR_SLOT_TRIANGLES, XR_SLOT_STRIP, XR_SLOT_FAN, XR_SLOT_QUADS, XR_SLOT_QUAD_STRIP, XR_SLOT_POLYGON, XR_SLOT_POINTERS};
   static const uint32_t srcs[3] = {0, 1, 0x302}, dsts[3] = {0, 1, 0x303};
@@ -683,6 +686,15 @@ static void randomDrawing(Drawing *d, uint32_t width, uint32_t height, int depth
     d->rs.offsetFill = 1;
     d->rs.offsetFactor = ((float)rnd(9) - 4) / 2;
     d->rs.offsetUnits = ((float)rnd(2001) - 1000) * 200;
+  }
+  if (gDepthFree && !depthFrame && rnd(2) == 0) {   /* r53e: a test no stored depth fails, in a frame without a depth clear */
+    d->s.depthTest = 1;
+    d->rs.depthMask = rnd(2);                    /* r53h: writes on or off */
+    gDepthFreeWrites += d->rs.depthMask;
+    d->rs.offsetFill = 0;
+    d->rs.depthFunc = rnd(3) == 0 ? 0x207 : 0x203;
+    if (d->rs.depthFunc == 0x203) for (uint32_t i = 0; i < d->n; i++) d->v[i].z = 0;
+    gDepthFreeDrawings++;
   }
   if (gStencil) {
     /* S1: the stencil test at most drawings, every function and operation, references off the 8 bits too, masks full, empty or
@@ -833,6 +845,8 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
                          (uint32_t)floor(rs.clearColor[1] * 255.0f + 0.5f) << 8 | (uint32_t)floor(rs.clearColor[2] * 255.0f + 0.5f);
   for (uint32_t i = 0; i < width * height; i++) { refColor[i] = clear; refDepth[i] = (float)rs.clearDepth; refUnsure[i] = 0; }
   }
+  if (gDepthFree && !depthFrame)               /* r53h: no depth clear: the reference starts from any depth in [0, 1] */
+    for (uint32_t i = 0; i < width * height; i++) refDepth[i] = (float)((i * 2654435761u >> 12) % 1001) / 1000;
   for (uint32_t i = 0; i < count; i++) {
     Drawing *d = &drawings[i];
     if (gBackground && rnd(5) == 0) {          /* r36: a clear after drawings or of a part: colour, depth or both, in a scissor */
@@ -1207,6 +1221,7 @@ static void reasons(void) {
   CASE("fog", s.fog = 1, XR_SLOT_QUADS, 4, XR_FOG);
   CASE("logic op", s.logicOp = 1, XR_SLOT_QUADS, 4, XR_LOGIC_OP);
   CASE("stencil without a stencil clear", s.stencilTest = 1, XR_SLOT_QUADS, 4, XR_NO_CLEAR);
+  expect(gRaster.noClearAt == XR_NC_STENCIL, "r53d: the stencil check named", gRaster.noClearAt, XR_NC_STENCIL);
   CASE("polygon mode line", s.polygonFront = 0x1b01, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
   CASE("back polygon mode point", s.polygonBack = 0x1b00, XR_SLOT_QUADS, 4, XR_POLYGON_MODE);
   CASE("colour mask without alpha (S1)", s.colorMask = 0xE, XR_SLOT_QUADS, 4, XR_OK);
@@ -1260,8 +1275,10 @@ static void reasons(void) {
   plainState(&s, &rs);
   xenos_raster_begin(&gRaster, 64, 64);
   expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_NO_CLEAR && gRaster.refusedAt == 1, "no clear first", gRaster.reason, 0);
+  expect(gRaster.noClearAt == XR_NC_BACKGROUND, "r53d: no clear first: the background check named", gRaster.noClearAt, XR_NC_BACKGROUND);
   xenos_raster_begin(&gRaster, 64, 64);
   expect(xenos_raster_end(&gRaster) == XR_NO_CLEAR, "nothing at all", gRaster.reason, 0);
+  expect(gRaster.noClearAt == XR_NC_END, "r53d: nothing at all: the end check named", gRaster.noClearAt, XR_NC_END);
   xenos_raster_begin(&gRaster, 64, 64);
   xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
   xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL);
@@ -1277,6 +1294,125 @@ static void reasons(void) {
   xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
   s.depthTest = 1;
   expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_NO_CLEAR, "depth without a depth clear", gRaster.reason, 0);
+  expect(gRaster.noClearAt == XR_NC_DEPTH, "r53d: the depth check named", gRaster.noClearAt, XR_NC_DEPTH);
+  {                                    /* r53e: `depthfree on`: a depth test no stored depth fails, without a depth clear */
+    const XenosGLDState sKept = s;
+    const XenosGLDRaster rsKept = rs;             /* the tests after this block go on from the state before it */
+    static const struct { const char *name; int on; uint32_t func, mask; float z; int offset, clearDepth; XenosRasterReason want; int test; } c[] = {
+      {"r53e: off: LEQUAL, writes off, depth 0 refused", 0, 0x203, 0, 0, 0, 0, XR_NO_CLEAR, 0},
+      {"r53e: LEQUAL, writes off, depth 0 taken without the test", 1, 0x203, 0, 0, 0, 0, XR_OK, 0},
+      {"r53e: LEQUAL at depth 0.5 refused", 1, 0x203, 0, 0.5f, 0, 0, XR_NO_CLEAR, 0},
+      {"r53h: LEQUAL with depth writes, depth 0, taken without the test", 1, 0x203, 1, 0, 0, 0, XR_OK, 0},
+      {"r53h: LEQUAL with depth writes at depth 0.5 refused", 1, 0x203, 1, 0.5f, 0, 0, XR_NO_CLEAR, 0},
+      {"r53h: ALWAYS with depth writes, depth 0.5, taken without the test", 1, 0x207, 1, 0.5f, 0, 0, XR_OK, 0},
+      {"r53h: ALWAYS with a polygon offset refused", 1, 0x207, 0, 0.5f, 1, 0, XR_NO_CLEAR, 0},
+      {"r53h: off: LEQUAL with depth writes, depth 0, refused", 0, 0x203, 1, 0, 0, 0, XR_NO_CLEAR, 0},
+      {"r53e: LESS at depth 0 refused", 1, 0x201, 0, 0, 0, 0, XR_NO_CLEAR, 0},
+      {"r53e: GEQUAL at depth 1 refused (not taken)", 1, 0x206, 0, 1, 0, 0, XR_NO_CLEAR, 0},
+      {"r53e: ALWAYS, writes off, depth 0.5 taken without the test", 1, 0x207, 0, 0.5f, 0, 0, XR_OK, 0},
+      {"r53e: LEQUAL at depth 0 with a polygon offset refused", 1, 0x203, 0, 0, 1, 0, XR_NO_CLEAR, 0},
+      {"r53e: after a depth clear the test stays", 1, 0x203, 0, 0, 0, 1, XR_OK, 1}};
+    for (unsigned k = 0; k < sizeof c / sizeof c[0]; k++) {
+      uint8_t zb[4][256];
+      const uint8_t *zp[4] = {zb[0], zb[1], zb[2], zb[3]};
+      In zv[4];
+      XenosRasterReason got;
+      for (int i = 0; i < 4; i++) { zv[i] = v[i]; zv[i].z = c[k].z; vertexBytes(zb[i], &zv[i]); }
+      plainState(&s, &rs);
+      xenos_raster_depth_free = c[k].on;
+      xenos_raster_begin(&gRaster, 64, 64);
+      xenos_raster_clear(&gRaster, XR_CLEAR_COLOR | (c[k].clearDepth ? XR_CLEAR_DEPTH : 0), &s, &rs);
+      s.depthTest = 1; rs.depthFunc = c[k].func; rs.depthMask = c[k].mask;
+      if (c[k].offset) { rs.offsetFill = 1; rs.offsetUnits = 4; }
+      got = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, zp, 3, &s, &rs, NULL);
+      expect(got == c[k].want && xenos_raster_end(&gRaster) == c[k].want, c[k].name, got, c[k].want);
+      if (got == XR_NO_CLEAR) expect(gRaster.noClearAt == XR_NC_DEPTH, "r53e: refused by the depth check", gRaster.noClearAt, XR_NC_DEPTH);
+      if (got == XR_OK)
+        expect(gRaster.batches >= 1 && gRaster.batch[gRaster.batches - 1].state.depthTest == c[k].test, "r53e: the batch's depth test",
+               gRaster.batches ? gRaster.batch[gRaster.batches - 1].state.depthTest : 99, c[k].test);
+    }
+    /* r53h (decision 109 (3)): sequences in one frame without a depth clear. Two overlapping drawings over the whole picture:
+       the first with writes on at depth 0 (LEQUAL or ALWAYS), the second of the kind named; taken: neither batch has a depth
+       test and the frame uses no depth (the GPU writes none); any other kind refuses the frame as a whole */
+    {
+      static const struct { const char *name; uint32_t func1, mask1, func2, mask2; float z2; XenosRasterReason want; } q[] = {
+        {"r53h: LEQUAL writes on at 0, then an overlapping LEQUAL at 0: taken", 0x203, 1, 0x203, 0, 0, XR_OK},
+        {"r53h: LEQUAL writes on at 0, then LEQUAL at 0 writes on: taken", 0x203, 1, 0x203, 1, 0, XR_OK},
+        {"r53h: ALWAYS writes on at 0, then LEQUAL at 0: taken", 0x207, 1, 0x203, 0, 0, XR_OK},
+        {"r53h: writes on at 0, then LESS at 0: the frame refused", 0x203, 1, 0x201, 0, 0, XR_NO_CLEAR},
+        {"r53h: writes on at 0, then LEQUAL at 0.5: the frame refused", 0x203, 1, 0x203, 0, 0.5f, XR_NO_CLEAR},
+        {"r53h: writes on at 0, then EQUAL at 0: the frame refused", 0x203, 1, 0x202, 0, 0, XR_NO_CLEAR},
+        {"r53h: writes on at 0, then GEQUAL at 0: the frame refused", 0x203, 1, 0x206, 0, 0, XR_NO_CLEAR}};
+      for (unsigned k = 0; k < sizeof q / sizeof q[0]; k++) {
+        uint8_t zb[2][3][256];
+        const uint8_t *zp[2][3];
+        In zv;
+        XenosRasterReason first, second;
+        for (int d = 0; d < 2; d++)
+          for (int i = 0; i < 3; i++) {                 /* one triangle over the whole 64 x 64 picture */
+            memset(&zv, 0, sizeof zv);
+            zv.x = i == 1 ? 128.0f : 0.0f; zv.y = i == 2 ? 128.0f : 0.0f; zv.z = d ? q[k].z2 : 0.0f; zv.w = 1;
+            zv.c[0] = d ? 1.0f : 0.25f; zv.c[3] = 1;
+            vertexBytes(zb[d][i], &zv);
+            zp[d][i] = zb[d][i];
+          }
+        plainState(&s, &rs);
+        xenos_raster_depth_free = 1;
+        xenos_raster_begin(&gRaster, 64, 64);
+        xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+        s.depthTest = 1; rs.depthFunc = q[k].func1; rs.depthMask = q[k].mask1;
+        first = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, zp[0], 3, &s, &rs, NULL);
+        rs.depthFunc = q[k].func2; rs.depthMask = q[k].mask2;
+        second = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, zp[1], 3, &s, &rs, NULL);
+        expect(first == XR_OK && second == q[k].want && xenos_raster_end(&gRaster) == q[k].want, q[k].name, second, q[k].want);
+        if (q[k].want == XR_OK) {
+          unsigned withTest = 0;
+          for (uint32_t b = 0; b < gRaster.batches; b++) withTest += gRaster.batch[b].state.depthTest || gRaster.batch[b].state.depthWrite;
+          expect(withTest == 0 && !gRaster.usesDepth, "r53h: no depth test or write on the GPU", withTest, gRaster.usesDepth);
+        } else expect(gRaster.noClearAt == XR_NC_DEPTH && gRaster.refusedAt == 3, "r53h: refused at the second drawing by check 2",
+                      gRaster.noClearAt, gRaster.refusedAt);
+      }
+    }
+    /* r53h: the depth range 0 to 1 only; writes refused under a part's depth clear (check 3), writes off taken there as r53e */
+    {
+      uint8_t zb[3][256];
+      const uint8_t *zp[3] = {zb[0], zb[1], zb[2]};
+      In zv[3];
+      for (int i = 0; i < 3; i++) { zv[i] = v[i]; zv[i].z = 0; vertexBytes(zb[i], &zv[i]); }
+      xenos_raster_depth_free = 1;
+      for (int r = 0; r < 3; r++) {
+        static const float range[3][2] = {{0.1f, 1}, {0, 0.9f}, {0, 0}};
+        plainState(&s, &rs);
+        xenos_raster_begin(&gRaster, 64, 64);
+        xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+        s.depthTest = 1; rs.depthFunc = 0x203; rs.depthMask = 0; rs.depthNear = range[r][0]; rs.depthFar = range[r][1];
+        expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, zp, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r53h: a depth range other than 0 to 1 refused", r, 0);
+        rs.depthFunc = 0x207;
+        xenos_raster_begin(&gRaster, 64, 64);
+        xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+        expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, zp, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r53h: ALWAYS with a depth range other than 0 to 1 refused", r, 0);
+      }
+      for (int writes = 0; writes < 2; writes++) {
+        XenosRasterReason got;
+        plainState(&s, &rs);
+        xenos_raster_begin(&gRaster, 64, 64);
+        xenos_raster_picture(&gRaster, kBgAddress, 64 * 4, 1);       /* a part's clear needs the picture (r36) */
+        xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
+        s.scissorOn = 1; s.scissorX = 0; s.scissorY = 0; s.scissorW = 32; s.scissorH = 64;
+        rs.depthMask = 1;
+        xenos_raster_depth_part = 1;
+        expect(xenos_raster_clear(&gRaster, XR_CLEAR_DEPTH, &s, &rs) == XR_OK, "r53h: the left half's depth cleared", gRaster.reason, 0);
+        s.scissorOn = 0;
+        s.depthTest = 1; rs.depthFunc = 0x203; rs.depthMask = (uint32_t)writes;
+        got = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, zp, 3, &s, &rs, NULL);
+        xenos_raster_depth_part = 0;
+        expect(got == (writes ? XR_NO_CLEAR : XR_OK), writes ? "r53h: writes under a part's depth clear refused" : "r53e: writes off under a part's depth clear taken", got, writes);
+        if (got == XR_NO_CLEAR) expect(gRaster.noClearAt == XR_NC_DEPTH_PART, "r53h: by check 3", gRaster.noClearAt, XR_NC_DEPTH_PART);
+      }
+    }
+    xenos_raster_depth_free = 0;
+    s = sKept; rs = rsKept;
+  }
   xenos_raster_begin(&gRaster, 64, 64);
   xenos_raster_clear(&gRaster, XR_CLEAR_COLOR, &s, &rs);
   expect(xenos_raster_clear(&gRaster, XR_CLEAR_DEPTH, &s, &rs) == XR_OK && xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, p, 3, &s, &rs, NULL) == XR_OK,
@@ -1583,6 +1719,7 @@ int main(void) {
     xenos_raster_begin(&gRaster, 64, 64);
     xenos_raster_picture(&gRaster, kBgAddress, 64 * 4 - 4, 1);
     expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r36: short rows: XR_NO_CLEAR", 0, 0);
+    expect(gRaster.noClearAt == XR_NC_BACKGROUND, "r53d: short rows: the background check named", gRaster.noClearAt, XR_NC_BACKGROUND);
     xenos_raster_begin(&gRaster, 64, 64);
     xenos_raster_picture(&gRaster, kBgAddress, 64 * 4, 1);
     const XenosRasterReason first = xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL);
@@ -1592,6 +1729,7 @@ int main(void) {
            "r36: the picture is the first batch", gRaster.batches, gRaster.vertices);
     s.depthTest = 1;
     expect(xenos_raster_draw(&gRaster, XR_SLOT_TRIANGLES, list, 3, &s, &rs, NULL) == XR_NO_CLEAR, "r36: depth without its clear", 0, 0);
+    expect(gRaster.noClearAt == XR_NC_DEPTH, "r53d: after a drawing, the depth check named", gRaster.noClearAt, XR_NC_DEPTH);
     gBgBytes = malloc((size_t)(640 * 4 + 8) * 480);
     gBackground = 1;
     for (int phase = 0; phase < 4; phase++) {   /* r46: phases 2 and 3 as 0 and 1 with the background from a copy (gLast) */
@@ -1604,6 +1742,21 @@ int main(void) {
           expect(problem == NULL, "r36: a frame from the picture", seed, i);
         }
     }
+    gDepthFree = xenos_raster_depth_free = 1;     /* r53e: the same frames' kind with `depthfree on`, against the GL rule */
+    gLast = 0;
+    for (int phase = 0; phase < 2; phase++) {
+      gTexturing = phase;
+      for (uint32_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+        for (uint32_t seed = 1; seed <= 12; seed++) {
+          const char *problem = frame(sizes[i][0], sizes[i][1], 9500 + 100 * phase + seed);
+          if (problem) printf("  depthfree %ux%u seed %u: %s\n", sizes[i][0], sizes[i][1], 9500 + 100 * phase + seed, problem);
+          expect(problem == NULL, "r53e: a frame with depthfree on", seed, i);
+        }
+    }
+    gDepthFree = xenos_raster_depth_free = 0;
+    printf("depthfree (r53e, r53h): %u drawings with a dropped depth test, %u of them with depth writes on\n", gDepthFreeDrawings, gDepthFreeWrites);
+    expect(gDepthFreeWrites >= 40, "r53h: drawings with depth writes on", gDepthFreeWrites, 40);
+    expect(gDepthFreeDrawings >= 100, "r53e: drawings with a dropped depth test", gDepthFreeDrawings, 100);
     gTexturing = gBackground = gLast = 0;
     printf("background (r46): frames read from the copy of the drawable %u\n", gLastFrames);
     expect(gLastFrames >= 100, "r46: frames with the background from the copy", gLastFrames, 100);

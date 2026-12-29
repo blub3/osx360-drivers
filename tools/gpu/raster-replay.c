@@ -6,7 +6,8 @@
  *   - the frame built (xenos_raster_build_part, more bands as the GLD does) into memory of fixed GPU addresses: its parts, its
  *     words, and hashes of the command words, the vertex memory and the texture memory, to compare two versions of the code;
  *   - the time of the calls and of the build, the best of R plays.
- * The texture pictures and the drawable's picture are not recorded: they read as zeros (the command words do not depend on
+ * Versions 1 to 3 hold no texture pictures and no drawable's picture: they read as zeros. Version 4 (r53f) holds both ('T' and
+ * 'P' blocks): the texture pictures are then read from it (the hashes change with them), the drawable's picture is skipped (the command words do not depend on
  * texels; the texture hash does, and compares versions only). Settings (mipmaps gpu, programs shared, ...) come from the
  * recording; the submission size from the second argument (default 7680, the gs1 boot's).
  *
@@ -100,11 +101,17 @@ static const uint8_t *stable(uint32_t id, const uint8_t *bytes) {
   if (stables < kMaxContainers) { stableId[stables] = id; stableAt[stables++] = bytes; }
   return bytes;
 }
+/* r53f: version 4's texture pictures by address, the last recorded of each */
+enum { kMaxTexels = 4096 };
+static uint32_t texelId[kMaxTexels], texels;
+static const uint8_t *texelAt[kMaxTexels];
 static const uint8_t *memoryAt(void *context, uint32_t address) {
   uint32_t i;
   (void)context;
   for (i = 0; i < containers; i++)
     if (containerId[i] == address) return containerAt[i];
+  for (i = texels; i-- > 0;)
+    if (texelId[i] == address) return texelAt[i];
   return zeros;
 }
 
@@ -158,6 +165,9 @@ static void endBuild(void *arg, uint32_t play, uint32_t unused2) {
            R->textures == endTextures && R->textureBytes == endTextureBytes ? " (the same)" : " (DIFFER)");
   }
   endAt = t1;
+  if (R->reason != XR_OK && play == 0)                /* r53d: which drawing refused it, and for XR_NO_CLEAR which check */
+    printf("refused at drawing %u, reason %u, the no-clear check %u (1 stencil, 2 depth, 3 a part's depth, 4 background, 5 end)\n",
+           R->refusedAt, (unsigned)R->reason, R->noClearAt);
   if (R->reason != XR_OK) { if (play == 0) printf("the frame was refused: no build\n"); return; }
   if (play > 0 && callsOnly) return;               /* RASTER_REPLAY_CALLS_ONLY=1: the build once, then the calls alone */
   if (startCounted) xenos_raster_start_bands(R, partWords, (uint32_t)startCounted); else R->bands = 0;   /* r50: RASTER_REPLAY_START=N, the hint */
@@ -247,12 +257,14 @@ int main(int argc, char **argv) {
   { const char *e = getenv("RASTER_REPLAY_SLOTS"); slotTimes = e != NULL && *e == '1'; }
   Call *call = NULL;
   uint8_t *file;
-  double bestCalls = 1e30, playsStart;
+  double bestCalls = 1e30, bestLoop = 1e30, playsStart;   /* r51a: bestLoop */
   /* r48: RASTER_REPLAY_THREAD=1: the drawings through xenos_raster_queue (copied, played by its thread; clears and the end
      after a drain), the answers compared after the drain; the time of the calls is then this thread's (copies and waits) */
   /* r48c: RASTER_REPLAY_THREAD=2: the whole frame on the player (begin, calls, end and build), this thread one frame ahead at
      most, as the GLD's `raster pipeline`; the answers compared after the last play */
   const int threaded = getenv("RASTER_REPLAY_THREAD") != NULL ? atoi(getenv("RASTER_REPLAY_THREAD")) : 0;
+  /* r51a: RASTER_REPLAY_SAME=1, conf `queue same`: a drawing with the last full drawing's state queued without it */
+  xenos_raster_queue_same = getenv("RASTER_REPLAY_SAME") != NULL && atoi(getenv("RASTER_REPLAY_SAME")) != 0;
   XenosRasterReason *answers = NULL;
   int queuedAny = 0;                                 /* r48b: a drawing of this play was queued */
   XenosRasterQueueCounts qc;
@@ -274,7 +286,7 @@ int main(int argc, char **argv) {
   if (fread(file, 1, size, f) != size) { fprintf(stderr, "replay: short read\n"); return 2; }
   fclose(f);
   data = file;
-  if (get32() != 0x58524331 || ((version = get32()) < 1 || version > 3)) { fprintf(stderr, "replay: not a recording (XRC1, 1 to 3)\n"); return 2; }
+  if (get32() != 0x58524331 || ((version = get32()) < 1 || version > 4)) { fprintf(stderr, "replay: not a recording (XRC1, 1 to 4)\n"); return 2; }
   frame = get32();
   stateWords = get32();
   rasterWords = get32();
@@ -304,6 +316,10 @@ int main(int argc, char **argv) {
     xenos_texture_border_black = border == 2 ? 0xFF000000u : 0;
   }
   if (version >= 3) xenos_raster_lod_gpu = (int)get32();   /* r46y: conf `lod` */
+  {                                                  /* r53e: RASTER_REPLAY_DEPTHFREE=1 as conf `depthfree on` (not recorded) */
+    const char *d = getenv("RASTER_REPLAY_DEPTHFREE");
+    xenos_raster_depth_free = d != NULL && atoi(d) != 0;
+  }
   {                                                  /* decision 61: RASTER_REPLAY_LOD (0, 1) overrides it */
     const char *l = getenv("RASTER_REPLAY_LOD");
     if (l != NULL) xenos_raster_lod_gpu = atoi(l) != 0;
@@ -318,6 +334,13 @@ int main(int argc, char **argv) {
     if (type == 'E') {
       endAnswer = get32(); endBatches = get32(); endVertices = get32(); endTextures = get32(); endTextureBytes = get32();
       break;
+    }
+    if (type == 'P' || type == 'T') {                 /* r53f: version 4's pictures */
+      const uint32_t at = type == 'T' ? get32() : 0, revision = type == 'T' ? get32() : 0, bytes = get32();
+      const uint8_t *p = getBytes((bytes + 3) & ~3u);
+      (void)revision;
+      if (type == 'T' && texels < kMaxTexels) { texelId[texels] = at; texelAt[texels++] = p; }
+      continue;
     }
     if (type != 'C' && type != 'D') { fprintf(stderr, "replay: unknown record 0x%x after %u calls\n", type, calls); return 2; }
     if (calls == room) { room = room ? room * 2 : 1024; call = realloc(call, room * sizeof *call); }
@@ -341,6 +364,42 @@ int main(int argc, char **argv) {
       for (k = 0; k < c->arg; k++) c->list[k] = getBytes(kVertexBytes);
     }
     c->answer = get32();
+  }
+  {                                                  /* r53d: RASTER_REPLAY_LIST=N: the first N calls as recorded */
+    const char *l = getenv("RASTER_REPLAY_LIST");
+    const uint32_t n = l != NULL ? (uint32_t)atoi(l) : 0;
+    for (k = 0; k < calls && k < n; k++) {
+      float zLow = 0, zHigh = 0;                     /* a drawing's window z (GLEngine's, before zscale), lowest and highest */
+      uint32_t j;
+      for (j = 0; call[k].type == 'D' && j < call[k].arg; j++) {
+        XenosRasterVertex v;
+        xenos_raster_read_vertex(call[k].list[j], &v);
+        if (j == 0 || v.z < zLow) zLow = v.z;
+        if (j == 0 || v.z > zHigh) zHigh = v.z;
+      }
+      printf("z %g to %g, ", zLow, zHigh);
+      if (call[k].type == 'D' && call[k].hasUnit && call[k].unit.container) {   /* unit 0's texture: size, wrap, filters */
+        const uint8_t *t = call[k].unit.container;
+        float xl = 1e9f, xh = -1e9f, yl = 1e9f, yh = -1e9f;
+        for (j = 0; j < call[k].arg; j++) {
+          XenosRasterVertex v;
+          xenos_raster_read_vertex(call[k].list[j], &v);
+          if (v.x < xl) xl = v.x; if (v.x > xh) xh = v.x; if (v.y < yl) yl = v.y; if (v.y > yh) yh = v.y;
+        }
+        printf("texture %ux%u wrap %x %x min %x mag %x, x %g to %g y %g to %g, ", xgs16(t + XGS_T_WIDTH), xgs16(t + XGS_T_HEIGHT),
+               xgs16(t + XGS_T_WRAP_S), xgs16(t + XGS_T_WRAP_T), xgs16(t + XGS_T_MIN), xgs16(t + XGS_T_MAG), xl, xh, yl, yh);
+      }
+      printf("call %u: %c slot %u %s %u, depth test %u func %x mask %u, scissor %u (%u %u %u %u), recorded answer %u\n", k,
+             (int)call[k].type, call[k].slot, call[k].type == 'C' ? "mask" : "vertices", call[k].arg, call[k].s.depthTest,
+             call[k].rs.depthFunc, call[k].rs.depthMask, call[k].s.scissorOn,
+             call[k].s.scissorX, call[k].s.scissorY, call[k].s.scissorW, call[k].s.scissorH, call[k].answer);
+      if (getenv("RASTER_REPLAY_LIST_VERTICES"))          /* the drawing's vertices: window x y z, 1/w, unit 0's s t q */
+        for (j = 0; call[k].type == 'D' && j < call[k].arg; j++) {
+          XenosRasterVertex v;
+          xenos_raster_read_vertex(call[k].list[j], &v);
+          printf("  v %u: %.6f %.6f %.6f %.6f st %.8f %.8f %.8f\n", j, v.x, v.y, v.z, v.w, v.s, v.t, v.q);
+        }
+    }
   }
   printf("recording: frame %u, %ux%u, %u calls, picture %u; settings mip %d shared %d keep %d blocks %d margin %u limit %u border %d %08x; part %u words\n",
          frame, width, height, calls, pictured, xenos_raster_mip_gpu, xenos_raster_rgb_shared, xenos_raster_keep_constants,
@@ -401,6 +460,7 @@ int main(int argc, char **argv) {
       }
       answers[k] = why;
     }
+    if (seconds() - t0 < bestLoop) bestLoop = seconds() - t0;   /* r51a: this thread's calls (in a queued mode: the queueing) */
     if (threaded >= 2) {                               /* r48c: the end and build queued; at most one frame ahead */
       if (threaded == 3) xenos_raster_queue_call(endBuildTurn, R, (uint32_t)play, 0, 1);   /* r48f: per queue */
       else xenos_raster_queue_call(endBuild, NULL, (uint32_t)play, 0, 1);
@@ -436,6 +496,8 @@ int main(int argc, char **argv) {
     printf("thread: %u drawings played, %u refused, %u callbacks, %u waits, %u wraps, most bytes %u; a play: "
            "player %.2f ms, this thread's wait %.2f ms\n", qc.calls, qc.refused, qc.callbacks, qc.drains, qc.full, qc.bytes,
            qc.busyUs / 1e3 / plays, qc.waitUs / 1e3 / plays);
+    printf("queue (r51a, same %s): %u drawings queued without their state, %.0f bytes queued a play; this thread's calls: best "
+           "%.2f ms a play\n", xenos_raster_queue_same ? "on" : "off", qc.same, (double)qc.written / plays, bestLoop * 1e3);
   }
   printf("time, best of %d plays: calls %.2f ms (%.2f us a call), build %.2f ms\n", plays, bestCalls * 1e3,
          calls ? bestCalls * 1e6 / calls : 0.0, bestBuild < 1e29 ? bestBuild * 1e3 : 0.0);

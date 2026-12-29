@@ -92,6 +92,12 @@ int main(void) {
          c.homogeneous == 1, "r28: homogeneous on", (long)c.homogeneous, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhomogeneous yes\n", P, &c) == XAC_BAD_LINE,
          "r28: homogeneous yes is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.depthFree == 0,
+         "r53e: depthfree off by default", (long)c.depthFree, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepthfree on\n", P, &c) == XAC_OK && c.depthFree == 1,
+         "r53e: depthfree on", (long)c.depthFree, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepthfree yes\n", P, &c) == XAC_BAD_LINE,
+         "r53e: depthfree yes is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.times == 0,
          "r40: times off by default", (long)c.times, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntimes on\n", P, &c) == XAC_OK && c.times == 1,
@@ -112,6 +118,14 @@ int main(void) {
          "r48c: raster pipeline", (long)c.rasterThread, 2);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pair\n", P, &c) == XAC_OK && c.rasterThread == 3,
          "r48f: raster pair", (long)c.rasterThread, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pair\n", P, &c) == XAC_OK && c.queueSame == 0,
+         "r51a: queue same off by default", (long)c.queueSame, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nraster pair\nqueue same\n", P, &c) == XAC_OK && c.queueSame == 1,
+         "r51a: queue same", (long)c.queueSame, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nqueue same\nqueue full\n", P, &c) == XAC_OK && c.queueSame == 0,
+         "r51a: queue full", (long)c.queueSame, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nqueue half\n", P, &c) == XAC_BAD_LINE,
+         "r51a: queue half is a bad line", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.beginDraw == 0 && c.depthPart == 0,
          "r49: begin clear and depth whole by default", (long)c.beginDraw, (long)c.depthPart);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nbegin draw\ndepth gpu\ndepth part\n", P, &c) == XAC_OK &&
@@ -301,6 +315,16 @@ int main(void) {
          "r46v: fullscreen 300", (long)c.fullScreen, 300);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfullscreen 0\n", P, &c) == XAC_BAD_LINE,
          "r46v: fullscreen 0 refused", (long)c.fullScreen, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.fsDrop == 0 && c.fsDropCap == 0,
+         "r53: fsdrop off by default", (long)c.fsDrop, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop on\n", P, &c) == XAC_OK && c.fsDrop == 1 && c.fsDropCap == 0,
+         "r53: fsdrop on", (long)c.fsDrop, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 4000\n", P, &c) == XAC_OK && c.fsDrop == 1 && c.fsDropCap == 4000,
+         "r53: fsdrop 4000", (long)c.fsDropCap, 4000);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 999\n", P, &c) == XAC_BAD_LINE,
+         "r53: fsdrop 999 refused", (long)c.fsDropCap, 0);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nfsdrop 15361\n", P, &c) == XAC_BAD_LINE,
+         "r53: fsdrop 15361 refused", (long)c.fsDropCap, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nrecord 20\n", P, &c) == XAC_OK && c.record == 20,
          "r46s: record 20", (long)c.record, 20);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nrecord 0\n", P, &c) == XAC_BAD_LINE,
