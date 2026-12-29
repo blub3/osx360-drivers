@@ -10,6 +10,15 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 09:27: row 280 step 1, Tiger's check on XDC2: PASS
+
+On the lead's word (the desk free; gpu released 09:17): claimed 09:27, `dc4-tiger-check.sh XDC2.MKE 4b0ddf8b… XDC1.MKE
+2ae80195…` from the frozen kit 09:27:22 to 09:27:47, released 09:27. **"dc4 tiger check: PASS", T1 to T7**: 20 files
+each, the same names; only XenosAccel's plist `1bdb6181` and executable `633a9d6d` differ, the plist in one line (0.0.5
+-> 0.0.5d1); `kextload -n -t` valid for both XenosAccel, the link check valid; the no-load link exit 0 with 34 loaded
+kexts, 0 error lines; nothing left. Record gpu-work/gpusys-dc2-tiger/tiger-check.txt. The owner, 09:27:00 (desk log):
+"Yes, run row 277 and then switch to dc2".
+
 ## 2026-12-29, 09:17 to 09:26: decision 120: dc2's row 280 and the dm1 reading, row 281
 
 - **Decision 120** (the lead): the compacted XDC2.MKE `4b0ddf8b` is dc2's (the appended `56256cb6` kept to assign a
@@ -2660,10 +2669,8 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 12-29).
 
-1. **Row 280 (dc2), step 1:** when the lead says the desk is free (after row 278 and gpu's rows): `desk.sh claim
-   gpusys "dc2 Tiger check (row 280)"`, then `bash gpu-work/gpusys-dc4-frozen/XenosGPU/test/dc4-tiger-check.sh XDC2.MKE
-   4b0ddf8bb0b2d9393b06b758fbbde69e XDC1.MKE 2ae801956421a1fcc69f4f10516b6787`, release. Then, on the dc2 boot, first:
-   `bash gpu-work/gpusys-dc2-frozen/XenosGPU/test/dc2-run.sh --run`.
+1. **Row 280 (dc2):** step 1 PASSED 09:27. On the dc2 boot (after gpu's row 277 and the lead's staging), first:
+   `bash gpu-work/gpusys-dc2-frozen/XenosGPU/test/dc2-run.sh --run`, on the lead's word.
 2. **Row 281 (dm1)** after row 279's look: `bash gpu-work/gpusys-dm1-frozen/XenosGPU/test/dm1-run.sh --run` (needs row
    280's passed record).
 3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
