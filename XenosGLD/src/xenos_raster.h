@@ -66,7 +66,7 @@ enum {
 /* r31 (2026-12-14, queue 122): XR_MAX_VERTICES 3 * 8192 to 3 * 16384, as Chess's frame needs about 32,500 (its board's and its
    reflection's quad strips as triangles); XR_GPU_VERTEX_BYTES, the GPU memory a full frame's vertices take at most (positions,
    coordinates and the clear's rectangle, xenos_raster_vertex_bytes), 1 MiB to 2 MiB. A draw's count is 16 bits: at most 65,535. */
-enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 256,
+enum { XR_MAX_VERTICES = 3 * 16384, XR_MAX_BATCHES = 512, XR_VERTEX_BYTES = 32, XR_UV_BYTES = 8, XR_MAX_TEXTURES = 1024,
        XR_GPU_VERTEX_BYTES = 2 << 20 };
 /* GL's clear mask bits. */
 enum { XR_CLEAR_COLOR = 0x4000, XR_CLEAR_DEPTH = 0x100, XR_CLEAR_STENCIL = 0x400 };
@@ -246,7 +246,12 @@ enum { XR_NC_STENCIL = 1, XR_NC_DEPTH = 2, XR_NC_DEPTH_PART = 3, XR_NC_BACKGROUN
    changed, a chain level's revision or picture changed, the frame's table full. */
 enum { XR_LW_RECT = 1, XR_LW_CHAIN = 2, XR_LW_LEVEL = 3, XR_LW_LEVEL2 = 4, XR_LW_UNIT1 = 5, XR_LW_CHECK = 6, XR_LW_CHECK1 = 7,
        XR_LW_CHOOSE = 8, XR_LW_CHOOSE1 = 9 };
-enum { XR_LE_REVISION = 1, XR_LE_PICTURE = 2, XR_LE_TOP = 3, XR_LE_CHAIN_LEVEL = 4, XR_LE_FULL = 5 };
+enum { XR_LE_REVISION = 1, XR_LE_PICTURE = 2, XR_LE_TOP = 3, XR_LE_CHAIN_LEVEL = 4, XR_LE_FULL = 5, XR_LE_BYTES = 6 };
+/* r55q (decision 128 (2), row 300: the load's frame, id's RB_ShowImages, draws every image once and filled the 256 entries):
+   the table holds 1,024 (xenos_texture_place's XTP_MAX), and a frame's textures at most XR_MAX_TEXTURE_BYTES, the area
+   `cache 32` already holds, so the area never grows for such a frame; past it the entry is refused (XR_LE_BYTES), as a full
+   table was before. */
+enum { XR_MAX_TEXTURE_BYTES = 32 << 20 };
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */
 extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */

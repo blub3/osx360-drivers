@@ -481,6 +481,10 @@ static int textureEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *inf
       return (int)i;
     }
   if (r->textures == XR_MAX_TEXTURES) { r->levelsEntryWhy = XR_LE_FULL; return -1; }
+  if (xenos_texture_bytes(l->width, l->height) > XR_MAX_TEXTURE_BYTES - r->textureBytes) {   /* r55q */
+    r->levelsEntryWhy = XR_LE_BYTES;
+    return -1;
+  }
   r->texture[i].id = id;
   r->texture[i].levelNumber = level;
   r->texture[i].revision = l->revision;
@@ -509,6 +513,10 @@ static int chainEntry(XenosRaster *r, uint32_t id, const XenosTextureInfo *info,
       return (int)i;
     }
   if (r->textures == XR_MAX_TEXTURES) { r->levelsEntryWhy = XR_LE_FULL; return -1; }
+  {                                                  /* r55q: the chain's bytes as added below, within the frame's cap */
+    const uint32_t mip = (xenos_texture_bytes(w, h) + 4095) & ~4095u, need = mip + xenos_texture_chain_bytes(w, h);
+    if (need < mip || need > XR_MAX_TEXTURE_BYTES - r->textureBytes) { r->levelsEntryWhy = XR_LE_BYTES; return -1; }
+  }
   r->texture[i].id = id;
   r->texture[i].levelNumber = key;
   r->texture[i].revision = info->level[c->level].revision;
