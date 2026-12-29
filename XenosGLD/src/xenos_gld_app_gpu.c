@@ -64,7 +64,7 @@ static Drawable drawables[XGA_CONTEXTS];
 static XenosAppConf conf;
 static XenosClient client;
 static int clientState;              /* 0 not opened, 1 open, -1 failed */
-static XenosBuffer work, picture;    /* work: commands, then vertices */
+static XenosBuffer workGpu, picture;    /* work: commands, then vertices (r56: workGpu, the first set) */
 /* r46 (conf `background last`): the last GPU picture (picture and pictureOld change places after each GPU frame), and what it
    was copied into; valid only while nothing but that copy has written the drawable since (no Apple frame, no move, no Apple
    drawing outside a frame); drew: a GPU frame was copied since the last frame end */
@@ -327,7 +327,7 @@ static int clientOpen(void) {
   if (clientState == 0) {
     clientState = -1;
     if (xenos_open(&client) == KERN_SUCCESS) {
-      if (xenos_alloc(&client, kCommandBytes + kVertexBytes, &work) == KERN_SUCCESS) clientState = 1;
+      if (xenos_alloc(&client, kCommandBytes + kVertexBytes, &workGpu) == KERN_SUCCESS) clientState = 1;
       else xenos_close(&client);
     }
     note("app client", clientState == 1, 0);
@@ -544,8 +544,9 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
 static pthread_mutex_t presentLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t presentChange = PTHREAD_COND_INITIALIZER;
 static int presentState;                             /* 0 not started, 1 running, -1 refused */
-static int presentBusy;
-static uint32_t presentSequence, presentPicture, presentWidth, presentHeight, presentHanded, presentLate;
+static int presentBusy;                              /* r56: the frames handed and not yet done (0 to 2; at most 1 without inflight 2) */
+static uint32_t presentSequence[2], presentPicture[2], presentWidth[2], presentHeight[2], presentHanded, presentLate;
+static uint32_t presentTake, presentPut;             /* r56: the slots the presenter takes and the drawing thread fills, in turn */
 
 static void *presenter(void *unused) {
   (void)unused;
@@ -553,14 +554,18 @@ static void *presenter(void *unused) {
     uint32_t sequence, pictureGpu, width, height, completed = 0, elapsed = 0;
     pthread_mutex_lock(&presentLock);
     while (!presentBusy) pthread_cond_wait(&presentChange, &presentLock);
-    sequence = presentSequence; pictureGpu = presentPicture; width = presentWidth; height = presentHeight;
+    {
+      const uint32_t at = presentTake & 1;           /* r56: the oldest frame handed */
+      sequence = presentSequence[at]; pictureGpu = presentPicture[at]; width = presentWidth[at]; height = presentHeight[at];
+    }
     pthread_mutex_unlock(&presentLock);
     if (waitFence(sequence, &completed, &elapsed) != KERN_SUCCESS || completed < sequence)
       note("app present wait failed", sequence, completed);
     else if (!fullScreenFrame(pictureGpu, width, height))
       presentLate++;                                 /* not shown (an end, a refusal): its note says why */
     pthread_mutex_lock(&presentLock);
-    presentBusy = 0;
+    presentBusy--;                                   /* r56: one frame done (was: 0) */
+    presentTake++;
     pthread_cond_broadcast(&presentChange);
     pthread_mutex_unlock(&presentLock);
   }
@@ -573,6 +578,38 @@ static void presentIdle(void) {
   while (presentBusy) pthread_cond_wait(&presentChange, &presentLock);
   pthread_mutex_unlock(&presentLock);
 }
+
+/* r56 (conf `inflight 2`, row 305: the players waited 16 % of their time in presentIdle, the GPU's frame, its copy and the
+   flip, while the build of the next frame waited): a frame on the whole screen waits only until at most one frame handed is
+   not done, so the frame two back is copied (its picture is this frame's) and its fence passed (its command and vertex set is
+   this frame's: two sets, in turn). The GPU runs the ring in order (one FIFO for every client, the kernel's command gate), so
+   this frame's draws follow the copy before them. What the CPU writes that the frame before may still read waits as before
+   (presentIdle): a picture or texture area that grows, a frame whose textures are written from the area's bottom again or at
+   its top (copies dropped, not placed, never kept, no cache). */
+static void presentRoom(void) {
+  if (presentState != 1) return;
+  pthread_mutex_lock(&presentLock);
+  while (presentBusy > 1) pthread_cond_wait(&presentChange, &presentLock);
+  pthread_mutex_unlock(&presentLock);
+}
+static XenosBuffer workTwo;                          /* r56: the second command and vertex set */
+static int workTwoState;                             /* 0 not tried, 1 there, -1 refused */
+static int lastHandedSet = -1;                       /* the set of the last frame handed over; -1: none in flight */
+static uint32_t flightFrames, flightDrains[4];       /* frames drawn in flight; drained: growth, textures, more bands, the end */
+static int flightReady(void) {
+  if (workTwoState == 0) {
+    workTwoState = xenos_alloc(&client, kCommandBytes + kVertexBytes, &workTwo) == KERN_SUCCESS ? 1 : -1;
+    if (workTwoState < 0) memset(&workTwo, 0, sizeof workTwo);
+    note("app inflight memory", workTwoState == 1, kCommandBytes + kVertexBytes);
+  }
+  return workTwoState == 1;
+}
+static void flightDrain(int flight, int why) {
+  if (!flight) return;
+  presentIdle();
+  flightDrains[why]++;
+}
+static int flightAgain(int flight) { flightDrain(flight, 2); return 1; }   /* r56: the frame again with more bands */
 
 /* r50: the frame's first plan (xenos_raster_start_bands) with the last built frame's bands as the hint, halved every 32nd frame
    to find the way down; a note every 600 frames: the frames, those started with more than one band, the plans given up */
@@ -652,8 +689,17 @@ static int draw(uint32_t context, XenosRaster *r) {
   uint32_t band = 0, sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
   uint32_t batchAt = 0, pieceSequence = 0;          /* r50f: a split band's next batch; the fence of the piece before (0: none) */
   int result = -1, handOver = 0;
+  int flight, set = 0;                               /* r56: this frame drawn while the frame before is in flight; its set */
+  XenosBuffer *work;
   pthread_mutex_lock(&lock);
-  presentIdle();                                     /* r46z: the last frame's copy and Present done */
+  flight = conf.inflight == 2 && clientState == 1 && presentState == 1 && conf.presentThread && conf.fullScreen && conf.rowsTop &&
+           conf.backgroundLast && fsState == 1 && lastHandedSet >= 0 && flightReady();
+  if (flight) {
+    presentRoom();                                   /* r56: the frame two back done */
+    set = lastHandedSet ^ 1;
+    flightFrames++;
+  } else presentIdle();                              /* r46z: the last frame's copy and Present done */
+  work = set ? &workTwo : &workGpu;
   if (conf.rasterThread < 2) windowsOut(fsState == 1);   /* r47a; r48c: under `raster pipeline` from frameEndHook */
   {
     Drawable *found = findDrawable(context, 0);
@@ -700,6 +746,12 @@ static int draw(uint32_t context, XenosRaster *r) {
   }
   startBands(r);                                     /* r50: the plan C's strip counts say fits (row 201's mirror) */
   if (!xenos_raster_plan(r, &plan)) goto done;             /* r45: the frame's plan, shared with the build */
+  {
+    const uint32_t need = xenos_raster_texture_bytes(r) != 0 && conf.cacheMiB && xenos_raster_texture_bytes(r) < conf.cacheMiB << 20 ?
+                          conf.cacheMiB << 20 : xenos_raster_texture_bytes(r);
+    if (picture.size < plan.destBytes || (conf.backgroundLast && pictureOld.size < plan.destBytes) || (need && textures.size < need))
+      flightDrain(flight, 0);                        /* r56: memory the frame before may read is freed */
+  }
   if (xenos_raster_vertex_bytes(r) > kVertexBytes || (xenos_raster_texture_bytes(r) != 0 && !conf.textures) || !ready(plan.destBytes) ||
       !textureRoom(xenos_raster_texture_bytes(r) != 0 && conf.cacheMiB && xenos_raster_texture_bytes(r) < conf.cacheMiB << 20 ?
                    conf.cacheMiB << 20 : xenos_raster_texture_bytes(r))) {
@@ -709,16 +761,18 @@ static int draw(uint32_t context, XenosRaster *r) {
   memset(&m, 0, sizeof m);
   memset(xenos_raster_spent, 0, sizeof xenos_raster_spent);     /* r46 */
   xenos_raster_texels = 0;
-  m.vertexGpu = work.gpu + kCommandBytes;
-  m.vertexCpu = work.cpu + kCommandBytes / 4;
+  m.vertexGpu = work->gpu + kCommandBytes;
+  m.vertexCpu = work->cpu + kCommandBytes / 4;
   m.vertexBytes = kVertexBytes;
   m.pictureGpu = picture.gpu;
   m.memory = rasterMemory;
   if (xenos_raster_texture_bytes(r) != 0) {           /* A1b */
+    const uint32_t resets = place.resets, unplaced = place.unplaced;
     m.textureGpu = textures.gpu;
     m.textureCpu = textures.cpu;
     m.textureBytes = textures.size;
     if (conf.cacheMiB) { xtp_place(&place, r, textures.gpu, textures.size); placing = 1; }   /* r46 */
+    if (!conf.cacheMiB || place.resets != resets || place.unplaced != unplaced) flightDrain(flight, 1);   /* r56: from the bottom */
   }
   if (conf.backgroundLast) {                         /* r46: the background from the last picture, if the drawable still holds it */
     if (fsState == 1 && r->background && last.valid && last.context == context && last.width == r->width && last.height == r->height) {
@@ -736,18 +790,23 @@ static int draw(uint32_t context, XenosRaster *r) {
     }
     last.valid = 0;                                  /* until this frame's picture is in the drawable */
   }
+  if (flight && placing) {                           /* r56: a texture never kept is written at the area's top every frame */
+    uint32_t i;
+    for (i = 0; i < r->textures; i++)
+      if (!xtp_keepable(&r->texture[i]) && !(r->texture[i].id == XR_BACKGROUND_ID && m.backgroundGpu)) { flightDrain(flight, 1); break; }
+  }
   while (band < plan.bands) {
     const uint32_t from = band, fromBatch = batchAt;
     XenosCmd cmd;
     uint32_t words;
-    xenos_cmd_init(&cmd, (uint32_t *)work.cpu, partWords);   /* r46p */
+    xenos_cmd_init(&cmd, (uint32_t *)work->cpu, partWords);   /* r46p */
     if (conf.times) t0 = nowMicroseconds();
     words = splitNow ? xenos_raster_build_split(r, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(r, &m, &cmd, &band);
     written |= (int)xenos_raster_build_uploaded;
     if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
     const int moved = band > from || (band == from && batchAt > fromBatch);   /* r50f */
     if ((words == 0 || !moved) && xenos_raster_build_why == XR_BUILD_BAND_OVERFLOW && xenos_raster_more_bands(r) &&
-        xenos_raster_plan(r, &plan) && ready(plan.destBytes)) {      /* the picture's memory for the new plan too */
+        xenos_raster_plan(r, &plan) && flightAgain(flight) && ready(plan.destBytes)) {      /* the picture's memory for the new plan too */
       /* r45: a band longer than one submission: the whole frame again with more, smaller bands (the parts already done wrote
          the picture in the old plan's layout; every band of the new plan writes it again) */
       const uint32_t w[4] = {context, from, plan.bands, xenos_raster_build_batch};
@@ -768,7 +827,7 @@ static int draw(uint32_t context, XenosRaster *r) {
       if (say) say('D', "app build failed", w, 6);
       goto done;
     }
-    if (xenos_submit(&client, &work, 0, words, &sequence, &reason, &word) != KERN_SUCCESS) { note("app submit refused", reason, word); goto done; }
+    if (xenos_submit(&client, work, 0, words, &sequence, &reason, &word) != KERN_SUCCESS) { note("app submit refused", reason, word); goto done; }
     if (pieceSequence) {
       /* r50f: the part after a piece of a split band: another client's submission between the two (a gap in the fence
          sequence, which counts every client's submissions) may have drawn over the band's EDRAM; counted and noted, the frame
@@ -806,14 +865,28 @@ static int draw(uint32_t context, XenosRaster *r) {
     lastBands = plan.bands;                          /* r50: the next frame's hint */
   }
   if (conf.times) t0 = nowMicroseconds();
+  if (!handOver) {                                   /* r56: shown or copied here: nothing of this client's may be in flight */
+    flightDrain(flight, 3);
+    lastHandedSet = -1;
+  }
   if (handOver) {                                    /* r46z: the presenter waits, copies and presents */
     pthread_mutex_lock(&presentLock);
-    presentSequence = sequence; presentPicture = picture.gpu; presentWidth = r->width; presentHeight = r->height;
-    presentBusy = 1;
+    while (presentBusy > 1) pthread_cond_wait(&presentChange, &presentLock);   /* r56: a slot free (always so without inflight 2) */
+    {
+      const uint32_t at = presentPut & 1;
+      presentSequence[at] = sequence; presentPicture[at] = picture.gpu; presentWidth[at] = r->width; presentHeight[at] = r->height;
+    }
+    presentPut++;
+    presentBusy++;
     presentHanded++;
+    lastHandedSet = set;
     pthread_cond_broadcast(&presentChange);
     pthread_mutex_unlock(&presentLock);
     if (presentHanded % 300 == 0) note("app present handed", presentHanded, presentLate);
+    if (flight && flightFrames % 600 == 0) {         /* r56: the frames in flight, drained for growth, textures, more bands, the end */
+      const uint32_t w[5] = {flightFrames, flightDrains[0], flightDrains[1], flightDrains[2], flightDrains[3]};
+      if (say) say('D', "app inflight", w, 5);
+    }
   } else if (conf.fullScreen && conf.rowsTop && fullScreenFrame(picture.gpu, r->width, r->height)) {
     /* r46v: on the whole screen; the drawable is not written (the window behind keeps an older picture) */
   } else if (conf.copyBlock) xenos_app_copy_picture_shared(&plan, picture.cpu, (uint8_t *)(uintptr_t)d.address, d.rowBytes, conf.rowsTop);   /* r46k */
@@ -849,6 +922,7 @@ static int draw(uint32_t context, XenosRaster *r) {
   }
   result = 0;
 done:
+  if (result != 0 || !handOver) lastHandedSet = -1;  /* r56: the next frame waits for every frame handed (presentIdle) */
   if (placing) xtp_done(&place, written);
   pthread_mutex_unlock(&lock);
   return result;

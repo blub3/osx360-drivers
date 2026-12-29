@@ -38,6 +38,8 @@ static int keepable(const XenosRasterTexture *x) {
   return 1;
 }
 
+int xtp_keepable(const XenosRasterTexture *x) { return keepable(x); }   /* r56 */
+
 static void dropAll(XenosTexturePlace *p) {
   p->count = p->countBefore = 0;
   p->low = p->lowBefore = 0;

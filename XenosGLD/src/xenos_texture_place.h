@@ -33,6 +33,9 @@ typedef struct {
 } XenosTexturePlace;
 
 void xtp_init(XenosTexturePlace *p);
+/* r56: 1 if a copy of the texture may be kept between frames (not the drawable's picture, no level in client storage); one
+   that is not is written at the area's top in every frame. */
+int xtp_keepable(const XenosRasterTexture *x);
 /* The frame's textures placed in the area (areaGpu, areaBytes; 4 KiB aligned): each texture's offset set, and placed 1 if its
    texels are there already (the build does not convert it). 1: placed; 0: the frame's textures do not fit the area even
    alone, so the frame keeps the offsets it was recorded with (from 0, which overwrite copies: every copy is dropped). */

@@ -98,6 +98,12 @@ int main(void) {
          "r53e: depthfree on", (long)c.depthFree, 1);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ndepthfree yes\n", P, &c) == XAC_BAD_LINE,
          "r53e: depthfree yes is a bad line", (long)c.badLine, 3);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.inflight == 1,
+         "r56: inflight 1 by default", (long)c.inflight, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ninflight 2\n", P, &c) == XAC_OK && c.inflight == 2,
+         "r56: inflight 2", (long)c.inflight, 2);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ninflight 3\n", P, &c) == XAC_BAD_LINE,
+         "r56: inflight 3 is a bad line", (long)c.badLine, 3);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.times == 0,
          "r40: times off by default", (long)c.times, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\ntimes on\n", P, &c) == XAC_OK && c.times == 1,
