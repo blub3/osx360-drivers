@@ -2522,3 +2522,133 @@ Nothing of sound waits on the Xbox. On a later Xbox slot (the lead's word):
 - au12 in a boot of its own: entry `au12`, `AU12.ELF`, `XAU12.MKE`,
   `kboot.conf.before-au12.bak`. `XAU12.MKE` is built from `XL3S.MKE`, the archive `l3t` also
   boots, so it stays valid on `l3t`; the firmware for `AU12.ELF` would be `L3T.ELF`'s.
+
+## 2026-12-29 08:04: Quake 3's videos without sound, a host-only study (the lead, 07:54)
+
+The owner, at 07:49, quoted by the lead: "the Videos don't have sound in Quake 3". The task:
+work out from id's public source how a video's sound is played, against effects and music, and
+what XenonAudio does with it. Rules for the study: no Xbox and no build; the game's program is
+not changed and not disassembled; no value is taken from its configuration file.
+
+**Sources.**
+- id's GPL release on GitHub (`id-Software/Quake-III-Arena`, branch `master`), read only and
+  saved in a folder of its own:
+  - `code/client/`: `cl_cin.c`, `snd_dma.c`, `snd_mix.c`, `snd_mem.c`, `snd_local.h`,
+    `cl_main.c`;
+  - `code/macosx/macosx_sndcore.m`, the Core Audio backend (`macosx_snddma.m` is the old Sound
+    Manager one, and it prints none of the lines below);
+  - `code/game/q_shared.h`.
+- The game's console logs that `gpu` keeps beside the repository: 109 starts on the Xbox,
+  this morning's play among them. Only their sound lines were read.
+- The game names itself `Q3 1.32c MacOSX-ppc May  8 2006`. The public source is 1.32b, so its
+  Mac backend may differ from the program that runs. Only what the log prints can be matched.
+
+**The log against the source, line by line.** All 109 starts print the same lines.
+- `Chunk size = 2048`, `Buffer size = 16384`, `48000.000000 mSampleRate`, 2 channels, 32
+  bits: these come from `SNDDMA_Init` (sndcore.m 153 to 215).
+- `Chunk Count = 8` and `2048 submission_chunk`: the chunk is halved only when the device runs
+  at exactly 44,100 Hz (line 230). At 48,000 Hz it stays 2048.
+- `22050 speed`: `dma.speed = 22050` is fixed (line 243). The device's own rate is commented
+  out beside it.
+- `sound system is muted` and `No background file.`: `S_Init` sets the mute and prints this
+  block at every start (snd_dma.c 174 and 184). `S_BeginRegistration` lifts the mute right
+  after (line 371, called from `CL_StartHunkUsers`, cl_main.c 2155). The block says nothing
+  about the play.
+
+**The three paths of sound (from the source).**
+- **Effects** are mixed into the game's 22,050 Hz buffer channel by channel. Each one is
+  resampled from its own rate to 22,050 (snd_mem.c 249). They are pulled: at every update the
+  mixer fills from the playback point onward.
+- **Music** is a WAV file streamed into the raw-sample ring (`S_UpdateBackgroundTrack`, then
+  `S_RawSamples`). The ring is refilled at every update up to 16,384 samples ahead of the
+  playback point (snd_dma.c 1550). Music is pulled too.
+- **A video's sound** (RoQ) goes into the same ring:
+  - Each sound chunk of the file is decoded and handed over as 22,050 Hz 16-bit (cl_cin.c 1218
+    and 1228).
+  - The video's frames, and with them its sound chunks, come 30 a second by the wall clock
+    (cl_cin.c 1443). So the video's sound is pushed: it arrives in real time, whatever the
+    mixer's clock does.
+  - `S_RawSamples` puts a chunk at the ring's end. When that end has fallen behind the playback
+    point, it puts the chunk at the playback point instead (snd_dma.c 964).
+  - The mixer copies from the ring only from `s_paintedtime` on (snd_mix.c 583). That is set to
+    the playback point plus one chunk (2048) at every update (snd_dma.c 1228).
+- The video cannot ask for another format: the rate 22,050 is written into the call. Nothing of
+  a video reaches the device except the game's one mixed stream.
+
+**The backend at 48,000 Hz (from the source).**
+- The Core Audio callback converts the 16-bit mix to floats. At 44,100 Hz with a speed of
+  22,050 it writes every sample twice (sndcore.m 81). For any other rate it copies sample for
+  sample (line 107).
+- Each call hands over one chunk (1024 stereo frames) and moves the game's playback point by
+  1024 frames (lines 115 and 276).
+- The game asks the device for a buffer of 2048 × 4 = 8192 bytes, that is 1024 float frames.
+  The log has no error line for it.
+- So at 48,000 Hz the callback runs 46.9 times a second, and the game's playback point moves
+  48,000 frames a second through a mix built for 22,050. Everything the game mixes plays 2.18
+  times too fast, 13.5 semitones too high.
+- Effects and music still sound, because they are pulled from the playback point. They are too
+  fast and too high.
+- The video's sound comes at 22,050 samples a second against a clock that takes 48,000. It falls
+  behind by 25,950 samples a second. After at most 0.63 s (the ring's 16,384 samples), every
+  chunk is put at the playback point, while the mixing starts 2048 samples beyond it.
+  - If each chunk carries one frame's 1/30 s, which is 735 samples (a guess about the files),
+    none of it is ever mixed and the video is silent.
+  - Chunks longer than 2048 samples would sound broken up instead.
+- At 44,100 Hz (a G5 in its usual setting) the clock and the video agree.
+
+**A contradiction with the owner's ear.** On 12-27 the owner said "Sound, keys and mouse work
+fine". The source predicts effects more than an octave too high. Either the ear did not notice
+it (voices sound like a chipmunk), or 1.32c's callback is not 1.32b's. The log shows that the
+setup is unchanged (the halving happens at 44,100 Hz only), but it cannot show the callback.
+
+**XenonAudio (from its own source and this log).**
+- It offers one format: 48,000 Hz, 2 channels, 16 bits (XenonAudioEngine.cpp 42 to 85, minimum
+  = maximum = 48,000). The system presents it to programs as 32-bit floats at 48,000, as the
+  game's log shows. No program can choose 44,100 Hz on the Xbox.
+- au11's settings, which are `l3t`'s XenonAudio:
+  - `KeepRunning` 1 and `IdleSignal` 4 act when the engine stops. The game starts the device
+    at its sound start and stops it only at its sound end (sndcore.m 248 and 291). A video stops
+    only the game's own sounds (`S_StopAllSounds`). So the engine does not stop around a video.
+  - `GainTop` 20 and `SampleSwap` 1 act on all sound alike, effects included.
+  - `TimerWrap` 1 sets the clock by which the system calls the game. It measured right on 12-14
+    (the tone test).
+- The lost start after silence (AU-1, 0.5 to 1 s) could cut a video's first second, not a whole
+  video.
+
+**Candidate causes, most likely first.**
+1. **The game's backend at 48,000 Hz** (from the source; the log matches every printed line).
+   - By ear, two minutes on the Xbox: start a match and listen to the announcer's "Fight!" and
+     the map's music. High and fast like a chipmunk means this cause. Normal pitch means 1.32c's
+     callback differs, and this cause falls.
+   - Then on the G5, with the same video: with the output at 44,100 Hz the video must have
+     sound. With the output set to 48,000 Hz in Audio MIDI Setup (Built-in Output, Format; the
+     G5 offers both rates), the video must go silent and the effects go high. Then set it back.
+     This tells the game from XenonAudio on a real Mac. The G5's setting is a change of
+     settings: it needs the lead's or the owner's word.
+2. **The video ran while the game's sound was off** (from the source; possible on any Mac).
+   `CL_ShutdownAll` mutes until the next `S_BeginRegistration`, and `S_RawSamples` then returns
+   at once. It cannot apply to the videos at the game's start, which play after registration.
+   Test: the same video on the G5 at 44,100 Hz, and on the Xbox whether menu sounds play right
+   after the video.
+3. **Music is not a separate cause.** Cause 1 predicts music that is audible but too fast. Music
+   at the right speed refutes cause 1. Music silent too points to cause 2 or to the ring itself
+   (guess).
+4. **XenonAudio's start after silence** cuts at most the first second, not the whole video
+   (from its source and AU-1's rounds).
+- Ruled out (from the source): the mute line, and a format the video would ask for.
+
+**If cause 1 holds (not asked).** The game's program cannot be changed, and no setting helps:
+the speed 22,050 and the doubling at exactly 44,100 Hz are written into the code. The device
+would have to run at 44,100 Hz. XenonAudio would have to offer that rate, either by the hardware
+(whether it can is not known) or by converting to 48,000 in the driver, behind a key. That is an
+AU-3 item.
+
+### Next step
+
+The study waits for the owner's ear (cause 1, the first test) and for the lead's word on the G5
+test. Nothing of sound waits on the Xbox. On a later Xbox slot (the lead's word):
+
+- the first real run of `audio-au11.sh check` with the new `bootline()`: one look, no sound;
+- au12 in a boot of its own: entry `au12`, `AU12.ELF`, `XAU12.MKE`,
+  `kboot.conf.before-au12.bak`. `XAU12.MKE` is built from `XL3S.MKE`, the archive `l3t` also
+  boots, so it stays valid on `l3t`; the firmware for `AU12.ELF` would be `L3T.ELF`'s.
