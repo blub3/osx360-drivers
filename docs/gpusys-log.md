@@ -10,6 +10,24 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 07:55 to 08:01: the lead's question on `fshold` (row 270), row 258 corrected, main merged
+
+- **The full screen against gpu's `fshold`** (source of 0.0.6d11 `61ee624` and of main's 0.0.6d14; the answer is in
+  coordination/notes/gpu.md):
+  - A present always flips to the buffer not shown, so a hold without new drawing steps back one frame.
+  - With an old fence a present is accepted and restarts the watchdog. It counts as a present and a flip, and writes no
+    fence.
+  - It must be serialized with the game's swap.
+  - The key `XenosGPUFullScreenWatchdogMS` (500 to 30,000 ms) is the alternative with no plug-in change.
+- **The refusal of 07:46:16 was expected:** the client loses both screen buffers at the watchdog's end, so the next
+  frame's resolve into 0x1f800000 was refused (reason 7).
+  - A fault in my log line: refusals during the way back lack the "after the end" mark.
+- **Row 258:** the run takes about 35 s, not 6 min (the control: 14:59:45 to 15:00:17). S7's base is the control
+  decision 99 left NOT VALID; noted in the row, and the lead may make S7 recorded only.
+- **The frozen kit is unchanged since 20:59:** 918fb41f, 4e6b7e0b and 16dd8795, all r-x. On the host and the G5:
+  XST1 eecc3c4e and the three tools.
+- **Main `c664f268` merged:** into gpusys/stall-moving-ring (`29ac32b5`) and gpusys/log. My folders are unchanged by it.
+
 ## 2026-12-28, 20:58 to 20:59: row 258's step 1 (Tiger's check of XST1.MKE) PASSED
 
 - On the lead's word of 20:57, on the fo11 boot of 19:57:05 under my claim, with the desk free before and after.
@@ -2492,13 +2510,13 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 ## Next step
 
-Main is `01045e1` (XenosAccel 0.0.5d1 merged at 20:46 on the owner's words, on rows 249 and 255).
+Main is `c664f268` (merged into my branches 12-29). XenosAccel 0.0.5d1 has been in main since 01045e1.
 
 1. **Row 258 (XenosGPU 0.0.6d15, the stall line only on a standstill):** the lead proposes it to the owner on 12-29.
    - Step 1, Tiger's check, PASSED at 20:59 on the fo11 boot; the lead's staging side is ready (ST1.ELF 77df2bd5).
    - Next: the owner's go and eject start of `st1`; then, first on that boot, `ST1_KIND=<the prediction> bash
      gpu-work/gpusys-st1-frozen/XenosGPU/test/st1-run.sh --run`.
 2. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
-3. **Open, not started:** K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
+3. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.
