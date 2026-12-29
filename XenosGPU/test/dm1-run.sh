@@ -19,6 +19,11 @@
 # - The verdict "dm1 run: PASS" or "dm1 run: FAIL" (D1 to D13).
 # Results in gpu-work/gpusys-dm1-run (never committed). Fakes for the dry tests: DM1_SSH, DM1_DESK, DM1_OUT, DM1_HEALTH,
 # DM1_BASE (the accel values' baseline), DM1_REF (row 280's record).
+# Corrected at 10:23 on 12-29, before row 281's run (the lead's message of 10:22): D1 no longer judges kboot.conf's
+# default (the stick's default is dc2 again since the owner's "Yes, put the default back to dc2" of 10:10:12; dm1 is
+# named by hw.memsize 383,778,816 with D2's kexts: XDC2's drivers with 366 MiB are dm1's only); the limits printed to
+# two decimals (1.5 times 210.1 is 315.15, printed 315.1 before); at the first command the Xbox does not answer the
+# script stops and sends nothing more (no clean-up), and a session that stops answering ends after about 15 s.
 set -u
 mode=${1:-}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,7 +34,7 @@ OUT=${DM1_OUT:-$top/gpu-work/gpusys-dm1-run}
 REF=${DM1_REF:-$top/gpu-work/gpusys-dc2-run/boot.txt}
 HEALTH=${DM1_HEALTH:-$here/../../tools/host/xbox-health.sh}
 BASE=${DM1_BASE:-$top/gpu-work/gpusys-accel-values-gs1.txt}
-S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15"
+S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=5 -o ServerAliveCountMax=3"
 C=/tmp/osx360-gpusys-dm1
 G5=osx360-build/gpusys
 PROPS=00463bb14df774d866d32faa9da6d800; SUBMIT=f402b8ad84bbf2efb0fe2fb39d27806f; XGPU=6ac90631268025295f352e4197119b67
@@ -65,14 +70,14 @@ fi
 lim() { echo "$1" | LC_ALL=C awk -v k="$2" '{ n = 0; for (i = 1; i <= NF; i++) { if ($i !~ /^[0-9.]+$/) { print "none"; exit } a[++n] = $i + 0 }
     if (n != 5) { print "none"; exit }
     for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) if (a[j] < a[i]) { t = a[i]; a[i] = a[j]; a[j] = t }
-    printf "%.1f\n", 1.5 * (k == "median" ? a[3] : a[5]) }'; }
+    printf "%.2f\n", 1.5 * (k == "median" ? a[3] : a[5]) }'; }
 LMED=$(lim "$DC2GAPS" median); LMAX=$(lim "$DC2GAPS" max); LC1=$(lim "$DC2C1" max); LC4=$(lim "$DC2C4" max)
 
 case $mode in
   --dry)
     echo "DRY: desk: refuse unless free and no quiet=yes; claim gpusys; release at the end in every case"
     echo "DRY: row 280's record $REF: passed $REFOK; dc2's gaps at 7680:${DC2GAPS:- none}; the limits: median $LMED, maximum $LMAX, controls $LC1 (1 word) and $LC4 (4096 words)"
-    echo "DRY: desk.sh state (recorded): kboot.conf default=dm1, processors running 3, a cache boot; hw.memsize 383778816"
+    echo "DRY: desk.sh state (recorded): processors running 3, a cache boot (kboot.conf's default recorded, not judged); hw.memsize 383778816"
     echo "DRY: copy g5:~/$G5/fo11/tools/fs-props ($PROPS), g5:~/$G5/r64t2/gs1-submit ($SUBMIT), g5:~/$G5/r64t2/xenos-gpu ($XGPU), g5:~/$G5/accel/accel-values ($VALUES) to xbox:$C"
     echo "DRY: the looks (uptime, the boot, hw.tbfrequency, hw.memsize, the desktop, kextstat, the log's reach), the published heap (fs-props --platform), the overlap lines, this boot's XenosGPU and XenosAccel lines, the keys, accel-values against $BASE, the rate at rest over 20 s, fs-props $NUMS"
     echo "DRY: $RUNS times the sizes as row 274's: gs1-submit --sizes $SIZES 1000 (600 s watchdog each, as the login user)"
@@ -90,18 +95,22 @@ mkdir -p "$OUT" || exit 1
 R=$OUT/boot.txt
 echo "== dm1 run, host $(date '+%Y-%m-%d %H:%M:%S')" > "$R"
 "$DESK" claim gpusys "dm1 run (the default candidate's step 5: dc2 with 366 MiB): the GPU reading on the dm1 boot (looks, the keys, accel-values, the rate at rest, gs1-submit --sizes $SIZES 1000 five times as the login user, health); loads nothing; about 3 min" | tail -1
-done_=0
+done_=0; noanswer=0
 finish() {
   [ $done_ = 1 ] && return; done_=1
+  if [ $noanswer = 1 ]; then   # nothing more to the Xbox after a command without an answer (the lead, 10:22)
+    "$DESK" release gpusys "dm1 run stopped: the Xbox did not answer; nothing loaded or unloaded; $C may be left" | tail -1
+    return
+  fi
   $S xbox "case $C in /tmp/osx360-gpusys-*) rm -rf $C;; esac" < /dev/null
   "$DESK" release gpusys "dm1 run done; nothing loaded or unloaded; no GPU client left open; $C removed" | tail -1
 }
 trap finish EXIT
 
 echo "state: $("$DESK" state 2>&1 | tail -1)" >> "$R"
-$S xbox "rm -rf $C && mkdir $C" < /dev/null || { echo "DM1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
+$S xbox "rm -rf $C && mkdir $C" < /dev/null || { echo "DM1 STOP: no answer from the Xbox" | tee -a "$R"; noanswer=1; exit 1; }
 for f in fo11/tools/fs-props r64t2/gs1-submit r64t2/xenos-gpu accel/accel-values; do
-  $S g5 "cat ~/$G5/$f" < /dev/null | $S xbox "cat > $C/$(basename $f)" || { echo "DM1 STOP: copy of $f failed" | tee -a "$R"; exit 1; }
+  $S g5 "cat ~/$G5/$f" < /dev/null | $S xbox "cat > $C/$(basename $f)" || { echo "DM1 STOP: copy of $f failed" | tee -a "$R"; noanswer=1; exit 1; }
 done
 reading() {   # $1: first (the looks), sizes (as dc1-spread.sh's) or again (the processes, the numbers and the log)
   { printf 'C=%s\nNUMS="%s"\nKEYS="%s"\nWHAT=%s\nSIZES=%s\n' "$C" "$NUMS" "$KEYS" "$1" "$SIZES"; cat <<'EOT'
@@ -179,25 +188,26 @@ fi
 EOT
   } | $S xbox 'bash -s' >> "$R" 2>&1
 }
-reading first || { echo "DM1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
+reading first || { echo "DM1 STOP: no answer from the Xbox" | tee -a "$R"; noanswer=1; exit 1; }
 for n in $(seq 1 $RUNS); do
   # Each run as row 276's sizes block, word for word; its lines renamed sizesN in the record.
   RR=$R; R=$OUT/sizes$n.txt; : > "$R"
   reading sizes; e=$?; R=$RR
-  [ $e = 0 ] || { echo "DM1 STOP: no answer from the Xbox (sizes run $n)" | tee -a "$R"; exit 1; }
+  [ $e = 0 ] || { echo "DM1 STOP: no answer from the Xbox (sizes run $n)" | tee -a "$R"; noanswer=1; exit 1; }
   sed -e "s/^sizes: /sizes$n: /" -e "s/^sizes exit: /sizes$n exit: /" -e "s/^sizes log: /sizes$n log: /" \
       -e "s/^sizes stall line: /sizes$n stall line: /" -e "s/^before sizes /before sizes$n /" -e "s/^after sizes /after sizes$n /" \
       "$OUT/sizes$n.txt" >> "$R"
 done
 bash "$HEALTH" "$OUT/health.txt" > "$OUT/health.out" 2>&1; echo "health exit: $?" >> "$R"
 grep -h -e '^HEALTH' -e '^crash logs' -e '^heap: ' "$OUT/health.out" "$OUT/health.txt" 2>/dev/null | sort -u >> "$R"
-reading again || { echo "DM1 STOP: no answer from the Xbox" | tee -a "$R"; exit 1; }
+grep -q '^HEALTH FAIL: SSH' "$OUT/health.out" && { echo "DM1 STOP: no answer from the Xbox (health)" | tee -a "$R"; noanswer=1; exit 1; }
+reading again || { echo "DM1 STOP: no answer from the Xbox" | tee -a "$R"; noanswer=1; exit 1; }
 cat "$R"
 
 fail=0
 crit() { if eval "$2"; then echo "PASS $1" | tee -a "$R"; else echo "FAIL $1" | tee -a "$R"; fail=1; fi; }
-crit "D1 the dm1 boot: kboot.conf's default dm1, hw.memsize 383778816, three processors, the cache, hw.tbfrequency 49875000" \
-     "grep -q '^state: .*default=dm1;' $R && grep -q '^memsize: 383778816\$' $R && grep -q '^state: .*processors running 3;' $R && grep -q '^state: .*driver cache used' $R && grep -q '^tbfrequency: 49875000\$' $R"
+crit "D1 the dm1 boot: hw.memsize 383778816, three processors, the cache, hw.tbfrequency 49875000 (kboot.conf's default recorded: $(sed -n 's/^state: .*kboot.conf [0-9a-f]* \(default=[a-z0-9]*\);.*/\1/p' "$R" | head -1))" \
+     "grep -q '^memsize: 383778816\$' $R && grep -q '^state: .*processors running 3;' $R && grep -q '^state: .*driver cache used' $R && grep -q '^tbfrequency: 49875000\$' $R"
 crit "D1 the desktop: WindowServer, loginwindow, Finder, Dock; the log reaches back before the boot" \
      "( for p in WindowServer loginwindow Finder Dock; do grep -q \"^process \$p: [0-9][0-9]*\$\" $R || exit 1; done ) && grep -q '^the log reaches back before the boot: yes\$' $R"
 crit "D2 the nine project kexts at XDC2's versions (XenosAccel 0.0.5d1, XenosGPU 0.0.6d15), the tools copied" \
