@@ -26,7 +26,7 @@
 
 #include <stdint.h>
 
-enum { kXenosPresentPriorityMaxTicks = 10 };   /* the timer's stall line comes at 10 busy ticks: K below it */
+enum { kXenosPresentPriorityMaxTicks = 10 };   /* the busy ticks at which the stall line came through 0.0.6d14 */
 
 /* The key's value as K: 0 (off) unless it is present, a number, and 1 to kXenosPresentPriorityMaxTicks. */
 static inline uint32_t xenosPresentPriorityTicks(int present, int isNumber, uint32_t value) {
