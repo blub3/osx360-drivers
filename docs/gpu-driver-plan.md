@@ -133,6 +133,17 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 06:33 to 06:34: the merge build passed on the G5
+
+- **r53m (4703d341 on gpu/queue-same, `git archive` alone, main 01045e1 in it): full make-gld PASS.** Exit 0 after
+  19,576 s (22:51:17 to 04:17:33), FAIL lines 0, PASS lines 45; test-raster's three passes 424655, 424675 and 424480
+  checks, 0 failures (from 01:12:10 in the pass queue, before the products). AppG b9b9415972ccd486c824b0559f4ecdad,
+  App 62eabb817bb85352ecce09f6d09cb2ba, direct 88f3b1a6: r53h's side build byte for byte, so rows 268 to 270 ran and
+  name the merge build's own AppG. Queued passes: r53d 423510/423530/423335 and r53e 424640/424660/424465 checks, 0
+  failures (rows 256, 259; r53e's binary is r53f's and r53g's, row 265).
+- Next step (06:34): the merge candidate is gpu/queue-same at 4703d341, on the lead's word and the owner's OK; row 270
+  (the owner's play of that AppG) on the owner's words; native modules and PA_SU_VTX_CNTL on the owner's word.
+
 ### 2026-12-28 22:46 to 22:54: the 302 text pixels placed (a coverage tie), row 269, the play candidate (row 270), the merge build
 
 - **What native modules would take (the lead's point (1); the owner's matter, no work before the owner's word).** Each
