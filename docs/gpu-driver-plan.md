@@ -133,6 +133,38 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 09:25 to 09:24: row 278's hitch placed (host only, from the record)
+
+The owner saw "one brief moment where it hang". From gpu-work/play-1229-0903's GLD log, on the GLD's clock:
+
+- **Measured, the sequence:**
+  1. Frame 0x46d (61.705 s) had 2,993 calls, against about 1,020 in the frames before.
+  2. It was refused late by the raster's window-depth check, reason 12 `XR_DEPTH_RANGE`: a vertex's z, after any
+     polygon offset, outside [0, 1] (xenos_raster.c:729). A late refusal leaves the frame undrawn, and the screen keeps
+     the last picture.
+  3. The next frame, 0x46e, was skipped (11.9 ms): its calls had been withheld from Apple, and its shadow gave
+     `XR_NO_CLEAR` at the end.
+  4. The policy's `enter 2` then had Apple's software renderer draw 0x46f and 0x470, at 1.260 s and 1.255 s (about
+     3,100 calls each).
+  5. The GPU came back at 0x471 (64.380 s).
+
+  So 2.68 s passed without a new picture.
+- **Measured, the same in row 270** (play-1229-0738, Q3DM1, 523.91 s): 0x2a85 refused late for the depth range, 0x2a86
+  skipped, 0x2a87 and 0x2a88 on Apple's renderer at 0.773 s and 0.755 s (about 370 to 560 calls). That makes 1.6 s,
+  which the owner did not mention then. The load stretches at 31.3 s (row 278) and 41.6 s (row 270) follow the same
+  path from a texture refusal (reason 4).
+- **Not in the record:** which drawing and which z. The late refusal line carries no z: only an Apple frame refused for
+  the depth range logs it. The call counts show no marker of a game event at the refusal.
+- **The smallest changes:**
+  (a) The z on the late refusal line, as the Apple frame line already has it: a log word on the host, nothing changes
+      on the screen. It decides between the next two.
+  (b) A cheaper fall-back by a conf word: `enter 1` leaves one Apple frame instead of two, here 1.26 s instead of 2.52
+      s. It needs a row: a frame that is takeable only every other time would then try the GPU and move, with the
+      back-off doubling.
+  (c) Keeping the frame on the GPU (clamping a z that is out by rounding only) is decided only once (a) has given the z.
+- dc2 (dc1's archive plus XenosAccel 0.0.5d1): neither row 277's kit nor the play runner checks the entry or XenosAccel.
+  Row 277's text names dc1 and needs re-pointing. A free-page count below 20,000 at a run's start is marked, not stopped.
+
 ### 2026-12-29 09:00 to 09:20: row 278, the owner's replay on dc1: the flash is gone
 
 - The boot was the only change against row 270: dc1, XenosGPU 0.0.6d15, the full-screen watchdog at 25 s instead of 3 s.
