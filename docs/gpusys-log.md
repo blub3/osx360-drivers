@@ -10,6 +10,22 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 08:08: row 258 (XenosGPU 0.0.6d15 on `st1`) PASSED; the default candidate proposed
+
+- **Row 258** ran 08:08:27 to 08:08:56 (29 s) under my claim, on the st1 boot of 08:05:11. It was a cache boot as
+  predicted, on three processors, with the clock at 49875000. The verdict: S1 to S9 PASS, "st1 run: PASS".
+  - **S6, the point:** 0 stall lines in the sizes' window (0 lines in all; the control had 32, two of them stall lines)
+    and 0 in the boot's log.
+  - **S4:** 1000 of 1000 batches at each size, lost 0.
+  - **S7** (against the control that decision 99 left NOT VALID): 66.0, 64.0 and 17.6 frames a second; longest gaps
+    15.1, 30.6 and 161.9 ms.
+  - **S8:** HEALTH PASS. **S9:** the same four pids.
+  - The record is in gpu-work/gpusys-st1-run/.
+- **For main:** gpusys/stall-moving-ring (`29ac32b5`; the tested executable `af75aaad` built from `e77587a5`; from
+  there to `29ac32b5` only the merge of main, which changed no kext input). A merge needs the owner's OK.
+- **The default candidate:** proposed in `docs/gpusys-default-candidate.md` (the owner's order of 08:03). Nothing is
+  built before the lead's word.
+
 ## 2026-12-29, 07:55 to 08:01: the lead's question on `fshold` (row 270), row 258 corrected, main merged
 
 - **The full screen against gpu's `fshold`** (source of 0.0.6d11 `61ee624` and of main's 0.0.6d14; the answer is in
@@ -2512,11 +2528,11 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 Main is `c664f268` (merged into my branches 12-29). XenosAccel 0.0.5d1 has been in main since 01045e1.
 
-1. **Row 258 (XenosGPU 0.0.6d15, the stall line only on a standstill):** the lead proposes it to the owner on 12-29.
-   - Step 1, Tiger's check, PASSED at 20:59 on the fo11 boot; the lead's staging side is ready (ST1.ELF 77df2bd5).
-   - Next: the owner's go and eject start of `st1`; then, first on that boot, `ST1_KIND=<the prediction> bash
-     gpu-work/gpusys-st1-frozen/XenosGPU/test/st1-run.sh --run`.
-2. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
-3. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
+1. **Row 258 PASSED** (08:08 on 12-29). The merge of gpusys/stall-moving-ring `29ac32b5` (0.0.6d15) is the owner's
+   question. Its second restart (back from `st1`) is the lead's and the owner's.
+2. **The default candidate** (`docs/gpusys-default-candidate.md`): waiting for the lead's word to build. gpu's map-load
+   numbers give the watchdog's time. The full screen in a default needs the owner's own words.
+3. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
+4. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.
