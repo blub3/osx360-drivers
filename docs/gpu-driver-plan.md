@@ -133,6 +133,15 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 07:16 to 07:37: main 97906904 (the merge), main's products equal r53m's
+
+- **Merged** by the lead on the owner's "Yes, merge it" (07:16:33): main 97906904 = gpu/main-r53 60098e39 on 01045e1.
+  main merged into gpu/xenos-driver (ce1f30d6) and gpu/queue-same (b8fcd368); in both the build inputs equal main's.
+- **main's GLD on the G5** from git archive of 97906904 (MAKE_GLD_RASTER=none: its test-raster inputs equal 4703d341's,
+  whose full build was the merge gate): exit 0 after 329 s, FAIL 0; AppG b9b9415972ccd486c824b0559f4ecdad, App
+  62eabb817bb85352ecce09f6d09cb2ba, direct 88f3b1a6f44d7ddc069dc750b3e35907: r53m's byte for byte.
+- Next step (07:37): row 270 (the owner's play of that AppG, frozen dplay2, dry run 0 ssh calls) on the owner's words.
+
 ### 2026-12-29 06:58 to 07:06: row 272: the attach again after a watchdog end, shown
 
 - **Row 272 (decision 113, 07:00 to 07:05, AppG b9b94159, the merge candidate's product): X1 to X5 PASS.** It is row 271's
