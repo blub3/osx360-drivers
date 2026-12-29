@@ -51,6 +51,10 @@ CFG='$HOME/Library/Application Support/Quake3/baseq3/q3config.cfg'
 CONF="depth gpu;rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep;uploads once;convert tile;copy block;cache 32;margin 8;copiers 3;submit kernel;count on;lod gpu;present thread;raster pair;begin draw;depth part;hide window;fullscreen 30;capture 20;capture 50;capture 80"
 # the menu row: a fourth picture at frame 1400 (the demo ends near frame 1300; the menu draws about 4 frames a second)
 if [ "$MENU" != 0 ]; then CONF="$CONF;capture 1400"; fi
+# Q3_DEMO_ENTER=1 (2026-12-29, decision 128 (3), replacing row 283's play): the conf's `enter 1` in place of `enter 2`, as
+# q3-play-install.sh's ENTER word: the frames Apple draws after a refusal before the GPU's next try
+case ${Q3_DEMO_ENTER:-2} in 2) ;; 1) CONF=$(echo "$CONF" | sed 's/;enter 2;/;enter 1;/'); case $CONF in *";enter 1;"*) ;; *) echo "Q3_DEMO_ENTER: no enter 2 in the conf"; exit 2;; esac;;
+  *) echo "Q3_DEMO_ENTER 1 or 2"; exit 2;; esac
 # Q3_DEMO_CAPTURE=N (2026-12-28, after row 251 (a): its picture 50 was a dropped frame): a fourth picture at frame N (1 to
 # 9999), e.g. the first frame drawn after an attach on dropped frames; not with the menu's capture (the GLD takes four)
 case ${Q3_DEMO_CAPTURE:-} in "") ;; [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
