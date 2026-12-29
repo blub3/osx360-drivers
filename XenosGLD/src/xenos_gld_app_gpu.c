@@ -3,12 +3,14 @@
 #include "xenos_gld_app.h"
 #include "xenos_texture.h"
 #include "xenos_texture_place.h"
+#include "xenos_raster_queue.h"   /* r51a: xenos_raster_queue_same */
 #include "xenos_app_engine.h"
 #include "xenos_client.h"
 #include "xenos_cmd.h"
 #include "xenos_2d.h"
 #include "XenosGPUProtocol.h"   /* r46v: the screen operations */
 #include "XenosCommandCheck.h"
+#include "xenos_app_fs.h"   /* r52 (decision 94): b1, b2, c1 */
 #include <libkern/OSAtomic.h>   /* r49b */
 #include <fcntl.h>
 #include <stdio.h>
@@ -85,6 +87,7 @@ static uint32_t fsBack, fsFrames, fsSeen, fsAgain;
    path) or a detach; Present then answers 0xe00002e2 and a frame into the old buffers 0xe00002c2, and the same client may
    attach again once the way back is done (the attach answers busy, 0xe00002d5, until then) */
 enum { kFsEnded = 0xe00002e2u, kFsOldBuffer = 0xe00002c2u, kFsBusy = 0xe00002d5u, kFsAgainMost = 1000 };
+enum { kFsAppleEnd = 0xa };                          /* r53g: ended()'s word when an Apple frame saw the end */
 /* r49b (gpusys, notes 12-26 23:13): a Present that timed out, and a fence wait a signal ended (XenosGPU 0.0.6d7's
    interruptible wait with the full screen attached; the fence stays valid) */
 enum { kFsTimeout = 0xe00002d6u, kWaitAborted = 0xe00002ebu, kGpuLost = 0xe00002edu };
@@ -317,7 +320,10 @@ static void copiersStart(void) {
   note("app copiers", conf.copiers, xenos_app_copiers_start(conf.copiers));
 }
 
-static int ready(uint32_t pictureBytes) {
+/* r53b: the client opened once (the kernel's submission words read then); 1 if open. Since r53b also called from a frame
+   dropped for its size under `fsdrop`: the drop comes before ready(), so a game whose frames were all dropped never opened
+   the client (row 250 (A): no "app client" line) and kept the built-in 4,096 words. */
+static int clientOpen(void) {
   if (clientState == 0) {
     clientState = -1;
     if (xenos_open(&client) == KERN_SUCCESS) {
@@ -326,12 +332,16 @@ static int ready(uint32_t pictureBytes) {
     }
     note("app client", clientState == 1, 0);
     if (clientState == 1 && conf.submitKernel) {      /* r46p (A2): the kernel's XenosGPUSubmitWords, 4,096 without it */
-      partWords = xenos_submit_words(&client);
+      partWords = xenos_app_fs_words_cap(xenos_submit_words(&client), conf.fsDropCap, fsState == 1);   /* r53 */
       if (!conf.count && !conf.splitWords) xenos_raster_strip_limit = partWords;   /* r50f: under `split` C does not refuse */
       note("app submit words", partWords, xenos_raster_strip_limit);
     }
   }
-  if (clientState != 1) return 0;
+  return clientState == 1;
+}
+
+static int ready(uint32_t pictureBytes) {
+  if (!clientOpen()) return 0;
   if (picture.size < pictureBytes) {
     if (picture.size) xenos_free(&client, &picture);
     memset(&picture, 0, sizeof picture);
@@ -377,11 +387,40 @@ static kern_return_t waitFence(uint32_t sequence, uint32_t *completed, uint32_t 
 }
 
 /* Build, submit and wait part by part, then copy the picture into the drawable. 0: done. */
+/* r52: xenos_app_fs.h's operations are XenosGPU's */
+typedef char xenosAppFsOperations[XAF_ATTACH == kXenosGPUScreenAttach && XAF_PRESENT == kXenosGPUScreenPresent &&
+                                  XAF_DETACH == kXenosGPUScreenDetach && XAF_STATUS == kXenosGPUScreenStatus ? 1 : -1];
+static int screenCall(void *ctx, uint32_t operation, uint32_t argument, uint32_t *value) {
+  return (int)xenos_screen((XenosClient *)ctx, operation, argument, value);
+}
+
+/* r52 (c1, gpusys's review of 12-28): the submission's words asked again after the attach and after the full screen ends
+   (xenos_client.h's rule); before r52 they were read once, before any attach, so the attached client's larger number
+   (XenosGPUSubmitWordsFullScreenOnly) never reached the frame's parts. A frame being built keeps the number it began with. */
+static void wordsAgain(void) {
+  uint32_t now;
+  if (!conf.submitKernel || clientState != 1) return;
+  now = xenos_app_fs_words_cap(xenos_submit_words(&client), conf.fsDropCap, fsState == 1);   /* r53 */
+  if (!xenos_app_fs_words_changed(partWords, now)) return;
+  partWords = now;
+  if (!conf.count && !conf.splitWords) xenos_raster_strip_limit = partWords;
+  note("app submit words again", partWords, xenos_raster_strip_limit);
+}
+
+/* r52 (b1): the full screen given up while the status may say attached: detach (2 detached, 1 not attached, 0 refused) */
+static void fsRelease(void) {
+  note("app fullscreen given up, detach", (uint32_t)xenos_app_fs_release(screenCall, &client), fsFrames);
+  wordsAgain();
+}
+
 /* r46w: the attach was ended (the watchdog or a detach): attach again from the next GPU frame on, at most kFsAgainMost times */
 static int ended(uint32_t why) {
+  uint32_t status = 0;
   note("app fullscreen ended", why, fsFrames);
+  xenos_screen(&client, kXenosGPUScreenStatus, 0, &status);   /* r52 (c1): a status of 0 ends libxenos's attached number */
   fsState = ++fsAgain > kFsAgainMost ? -1 : 0;
   fsSeen = (uint32_t)conf.fullScreen;                /* no second wait for the N-th frame */
+  wordsAgain();                                      /* r53: after the state, so a cap applies again while not attached */
   return 0;
 }
 
@@ -404,7 +443,33 @@ static int failedAnswer(const char *what, uint32_t kr, uint32_t a, uint32_t b) {
   }
   fsState = -1;
   note(what, a, b);
+  fsRelease();                                       /* r52 (b1) */
   return 0;
+}
+
+/* r46v, as a function since r53: the full screen's buffer and the attach (1 if attached; on a refusal the full screen is
+   given up for the run, as before). Called on the N-th GPU frame, and under `fsdrop` on a frame dropped for its size. */
+static int fsAttach(void) {
+  kern_return_t kr;
+  if (fsBuffer.size == 0 && xenos_alloc(&client, kFsBytes, &fsBuffer) != KERN_SUCCESS) {
+    memset(&fsBuffer, 0, sizeof fsBuffer);
+    fsState = -1;
+    note("app fullscreen no memory", kFsBytes, 0);
+    return 0;
+  }
+  kr = xenos_screen(&client, kXenosGPUScreenAttach, kXenosFullScreenAttach, &fsBack);
+  if ((uint32_t)kr == kFsBusy && fsAgain > 0) return 0;   /* r46w: the way back of the last end is not done: the next frame */
+  if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen attach refused", (uint32_t)kr, fsBack); return 0; }
+  if (!xenos_app_fs_back_ok(fsBack)) {             /* r52 (b1): 0 or not 4 KiB aligned is no back buffer (K10: a fence number) */
+    fsState = -1;
+    note("app fullscreen attach no buffer", fsBack, fsAgain);
+    fsRelease();
+    return 0;
+  }
+  fsState = 1;
+  note("app fullscreen attached", fsBack, fsAgain);
+  wordsAgain();                                      /* r52 (c1) */
+  return 1;
 }
 
 /* r46v: picture (the frame just drawn, tiled ARGB, width x height, rows top) onto the full screen; 1 if presented */
@@ -417,19 +482,7 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
   kern_return_t kr;
   if (fsState < 0) return 0;
   if (fsState == 0 && ++fsSeen < (uint32_t)conf.fullScreen) return 0;   /* attach at the N-th GPU frame (after the level load) */
-  if (fsBuffer.size == 0 && xenos_alloc(&client, kFsBytes, &fsBuffer) != KERN_SUCCESS) {
-    memset(&fsBuffer, 0, sizeof fsBuffer);
-    fsState = -1;
-    note("app fullscreen no memory", kFsBytes, 0);
-    return 0;
-  }
-  if (fsState == 0) {
-    kr = xenos_screen(&client, kXenosGPUScreenAttach, kXenosFullScreenAttach, &fsBack);
-    if ((uint32_t)kr == kFsBusy && fsAgain > 0) return 0;   /* r46w: the way back of the last end is not done: the next frame */
-    if (kr != KERN_SUCCESS) { fsState = -1; note("app fullscreen attach refused", (uint32_t)kr, fsBack); return 0; }
-    fsState = 1;
-    note("app fullscreen attached", fsBack, fsAgain);
-  }
+  if (fsState == 0 && !fsAttach()) return 0;
   if (!xenos_2d_surface_init(&src, pictureGpu, width, height) || !xenos_2d_surface_init(&dst, fsBack, kFsWidth, kFsHeight)) return 0;
   dst.format = XENOS_2D_SCANOUT;
   inner = width * kFsHeight / height;                /* the frame's shape at the screen's height */
@@ -608,7 +661,8 @@ static int draw(uint32_t context, XenosRaster *r) {
     if (found == NULL || !found->address || found->width != r->width || found->height != r->height) goto done;
     d = *found;
   }
-  if (conf.count) {
+  const uint32_t splitNow = xenos_app_fs_split_words(conf.splitWords, fsState);   /* r52 (b2): split only while attached */
+  if (conf.count || conf.splitWords) {               /* r52 (b2): under `split` too, which drops such frames while not attached */
     /* r46n: the frame's bands as C counted them to its end (with their own words and the margin): the fullest, its band, the
        bands, the batches; a frame whose fullest band is over one submission is not drawn (1 in the last word) */
     static uint32_t countFrames;
@@ -617,19 +671,28 @@ static int draw(uint32_t context, XenosRaster *r) {
       const uint32_t w = xenos_raster_strip_count(r, k);
       if (w > most) { most = w; at = k; }
     }
-    {
+    if (conf.count) {
       const uint32_t w[7] = {context, countFrames++, most, at, r->strips, r->batches, most > partWords};
       if (say) say('D', "app count", w, 7);
     }
-    if (most > partWords && conf.splitWords) {
+    if (xenos_app_fs_frame(most, partWords, splitNow) == XAF_FRAME_SPLIT) {
       /* r50f: such a frame is drawn with its band split over submissions: counted and noted as the frames over were */
       static uint32_t overSplit;
       if (overSplit++ % 60 == 0) note("app frame over a submission split", overSplit, most | at << 24);
-    } else if (most > partWords) {
+    } else if (xenos_app_fs_frame(most, partWords, splitNow) == XAF_FRAME_DROP) {
       /* r50 (row 201: 1,246 frames of Q3DM0's start dropped so in 113 s, strip 7 at about 8,060 words): counted, noted at the
          first and every 60th: the frames so dropped, the fullest strip's words, its strip */
       static uint32_t over;
       if (over++ % 60 == 0) note("app frame over a submission", over, most | at << 24);
+      /* r53 (`fsdrop`): this frame counts toward `fullscreen N`; when the attach is due it comes now, without a picture, and
+         the next frame is built with the attached client's words (c1). r53b: the client opened here if no frame opened it.
+         r53c: with `present thread` (the scripts' and the plays' conf) the presenter counts and attaches in fullScreenFrame;
+         it is waited for to be idle first (presentIdle), and as only this thread hands it frames, it stays idle meanwhile. */
+      if (conf.fsDrop && conf.fullScreen && conf.rowsTop && fsState == 0 && clientOpen()) {
+        presentIdle();
+        if (xenos_app_fs_attach_on_drop(1, fsState, ++fsSeen, (uint32_t)conf.fullScreen) && fsAttach())
+          note("app fullscreen attached on a dropped frame", partWords, fsSeen);
+      }
       last.valid = 0;                                  /* the drawable keeps the last picture, but no frame of it is known */
       result = 0;
       goto done;
@@ -679,7 +742,7 @@ static int draw(uint32_t context, XenosRaster *r) {
     uint32_t words;
     xenos_cmd_init(&cmd, (uint32_t *)work.cpu, partWords);   /* r46p */
     if (conf.times) t0 = nowMicroseconds();
-    words = conf.splitWords ? xenos_raster_build_split(r, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(r, &m, &cmd, &band);
+    words = splitNow ? xenos_raster_build_split(r, &m, &cmd, &band, &batchAt) : xenos_raster_build_part(r, &m, &cmd, &band);
     written |= (int)xenos_raster_build_uploaded;
     if (conf.times) { t1 = nowMicroseconds(); tBuild += t1 - t0; t0 = t1; }
     const int moved = band > from || (band == from && batchAt > fromBatch);   /* r50f */
@@ -794,6 +857,22 @@ done:
 static int submitHook(uint32_t context, XenosRaster *frame) { return draw(context, frame); }
 /* r48c: under `raster pipeline` draw runs on the queue's thread: AppKit's windows are ordered on the drawing thread instead */
 static void frameEndHook(uint32_t context) { (void)context; windowsOut(fsState == 1); }
+/* r53g (decision 109 (c)): an Apple frame while attached asks the screen's status; an end (0) is taken as a failed present's
+   answer is (ended: the next GPU frame attaches again), and the game's windows come back at once */
+static uint32_t fsAppleEnds;
+static void appleEndHook(uint32_t context) {
+  (void)context;
+  if (fsState != 1) return;
+  pthread_mutex_lock(&lock);
+  presentIdle();                                     /* the last GPU frame's copy and Present done */
+  if (xenos_app_fs_apple_frame(screenCall, &client, fsState)) {
+    fsAppleEnds++;
+    note("app fullscreen end seen on an apple frame", fsAppleEnds, fsFrames);
+    ended(kFsAppleEnd);
+    windowsOut(0);
+  }
+  pthread_mutex_unlock(&lock);
+}
 /* A move with depth: U2 (Apple's depth buffer) is not read. With depth off the glue redoes depth with Apple's clear and never
    asks for it here; with "depth shadow" (r20) Apple's depth is already its own, so the colour is all a move needs. */
 static int moveHook(uint32_t context, XenosRaster *frame, int depth) {
@@ -839,6 +918,7 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   if (text != NULL) { why = xenos_app_conf_parse(text, program, &conf); free(text); }
   note(why == XAC_OK ? "app on" : "app off", (uint32_t)why, conf.badLine);
   if (why != XAC_OK) return 0;
+  partWords = xenos_app_fs_words_cap(partWords, conf.fsDropCap, 0);   /* r53b: `fsdrop N` before the client opens too */
   memset(&hooks, 0, sizeof hooks);
   hooks.memory = memoryOf;
   hooks.drawable = drawableOf;
@@ -859,15 +939,18 @@ int xenos_gld_app_gpu_setup(const char *program, void (*line)(char, const char *
   hooks.capture = conf.captures || conf.backgroundLast ? captureHook : NULL;   /* r46 */
   hooks.appleDrew = conf.backgroundLast ? appleDrewHook : NULL;
   hooks.frameEnd = conf.rasterThread >= 2 && conf.hideWindow ? frameEndHook : NULL;   /* r48c */
+  hooks.appleEnd = conf.fullScreen ? appleEndHook : NULL;   /* r53g */
   hooks.textures = conf.textures;
   xenos_raster_nearest_offset = conf.nearest / 65536.0;
   xenos_raster_z_scale = 1.0 / conf.zscale;
   xenos_raster_depth_part = conf.depthPart;          /* r49 */
   xenos_raster_shared_streams = conf.sharedStreams;  /* r50d */
   xenos_raster_homogeneous = conf.homogeneous;
+  xenos_raster_depth_free = conf.depthFree;          /* r53e */
   xenos_raster_mip_gpu = conf.mipmaps;
   xenos_raster_lod_gpu = conf.lodGpu;      /* r46y */
   xenos_gld_app_raster_thread = conf.rasterThread;   /* r48 */
+  xenos_raster_queue_same = conf.queueSame;          /* r51a */
   xenos_texture_border_gpu = conf.border != 0;
   xenos_raster_rgb_shared = conf.rgbShared;      /* r45 */
   xenos_raster_keep_constants = conf.keepConstants;

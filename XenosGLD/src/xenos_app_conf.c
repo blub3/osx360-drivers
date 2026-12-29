@@ -29,7 +29,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
   uint32_t n = 0;
   memset(out, 0, sizeof *out);
   out->enter = 2; out->backoff = 256; out->forgive = 64;
-  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->census = 0; out->record = 0; out->fullScreen = 0; out->presentThread = 0; out->rasterThread = 0; out->hideWindow = 0; out->beginDraw = 0; out->depthPart = 0; out->sharedStreams = 0; out->acceleratedBit = 0; out->fsFormatBit = 0; out->splitWords = 0; out->background = 0; out->mipmaps = 0; out->lodGpu = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1; out->count = 0; out->submitKernel = 0;
+  out->textures = 0; out->nearest = 0; out->zscale = 1; out->homogeneous = 0; out->depthFree = 0; out->census = 0; out->record = 0; out->fullScreen = 0; out->presentThread = 0; out->rasterThread = 0; out->queueSame = 0; out->hideWindow = 0; out->beginDraw = 0; out->depthPart = 0; out->sharedStreams = 0; out->acceleratedBit = 0; out->fsFormatBit = 0; out->fsDrop = 0; out->fsDropCap = 0; out->splitWords = 0; out->background = 0; out->mipmaps = 0; out->lodGpu = 0; out->times = 0; out->border = 0; out->rgbShared = 0; out->keepConstants = 0; out->uploadsOnce = 0; out->convertTile = 0; out->copyBlock = 0; out->depthGpu = 0; out->cacheMiB = 0; out->captures = 0; out->margin = 64; out->backgroundLast = 0; out->copiers = 1; out->count = 0; out->submitKernel = 0;
   while (*text) {
     const char *end = strchr(text, '\n');
     size_t len = end ? (size_t)(end - text) : strlen(text);
@@ -73,6 +73,12 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       else if (!strcmp(value, "0x2")) out->acceleratedBit = 0x2;
       else if (!strcmp(value, "0x100")) out->acceleratedBit = 0x100;
       else if (!strcmp(value, "0x2000")) out->acceleratedBit = 0x2000;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "fsdrop")) {               /* r53: dropped frames count toward the attach; N: and the words capped at N before it */
+      uint32_t cap = 0;
+      if (!strcmp(value, "on")) { out->fsDrop = 1; out->fsDropCap = 0; }
+      else if (!strcmp(value, "off")) { out->fsDrop = 0; out->fsDropCap = 0; }
+      else if (number(value, &cap) && cap >= 1000 && cap <= 15360) { out->fsDrop = 1; out->fsDropCap = cap; }
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "fsformat")) {             /* r50i: one candidate full-screen bit (0x1 to 0x80000000) or off */
       if (!strcmp(value, "off")) out->fsFormatBit = 0;
@@ -127,6 +133,10 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       else if (!strcmp(value, "pipeline")) out->rasterThread = 2;
       else if (!strcmp(value, "pair")) out->rasterThread = 3;   /* r48f: two raster threads on alternate frames */   /* r48c: the whole frame on the thread, one frame ahead */
       else if (!strcmp(value, "inline")) out->rasterThread = 0;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "queue")) {                /* r51a */
+      if (!strcmp(value, "same")) out->queueSame = 1;
+      else if (!strcmp(value, "full")) out->queueSame = 0;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "present")) {              /* r46z */
       if (!strcmp(value, "thread")) out->presentThread = 1;
@@ -191,6 +201,10 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
     } else if (!strcmp(word, "lod")) {                  /* r46y (decision 61) */
       if (!strcmp(value, "gpu")) out->lodGpu = 1;
       else if (!strcmp(value, "cpu")) out->lodGpu = 0;
+      else { out->badLine = n; return XAC_BAD_LINE; }
+    } else if (!strcmp(word, "depthfree")) {            /* r53e */
+      if (!strcmp(value, "on")) out->depthFree = 1;
+      else if (!strcmp(value, "off")) out->depthFree = 0;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "homogeneous")) {          /* r28 */
       if (!strcmp(value, "on")) out->homogeneous = 1;

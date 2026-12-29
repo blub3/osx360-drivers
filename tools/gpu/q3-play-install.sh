@@ -37,6 +37,28 @@ case $STREAMS in 0) XTRA=;; 1) XTRA=";streams shared";; *) echo "Q3_PLAY_STREAMS
 # Q3_PLAY_SPLIT=N (r50f, 2026-12-27): both confs get `split N` (row 222: the demo's pictures equal with bands split at 1,500)
 SPLIT=${Q3_PLAY_SPLIT:-0}
 case $SPLIT in 0) ;; [5-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) XTRA="$XTRA;split $SPLIT";; *) echo "Q3_PLAY_SPLIT 0, or 500 to 99999"; exit 2;; esac
+# Q3_PLAY_TIMES=1 (2026-12-28, the lead's play row of 19:36): both confs get `times on` (one never-thinned "app times" line a
+# frame, so q3-frame-counts.py counts the frames made on a map as in the demo rounds)
+TIMES=${Q3_PLAY_TIMES:-0}
+case $TIMES in 0) ;; 1) XTRA="$XTRA;times on";; *) echo "Q3_PLAY_TIMES 0 or 1"; exit 2;; esac
+# Q3_PLAY_QUEUE=same|full (2026-12-28): both confs get `queue same` or `queue full` (the q4f AppG's demo step, row 239 (3),
+# passed with `queue same`)
+QUEUE=${Q3_PLAY_QUEUE:-}
+# Q3_PLAY_KEEP=1 (2026-12-28, the owner's "Yes, keep my progress", desk log about 20:21): the owner's own play keeps
+# q3config.cfg as the game leaves it (the unlocked maps stay open); each start first saves the file as it stood beside it,
+# as q3config.cfg.before-play-<date-time> (never copied off the Xbox), and puts nothing back. 0 (the default): put back
+# byte for byte, as before. The scripted runs (q3-demo-run.sh, q3.sh) keep their own put-back either way.
+KEEP=${Q3_PLAY_KEEP:-0}
+case $KEEP in 0|1) ;; *) echo "Q3_PLAY_KEEP 0 or 1"; exit 2;; esac
+case $QUEUE in "") ;; same|full) XTRA="$XTRA;queue $QUEUE";; *) echo "Q3_PLAY_QUEUE same or full"; exit 2;; esac
+# Q3_PLAY_FSDROP=1 (r53, 2026-12-28, the lead's play candidate of 22:5x): both confs get `fsdrop on` (dropped frames count
+# toward the attach: the mirror start of Q3DM0 attaches; rows 253 to 255)
+FSDROP=${Q3_PLAY_FSDROP:-0}
+case $FSDROP in 0) ;; 1) XTRA="$XTRA;fsdrop on";; *) echo "Q3_PLAY_FSDROP 0 or 1"; exit 2;; esac
+# Q3_PLAY_DEPTHFREE=1 (r53h, 2026-12-28): both confs get `depthfree on` (the menu and the key prompt drawn by the GPU; row 268,
+# and picture 20 against the G5's GL reference). Off unless asked; on the lead's and the owner's word only.
+DEPTHFREE=${Q3_PLAY_DEPTHFREE:-0}
+case $DEPTHFREE in 0) ;; 1) XTRA="$XTRA;depthfree on";; *) echo "Q3_PLAY_DEPTHFREE 0 or 1"; exit 2;; esac
 if [ "${1:-}" = remove ]; then
   rm -f "$HOME/Desktop/Quake 3 (Xenos GPU).command" "$HOME/Desktop/Quake 3 demo (fastest).command"
   rm -rf "$P"; rmdir /tmp/q3play.lock 2>/dev/null
@@ -70,6 +92,7 @@ for w in play demo; do
 done
 # the start, one for both icons: $1 play or demo
 printf '%s\n' "$ROOT" > "$P/root"
+printf '%s\n' "$KEEP" > "$P/keep"
 cat > "$P/start.sh" <<'START'
 #!/bin/sh
 # r49: one start at a time (the lock), the settings file of the folder the game uses kept, a failure told
@@ -80,7 +103,10 @@ trap 'rmdir $L 2>/dev/null' EXIT
 ps -axco command | grep -qx Quake3 && { echo "Quake 3 already runs: this start does nothing."; exit 1; }
 if [ "$(cat $P/root)" = 1 ]; then S=sudo; Q3DIR="/var/root/Library/Application Support/Quake3"; else S=; Q3DIR="$HOME/Library/Application Support/Quake3"; fi
 CFG="$Q3DIR/baseq3/q3config.cfg"
-rm -f $P/q3config.before; $S cp -p "$CFG" $P/q3config.before 2>/dev/null
+rm -f $P/q3config.before
+if [ "$(cat $P/keep)" = 1 ]; then
+  [ -f "$CFG" ] && { $S cp -p "$CFG" "$CFG.before-play-$(date +%Y%m%d-%H%M%S)" || { echo "The settings file could not be saved: nothing started."; exit 1; }; }
+else $S cp -p "$CFG" $P/q3config.before 2>/dev/null; fi
 sudo cp $P/conf-$W /Library/OSX360/XenosGLDApp.conf && sudo chown root:wheel /Library/OSX360/XenosGLDApp.conf && sudo chmod 644 /Library/OSX360/XenosGLDApp.conf || { echo "The renderer's settings could not be written."; exit 1; }
 echo "Quake 3 starts on the Xenos GPU ($W). The picture comes on the whole screen by itself: leave the game's own"
 echo "Setup > System > Fullscreen off (this screen has no 640x480 mode; the game would stop). This window stays behind the game."
