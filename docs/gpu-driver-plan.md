@@ -141,8 +141,16 @@ Newest first.
   App 62eabb817bb85352ecce09f6d09cb2ba, direct 88f3b1a6: r53h's side build byte for byte, so rows 268 to 270 ran and
   name the merge build's own AppG. Queued passes: r53d 423510/423530/423335 and r53e 424640/424660/424465 checks, 0
   failures (rows 256, 259; r53e's binary is r53f's and r53g's, row 265).
-- Next step (06:34): the merge candidate is gpu/queue-same at 4703d341, on the lead's word and the owner's OK; row 270
-  (the owner's play of that AppG) on the owner's words; native modules and PA_SU_VTX_CNTL on the owner's word.
+- **The merge candidate is a branch of its own (the lead, 06:36):** gpu/main-r53 at 60098e39, cut from main 01045e1, one
+  commit with the GLD work of r53c to r53h and its tools and tests, without the three files of the second game's first
+  start. Its build inputs equal r53m's tree for tree (`git rev-parse` of include, libxenos, XenosGLD, XenosGPU/src,
+  XenosGPU/test equal; tools/gpu blob for blob but those files), so the G5's full build of r53m counts for it.
+- **The second game's name out of the branch tips (new commits only, no history touched):** gpu/queue-same 8f8b03c0 and
+  gpu/xenos-driver fda241e1: the two scripts renamed second-game-stage.sh and second-game-install.sh, the game's names
+  read from gpu-work/second-game.names (outside the repository), the old doc copy removed (the clean one is there);
+  both tips hold the name 0 times. Dry run 0 ssh calls, output equal to the old script's with the names put back.
+- Next step (06:40): the merge of gpu/main-r53 60098e39 on the lead's word and the owner's OK; row 270 (the owner's play of that
+  AppG) on the owner's words; native modules and PA_SU_VTX_CNTL on the owner's word.
 
 ### 2026-12-28 22:46 to 22:54: the 302 text pixels placed (a coverage tie), row 269, the play candidate (row 270), the merge build
 
