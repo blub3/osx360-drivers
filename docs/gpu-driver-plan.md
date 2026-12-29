@@ -133,6 +133,33 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 14:02 to 15:02: GLD r56b, two frames in flight (conf `inflight 2`): 1.197 times in live play (rows 306 to 308)
+
+- **What bounded R after today's gains** (row 304's times and row 305's sample):
+  - The game thread's period was 33.4 ms: its frame 19.4, its gap 7.5 and the frame end 6.6. Every second frame end
+    waited about 13 ms for its player thread.
+  - Each player spent 60 % converting, 16 % in presentIdle (the frame before's fence, its copy, the flip), 11 % building
+    and 4.5 % submitting.
+- **r56 / r56b (gpu/in-flight 911a0e0e, on r55c)**, design in docs/gpu-inflight-design.md:
+  - A frame on the whole screen waits only until at most one frame handed is not done.
+  - It uses the second command and vertex set (+2.06 MiB).
+  - What the frame before may still read waits as before.
+  - The bookkeeping is `xenos_app_flight.c`. `test-app-flight` drives it in changed orders against an in-order GPU model
+    and catches two broken rules. Off by default.
+- **Row 306** (the demo, side build ac001c2d): B r55c 33.6 fps; D r56b with `inflight 1` 34.3; I and I2 with
+  `inflight 2` 37.7 and 37.8 (1.122, 1.125). Pictures equal in all four. 1,200 frames in flight, 0 drains.
+- **Rows 307 and 308** (live maps, M2's settings plus `inflight 2`, by the owner's standing word of 14:06:38):
+  - R 35.23 and 34.97: mean 35.10, 1.197 times row 304 and 1.283 times row 303 (main).
+  - The frame end's wait 0.9 and 1.2 ms (median 0.1), against 6.6.
+  - The game's own period (19.4 + 7.2 ms) now bounds R.
+  - 0 late refusals, 0 frames off the GPU, 0 watchdog lines, HEALTH PASS.
+- An app restart at about 14:47 cut one command (r56bm's start). It had completed. The four detached full checks lived
+  through it.
+- Next step (15:02):
+  - The full checks r55am, r55pm, r55qm, r55cm and r56bm; then decision 129 (2) for rows 299, 300, 302 and 304 to 308.
+  - Then the game's own period (frame and gap), and the native game code for live play (VM 12 % in row 305), now that
+    the drawing side waits no more.
+
 ### 2026-12-29 13:36 to 14:02: GLD r55c (r55q with r55a), the owner's three afternoon maps (rows 303 to 305)
 
 - **The owner's words:** "Yes, run the three live maps" (desk log 13:35:59). **Decision 130** (the lead) took this design:
