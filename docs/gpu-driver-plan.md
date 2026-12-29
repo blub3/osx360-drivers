@@ -133,6 +133,28 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 08:03 to 08:16: decision 115 (the watchdog key, not `fshold`), row 273, the native modules plan
+
+- **Decision 115:** `fshold` is not built (gpusys: a present always flips to the buffer not shown; a hold beside the
+  game's present is refused or shows a half-drawn frame). The kernel's key `XenosGPUFullScreenWatchdogMS` (500 to 30,000)
+  comes first. gpu/fshold 663df141 keeps the design as a note.
+- **The numbers for the key** (the GLD's "app gpu times" lines):
+  - Row 270: Q3DM0 had 3.73 s from the last GPU frame to the first after its load (41.59 to 45.32 s). Q3DM1 had 3.03 s.
+    After Q3DM1's attach again there was a 2.79 s gap, under the 3 s.
+  - CL_InitCGame in the plays: 4.92 to 14.21 s (8 loads, 12-27 to 12-29). In all 114 loads on record: up to 26.01 s
+    (early timedemo rounds).
+  - The longest stretch without a GPU frame inside a load while attached: 19.72 s (row 267's second demo load).
+    Row 272's 66.23 s is the menu between demos plus the load.
+  - Proposed: 25,000 ms.
+- **Row 273 written** (the owner's "Yes" to a profiled live map by script): q3dm1, Tiger's `sample` 60 s after the
+  game's start, frozen gpu-work/frozen/d273, dry run 0 ssh calls; for fo11 after `st1`.
+- **The native modules plan:** docs/gpu-q3-native-modules-plan.md and tools/gpu/q3-native-manifest.txt (87 files,
+  1,980,513 bytes of id's GPL source at dbe4ddb1). cgame and qagame are built on the G5 and loaded from a folder of ours
+  by the wrapper's working directory: nothing in the game's folder changes. `+set sv_pure 0` is needed only for a live
+  map. Nothing downloaded.
+- Next step (08:16): the lead's word on the key's value (gpusys's archive), row 273 after the way back to fo11, and the
+  owner's OK for the fetch in the plan.
+
 ### 2026-12-29 08:04: r54 `fshold`, the design and the host test (decision 114)
 
 - Branch gpu/fshold 69794a7e from main c664f268: the conf words `fshold off|N` and `fsholdmax T` (default off and 20 s),
