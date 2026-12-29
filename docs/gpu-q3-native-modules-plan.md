@@ -1,8 +1,17 @@
-# Quake 3's native game modules: the plan for the owner (nothing downloaded yet)
+# Quake 3's native game modules: the plan, the fetch and the G5 build
 
 Written 2026-12-29 by the `gpu` thread, for the lead to put to the owner. The owner said "Yes" to "native game modules
-(a download and a change to the game's folder)" (the lead's desk log, read at 08:03:05). Nothing has been fetched, built
-or changed. Everything below was found by reading the game's own console logs and id's public source on GitHub.
+(a download and a change to the game's folder)" (the lead's desk log, read at 08:03:05), and "Yes, fetch them" to the fetch
+of the manifest's 87 files (desk log 08:21:43).
+
+**Done on 12-29 (host and G5 only):**
+- The fetch: tools/gpu/q3-native-fetch.sh, 87 files of 87, 1,980,513 bytes, 0 mismatches, into gpu-work/dl-q3-gpl-dbe4ddb1/.
+- The build: tools/gpu/q3-native-build.sh, record gpu-work/q3native-1229-0824, products on the G5 in
+  ~/osx360-build/gpu/q3native/out. Both bundles built with 0 warnings and 0 errors; each is a Mach-O ppc bundle linking
+  only /usr/lib/libSystem.B.dylib; `nm` shows the four entries; q3-native-load found all four by dlopen and dlsym.
+  - cgame: md5 dc896f2b2a1ae020a6fbf90fb71b08af, 256,900 bytes.
+  - qagame: md5 04fecb85747b8726064cd63a9c0e1608, 354,780 bytes.
+- Nothing on the Xbox, nothing in the game's folder.
 
 ## Why
 
@@ -39,7 +48,7 @@ or changed. Everything below was found by reading the game's own console logs an
 - **How:** fetched file by file from `https://raw.githubusercontent.com/id-Software/Quake-III-Arena/dbe4ddb10315479fc00086f08e25d968b4b43c49/<path>`,
   with no archive and nothing run. Each file's `git hash-object` is checked against the blob id in the manifest.
 - **Which files:** the 87 files in `tools/gpu/q3-native-manifest.txt`, **1,980,513 bytes** in all:
-  - cgame's 22 sources and qagame's 33 sources: the lists of id's `code/unix/Makefile` (Q3CGOBJ, Q3GOBJ), with q_math.c,
+  - cgame's 24 sources and qagame's 33 sources: the lists of id's `code/unix/Makefile` (Q3CGOBJ, Q3GOBJ), with q_math.c,
     q_shared.c and the three bg_*.c files shared;
   - every header they include, followed through all their includes: 35 files for cgame, 62 for qagame, 86 in all;
   - and COPYING.txt.
@@ -49,10 +58,11 @@ or changed. Everything below was found by reading the game's own console logs an
   - id's source is never committed to our repository. The fetch script and the build script are ours and are committed.
 - **Not fetched:** the ui module (it stays bytecode: only the menus use it), the engine, the tools, any binary.
 
-## The build (on the G5, our script `tools/gpu/q3-native-build.sh`, to be written after the owner's OK)
+## The build (on the G5, our script `tools/gpu/q3-native-build.sh`)
 
-- **Flags:** GCC 4.2.1 of Xcode 3.1 with `-arch ppc -O2 -fno-strict-aliasing -DMACOS_X`, against the 10.4u SDK with
-  `-mmacosx-version-min=10.4`. Link with `-bundle -undefined error`, id's own link flags for its Mac bundle targets
+- **Flags:** the G5's default gcc (4.0.1, Apple build 5493) with our GLD's Tiger flags (XenosGLD/make-gld.sh: `-arch ppc
+  -mlong-double-64 -static-libgcc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk`), plus `-O2
+  -fno-strict-aliasing -DMACOS_X`. GCC 4.2.1 is the kexts' compiler, not used here. Link with `-bundle -undefined error`, id's own link flags for its Mac bundle targets
   (`code/macosx/Quake3.pbproj/project.pbxproj`, the targets qagame and cgame, without MISSIONPACK).
 - **Products:** two Mach-O files, `cgame.bundle/Contents/MacOS/cgame` and `qagame.bundle/Contents/MacOS/qagame`.
 - **One small source file of ours per module:** `_dllEntry` and `_vmMain` beside id's `dllEntry` and `vmMain`, each only
@@ -143,6 +153,6 @@ or changed. Everything below was found by reading the game's own console logs an
    - `code/q3_ui/ui_gameinfo.c` sets `g_spScores<skill>` (511), `g_spAwards` (540) and `g_spVideos` (619).
    - `code/game/g_arenas.c`, `g_main.c` and `g_bot.c` name none of them.
    - q3config.cfg is kept by the rules above either way.
-8. **The modules' size and the build's warnings:** known after the G5 build.
+8. **The modules' size and the build's warnings:** cgame 256,900 bytes, qagame 354,780 bytes, 0 warnings with -Wall.
 9. **The licence:** GPL-2.0. The bundles are built and used privately, never published or committed. The source stays
    in gpu-work.

@@ -133,6 +133,18 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 08:21 to 08:24: the native modules fetched and built (host and G5 only)
+
+- The owner's "Yes, fetch them" (desk log 08:21:43) covered exactly the manifest. tools/gpu/q3-native-fetch.sh fetched
+  87 of 87 files, 1,980,513 bytes, 0 blob mismatches, into gpu-work/dl-q3-gpl-dbe4ddb1/ only (none executable).
+- tools/gpu/q3-native-build.sh on the G5 (load 0.00, nice 10), record gpu-work/q3native-1229-0824. Both built with 0
+  warnings and 0 errors, Mach-O ppc bundles linking only libSystem, both entry spellings found by dlopen and dlsym:
+  - cgame dc896f2b, 256,900 bytes;
+  - qagame 04fecb85, 354,780 bytes.
+- Not done (not covered): anything on the Xbox, any change in the game's folder, the game's program examined.
+- Next step (08:24): the first hardware row (the demo round with the native cgame), written before with numbers, for the
+  dc1 boot and the owner's word through the lead; row 273 first.
+
 ### 2026-12-29 08:03 to 08:16: decision 115 (the watchdog key, not `fshold`), row 273, the native modules plan
 
 - **Decision 115:** `fshold` is not built (gpusys: a present always flips to the buffer not shown; a hold beside the
