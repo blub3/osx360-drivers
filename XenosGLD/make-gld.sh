@@ -21,6 +21,26 @@ src=$1/XenosGLD; out=$2; stockfile=$3
 rm -rf "$out"; mkdir -p "$out/t" "$out/log"
 sdk="-arch ppc -mlong-double-64 -static-libgcc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk"
 cc="gcc $sdk -std=c99 -Wall -Wextra -O2"
+# Decision 132 (2026-12-29, for the side builds on the Leopard VM, whose one emulated processor spends most of a build in
+# the tests): MAKE_GLD_TESTS=none builds every product and tool with the same command lines and builds and runs none of the
+# tests. A compile or link whose output (-o) is under $out/t, the tests' folder, is not run: an object or a test bundle there
+# is left empty, and an executable there becomes a stub that prints "NAME: NOT RUN (MAKE_GLD_TESTS=none)". No product links
+# anything from $out/t. Such a build is a side build only (decision 129): its products count when a full build of the same
+# commit gives the same md5s.
+if [ "${MAKE_GLD_TESTS:-}" = none ]; then
+  [ "${MAKE_GLD_RASTER:-}" = side ] && { echo "make-gld.sh: MAKE_GLD_TESTS=none and MAKE_GLD_RASTER=side do not go together"; exit 2; }
+  gcc() {
+    gcc_o=; gcc_prev=
+    for gcc_a in "$@"; do [ "$gcc_prev" = -o ] && gcc_o=$gcc_a; gcc_prev=$gcc_a; done
+    case $gcc_o in
+      "$out"/t/*.o|"$out"/t/fake|"$out"/t/lacking) : > "$gcc_o";;
+      "$out"/t/*) printf '#!/bin/sh\necho "%s: NOT RUN (MAKE_GLD_TESTS=none)"\n' "${gcc_o##*/}" > "$gcc_o"; chmod 755 "$gcc_o";;
+      *) command gcc "$@";;
+    esac
+  }
+  echo "tests: NOT RUN (MAKE_GLD_TESTS=none): the products and tools only"
+elif [ -n "${MAKE_GLD_TESTS:-}" ]; then echo "make-gld.sh: MAKE_GLD_TESTS is none or unset"; exit 2
+fi
 name=GLDriverXenosLog
 bundle="$out/$name.bundle/Contents"
 mkdir -p "$bundle/MacOS"
@@ -260,11 +280,11 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -I "$1/libxenos" -I "$1/Xeno
   "$src/src/xenos_gld_state.c" "$1/libxenos/xenos_bands.c" "$1/libxenos/xenos_band_tests.c" "$check"/xenos_cmd.o "$check"/xenos_state.o \
   "$check"/xenos_shader.o "$check"/xenos_vertex_tests.o "$check"/xenos_edram.o "$check"/XenosCommandCheck.o
 "$out/t/raster-replay" "$out/t/record-3.bin" 7680 3 > "$out/t/replay-3.txt"; cat "$out/t/replay-3.txt"
-grep -q '^answers that differ: 0 ' "$out/t/replay-3.txt" && grep -q '(the same)' "$out/t/replay-3.txt" && echo "raster-replay: PASS" || echo "raster-replay: FAIL"
+if [ "${MAKE_GLD_TESTS:-}" = none ]; then echo "raster-replay: NOT RUN (MAKE_GLD_TESTS=none)"; else grep -q '^answers that differ: 0 ' "$out/t/replay-3.txt" && grep -q '(the same)' "$out/t/replay-3.txt" && echo "raster-replay: PASS" || echo "raster-replay: FAIL"; fi
 # r51a: the same frame on two players with `queue same`: every answer and the build's hashes as in line
 RASTER_REPLAY_THREAD=3 RASTER_REPLAY_SAME=1 "$out/t/raster-replay" "$out/t/record-3.bin" 7680 3 > "$out/t/replay-3s.txt"; cat "$out/t/replay-3s.txt"
 h1=$(grep '^build:' "$out/t/replay-3.txt" | tail -1 | sed 's/.*hashes: //'); h2=$(grep '^build:' "$out/t/replay-3s.txt" | tail -1 | sed 's/.*hashes: //')
-grep -q '^answers that differ: 0 ' "$out/t/replay-3s.txt" && [ -n "$h1" ] && [ "$h1" = "$h2" ] && echo "raster-replay queue same: PASS" || echo "raster-replay queue same: FAIL"
+if [ "${MAKE_GLD_TESTS:-}" = none ]; then echo "raster-replay queue same: NOT RUN (MAKE_GLD_TESTS=none)"; else grep -q '^answers that differ: 0 ' "$out/t/replay-3s.txt" && [ -n "$h1" ] && [ "$h1" = "$h2" ] && echo "raster-replay queue same: PASS" || echo "raster-replay queue same: FAIL"; fi
 # G-07's app variant (GLDriverXenosApp, 2026-12-12): the logging GLD with the app stubs and hooks, for the programs
 # /Library/OSX360/XenosGLDApp.conf names (off without it); and the hooks' pure parts' test
 I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
