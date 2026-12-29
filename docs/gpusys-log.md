@@ -10,6 +10,44 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 11:01 to 11:05: decision 127: row 293 written; why the logger could raise the millisecond waits
+
+**Row 293** (the next free number by Python; gpu holds 289 to 292): the five again on dm1's boot of 10:09:47 after the
+lead stops its logger. `dm1n-run.sh` (default-candidate `2414322e`, frozen `gpu-work/gpusys-dm1n-frozen/`, `f328b2db`):
+L1 the logger stopped (pid 3928 not alive first nor after, nothing naming beacon in both); D5's attach count recorded,
+not judged; the outcome: the median of the five 7,680-word rates at least 28 "the logger slowed it", below 24 "not the
+logger: the demo's or the touch's leftover", between undecided; the second line: the waits' median at most 900 "as
+without the logger", at least 970 "as with it", and whether the two agree. Dry runs PASS as written. It runs on the
+lead's word after its stop.
+
+**Why the logger could raise the waits (by reading; host only):**
+- This client is not full screen, so its wait is one uncached look at the fence and then `IOSleep(1)` loops
+  (`XenosGPU_Debug.cpp` 134 to 150; `fenceSleep` answers Unsupported outside the full screen, 178 to 181). IOSleep(1)
+  does not round up to a clock tick: 1.003 to 1.034 ms a sleep in the probe of 12-27 (`gpu-work/gpusys-fo11/probe/`), and
+  the waits' median 1010 to 1012 us in rows 280, 281 and 288 alike. The logger does not lengthen a wait.
+- It changes how many submissions find their fence unwritten at the first look, about 30 us after the call returns
+  (the wait's shortest round trip less the call's shortest: 3023 - 2989 us on dc2). The write pointer is written only at
+  the end of the call (`XenosGPU_Ring.cpp` 326), so the GPU's batch (7,680 words plus about 170 of prefix, suffix and
+  display state; its time on the command processor is not measured) must finish in those ~30 us to save the sleep.
+  Without the logger that happened in 16 to 20 % of the submissions, with it in 0.3 to 2.4 %: the batch lies at that
+  edge, and a small delay of the GPU turns a no-sleep into a sleep of 1 ms.
+- Two ways a 100-a-second sampler on each processor could do that; neither is shown:
+  1. Memory traffic: the GPU fetches the ring and the fence through the same memory as the processors. Against it: the
+     CPU's own uncached work in the call did not slow with the logger (the call's median 2984 to 2995 us in row 288,
+     3015 to 3019 us in row 281).
+  2. The desktop's present: XenosGPU's 60 Hz present timer runs on its work loop and draws only on a drained ring; the
+     client's batch begins with WAIT_UNTIL 3D idle (`XenosGPU_Submit.cpp` 256). A present that lands just before the
+     batch makes the batch wait behind the screen copy; a present that finds the GPU busy is skipped (the frames drop).
+     The samplers' wakeups move the work loop's and the client's threads in time.
+  - Not explained by either: in row 281 the slowest tenth of the calls was about 140 us longer, and the no-sleep
+    submissions were among them (the round trip's p10 3176 us). What would show it: a record per submission (call time,
+    the wait, whether a present ran between), which gs1-submit does not keep.
+- **The play path shares the work loop:** for a full-screen client the fence wait is not IOSleep but `commandSleep` in
+  the gate, woken by the fence timer 1 ms after it is armed (an IOTimerEventSource on XenosGPU's work loop,
+  `XenosGPU_Debug.cpp` 183 to 199); the desktop's present timer and the full-screen watchdog (25 s) are timers on the same
+  work loop. Anything that delays the work loop's thread delays all three; the game's present thread waits there for
+  each frame's fence. Whether a 100 Hz sampler delays that thread is not known; the play's own wait times would show it.
+
 ## 2026-12-29, 10:51 to 10:59: row 288, row 281's five again on the same dm1 boot with the lead's logger
 
 The lead (10:51): the logger runs on dm1 since 10:48:47 (row 286, watch-37, kmem=1); repeat row 281's five with it
@@ -2853,9 +2891,9 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 
 1. **Row 280 (dc2):** step 1 PASSED 09:27, step 4 PASSED 09:41 (median 210.1, maximum 258.4 ms). The boot one by
    one and the night are rows still to write, on the lead's word.
-2. **Row 281 (dm1)** PASSED 10:41; **row 288** (the five again with the logger) ran 10:56 to 10:58: FAIL by D5 alone (the demo's
-   attaches before it); the rates fell back to dc2's (median 18.9): not the memory; the logger, gpu's demo or
-   firmware's touch, not separated. Next, on the lead's word: the logger stopped and the five again on this boot.
+2. **Row 281 (dm1)** PASSED 10:41; **row 288** (with the logger) FAIL by D5 alone, rates back to dc2's (median 18.9).
+   **Row 293** (decision 127) PROPOSED 11:04: the five with the logger stopped; runs on the lead's word after gpu's
+   maps 289 to 291, gpu's demo run A and the lead's stop: `bash gpu-work/gpusys-dm1n-frozen/XenosGPU/test/dm1n-run.sh --run`.
 3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 4. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 5. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
