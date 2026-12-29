@@ -10,6 +10,19 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 10:22 to 10:25: row 281's script corrected before its run (host only)
+
+The lead (10:22): dm1's second start runs since 10:09:47 without the lead's logger; the stick's default is dc2 again
+(the owner's "Yes, put the default back to dc2", 10:10:12); firmware's row 279 claims first, row 281 follows its
+release; at the first command without an answer stop and send nothing more. The first kit would have failed D1 (it
+judged kboot.conf's default `dm1`) and sent a clean-up after a missing answer. `dm1-run.sh` corrected (default-candidate
+`5c0bcd00`, frozen `gpu-work/gpusys-dm1-frozen2/`, `9e4b2799`, r-x; health `16dd8795`): D1 records the default and
+names dm1 by hw.memsize 383,778,816 with D2's kexts; the limits to two decimals (315.15, 387.60, 25.80, 45.90; the lead's
+315.2 was rounded); a command without an answer stops the run with no further command to the Xbox; ssh sessions end
+after about 15 s without an answer. Dry runs, 0 real ssh: good and kboot dc2 PASS; 272 MiB FAIL; the bounds at the real
+record PASS and 0.01 above FAIL; no answer at five places: stopped, 0 calls after it, one release. Row 281 carries the
+correction (NF 7, only that row changed).
+
 ## 2026-12-29, 10:08 to 10:10: the dm1 stall, the lead's three questions, by reading (host only)
 
 The lead (10:08): dm1's boot of 09:58:40 (366 MiB, XDC2's drivers) stalled about a minute in, the kernel alive (the
