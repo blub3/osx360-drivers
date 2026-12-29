@@ -1,7 +1,15 @@
 # App GLD r54: `fshold`, the full screen held through a load (decision 114)
 
-Written 2026-12-29 by the `gpu` thread on the lead's decision 114 (row 270). Status: the design and the host test only.
-The GLD's integration waits for gpusys's answer from the kernel's source (decision 114 (e)); no build, no Xbox run before it.
+Written 2026-12-29 by the `gpu` thread on the lead's decision 114 (row 270). **Status: NOT BUILT, kept as a note
+(the lead's decision 115, 08:03 on 12-29).** gpusys's answer from the kernel's source (coordination/notes/gpu.md, 08:00):
+- a present takes no buffer and always flips to the one not shown;
+- a hold must first draw the shown frame into the back buffer (this design's copy) and present with that submit's fence;
+- beside the game's own present it is refused as busy, or it shows a half-drawn frame;
+- with it the guard's bound would live in the plug-in, with no ceiling in the kernel.
+
+Decided instead: the kernel's existing key `XenosGPUFullScreenWatchdogMS` (read at each attach, clamped to 500 to
+30,000 ms), with no plug-in change. The conf words and the host-tested logic stay on this branch unused; nothing of them
+goes to main unless the lead decides again.
 
 ## The fault (row 270, the owner's play)
 
