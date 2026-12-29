@@ -133,6 +133,23 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 06:44 to 06:58: row 267 void (decision 112), row 271 void twice
+
+- **Row 267 is VOID by its own rule** (decision 112): T2 and T4 failed as written, and its void clause named what happened.
+  Kept as an observation: attach 22:37:02, watchdog end 22:37:26, second attach 22:37:43 with 1,257 presents. No row
+  says "in substance" any more.
+- **Row 271, the clean round, first try (06:49): VOID before the game started.** q3.sh refused Q3_AFTER 200 (limit 99), a
+  check the demo runner's dry run never reached. cf54a2a9: q3.sh takes 3 to 240, and the demo runner's dry run now
+  calls q3.sh --dry (0 ssh calls), so its checks count. e50e7e0b: Q3_DEMO_TWICE up to 4000, Q3_DEMO_TWICE_QUIT,
+  Q3_DEMO_TWICE_AFTER.
+- **Second try (06:51 to 06:56): VOID by the clause as written (one result line).** The first demo ran whole (28.5 fps),
+  its attach presented 1,228 frames, the watchdog ended it in the menu and the GLD saw the end on an Apple frame
+  (r53g, on the candidate's AppG b9b94159). The second demo loaded, then the game shut down at once without a result
+  line or an error, so no second attach. Cause not known; `nextdemo quit`, new in this round, is the first suspect.
+  The game's own quit and every safety criterion passed.
+- Next step (06:58): the attach again after a watchdog end on b9b94159 is still not shown cleanly. A next round without
+  `nextdemo quit`, ended as row 267 was (the quit, then a kill), would separate the suspect; on the lead's word.
+
 ### 2026-12-29 06:33 to 06:34: the merge build passed on the G5
 
 - **r53m (4703d341 on gpu/queue-same, `git archive` alone, main 01045e1 in it): full make-gld PASS.** Exit 0 after
