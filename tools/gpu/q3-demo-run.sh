@@ -127,6 +127,10 @@ if [ "$TW" != 0 ]; then
   MODE=menu; AFTER=$TA; EXTRA="${EXTRA#+set nextdemo quit} +set timedemo 1 +demo four +wait $TW$NQ +demo four"
 fi
 case ${Q3_DEMO_PRIMITIVES:-} in "") ;; [0-3]) EXTRA="$EXTRA +set r_primitives $Q3_DEMO_PRIMITIVES";; *) echo "Q3_DEMO_PRIMITIVES 0 to 3"; exit 2;; esac
+# Q3_DEMO_PURE=0 (2026-12-29, the lead's map 3 of the owner's four): the game's `+set sv_pure 0`, so a local map's client may
+# load the native cgame (id's cl_cgame.c: a client connected to a pure server loads only qvms; sv_init.c registers sv_pure
+# "1", CVAR_SYSTEMINFO, not archived, so the settings file does not keep it). Read from the GPL source, not the Mac binary.
+case ${Q3_DEMO_PURE:-} in "") ;; 0) EXTRA="$EXTRA +set sv_pure 0";; *) echo "Q3_DEMO_PURE 0 or unset"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
 OWNER=${Q3_MENU_OWNER:-}
