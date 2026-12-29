@@ -11,6 +11,7 @@
 #include "XenosGPUProtocol.h"   /* r46v: the screen operations */
 #include "XenosCommandCheck.h"
 #include "xenos_app_fs.h"   /* r52 (decision 94): b1, b2, c1 */
+#include "xenos_app_flight.h"   /* r56b: two frames in flight */
 #include <libkern/OSAtomic.h>   /* r49b */
 #include <fcntl.h>
 #include <stdio.h>
@@ -544,19 +545,18 @@ static int fullScreenFrame(uint32_t pictureGpu, uint32_t width, uint32_t height)
 static pthread_mutex_t presentLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t presentChange = PTHREAD_COND_INITIALIZER;
 static int presentState;                             /* 0 not started, 1 running, -1 refused */
-static int presentBusy;                              /* r56: the frames handed and not yet done (0 to 2; at most 1 without inflight 2) */
-static uint32_t presentSequence[2], presentPicture[2], presentWidth[2], presentHeight[2], presentHanded, presentLate;
-static uint32_t presentTake, presentPut;             /* r56: the slots the presenter takes and the drawing thread fills, in turn */
+static XenosAppFlight flight0 = {0, 0, 0, {{0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}}, -1};   /* r56b: under presentLock (lastSet: the drawing thread's) */
+static uint32_t presentHanded, presentLate;
 
 static void *presenter(void *unused) {
   (void)unused;
   for (;;) {
     uint32_t sequence, pictureGpu, width, height, completed = 0, elapsed = 0;
     pthread_mutex_lock(&presentLock);
-    while (!presentBusy) pthread_cond_wait(&presentChange, &presentLock);
+    while (!flight0.busy) pthread_cond_wait(&presentChange, &presentLock);
     {
-      const uint32_t at = presentTake & 1;           /* r56: the oldest frame handed */
-      sequence = presentSequence[at]; pictureGpu = presentPicture[at]; width = presentWidth[at]; height = presentHeight[at];
+      const XafSlot at = xaf_oldest(&flight0);       /* r56b: the oldest frame handed */
+      sequence = at.sequence; pictureGpu = at.picture; width = at.width; height = at.height;
     }
     pthread_mutex_unlock(&presentLock);
     if (waitFence(sequence, &completed, &elapsed) != KERN_SUCCESS || completed < sequence)
@@ -564,8 +564,7 @@ static void *presenter(void *unused) {
     else if (!fullScreenFrame(pictureGpu, width, height))
       presentLate++;                                 /* not shown (an end, a refusal): its note says why */
     pthread_mutex_lock(&presentLock);
-    presentBusy--;                                   /* r56: one frame done (was: 0) */
-    presentTake++;
+    xaf_done(&flight0);                              /* r56b: one frame done */
     pthread_cond_broadcast(&presentChange);
     pthread_mutex_unlock(&presentLock);
   }
@@ -575,7 +574,7 @@ static void *presenter(void *unused) {
 static void presentIdle(void) {
   if (presentState != 1) return;
   pthread_mutex_lock(&presentLock);
-  while (presentBusy) pthread_cond_wait(&presentChange, &presentLock);
+  while (flight0.busy) pthread_cond_wait(&presentChange, &presentLock);
   pthread_mutex_unlock(&presentLock);
 }
 
@@ -586,15 +585,14 @@ static void presentIdle(void) {
    this frame's draws follow the copy before them. What the CPU writes that the frame before may still read waits as before
    (presentIdle): a picture or texture area that grows, a frame whose textures are written from the area's bottom again or at
    its top (copies dropped, not placed, never kept, no cache). */
-static void presentRoom(void) {
+static void presentRoom(int limit) {
   if (presentState != 1) return;
   pthread_mutex_lock(&presentLock);
-  while (presentBusy > 1) pthread_cond_wait(&presentChange, &presentLock);
+  while (flight0.busy > limit) pthread_cond_wait(&presentChange, &presentLock);
   pthread_mutex_unlock(&presentLock);
 }
 static XenosBuffer workTwo;                          /* r56: the second command and vertex set */
 static int workTwoState;                             /* 0 not tried, 1 there, -1 refused */
-static int lastHandedSet = -1;                       /* the set of the last frame handed over; -1: none in flight */
 static uint32_t flightFrames, flightDrains[4];       /* frames drawn in flight; drained: growth, textures, more bands, the end */
 static int flightReady(void) {
   if (workTwoState == 0) {
@@ -689,16 +687,13 @@ static int draw(uint32_t context, XenosRaster *r) {
   uint32_t band = 0, sequence = 0, reason = 0, word = 0, completed = 0, elapsed = 0;
   uint32_t batchAt = 0, pieceSequence = 0;          /* r50f: a split band's next batch; the fence of the piece before (0: none) */
   int result = -1, handOver = 0;
-  int flight, set = 0;                               /* r56: this frame drawn while the frame before is in flight; its set */
+  int flight, set = 0, limit = 0;                    /* r56: this frame drawn while the frame before is in flight; its set */
   XenosBuffer *work;
   pthread_mutex_lock(&lock);
-  flight = conf.inflight == 2 && clientState == 1 && presentState == 1 && conf.presentThread && conf.fullScreen && conf.rowsTop &&
-           conf.backgroundLast && fsState == 1 && lastHandedSet >= 0 && flightReady();
-  if (flight) {
-    presentRoom();                                   /* r56: the frame two back done */
-    set = lastHandedSet ^ 1;
-    flightFrames++;
-  } else presentIdle();                              /* r46z: the last frame's copy and Present done */
+  flight = xaf_begin(&flight0, conf.inflight == 2 && clientState == 1 && presentState == 1 && conf.presentThread && conf.fullScreen &&
+                     conf.rowsTop && conf.backgroundLast && fsState == 1 && flightReady(), &set, &limit);
+  if (flight) flightFrames++;
+  presentRoom(limit);                                /* r46z: the last frame's copy and Present done; r56b: in flight, the frame two back */
   work = set ? &workTwo : &workGpu;
   if (conf.rasterThread < 2) windowsOut(fsState == 1);   /* r47a; r48c: under `raster pipeline` from frameEndHook */
   {
@@ -867,19 +862,13 @@ static int draw(uint32_t context, XenosRaster *r) {
   if (conf.times) t0 = nowMicroseconds();
   if (!handOver) {                                   /* r56: shown or copied here: nothing of this client's may be in flight */
     flightDrain(flight, 3);
-    lastHandedSet = -1;
+    xaf_not_handed(&flight0);
   }
   if (handOver) {                                    /* r46z: the presenter waits, copies and presents */
     pthread_mutex_lock(&presentLock);
-    while (presentBusy > 1) pthread_cond_wait(&presentChange, &presentLock);   /* r56: a slot free (always so without inflight 2) */
-    {
-      const uint32_t at = presentPut & 1;
-      presentSequence[at] = sequence; presentPicture[at] = picture.gpu; presentWidth[at] = r->width; presentHeight[at] = r->height;
-    }
-    presentPut++;
-    presentBusy++;
+    while (flight0.busy > 1) pthread_cond_wait(&presentChange, &presentLock);   /* r56: a slot free (always so after presentRoom) */
+    xaf_hand(&flight0, sequence, picture.gpu, r->width, r->height, set);
     presentHanded++;
-    lastHandedSet = set;
     pthread_cond_broadcast(&presentChange);
     pthread_mutex_unlock(&presentLock);
     if (presentHanded % 300 == 0) note("app present handed", presentHanded, presentLate);
@@ -922,7 +911,7 @@ static int draw(uint32_t context, XenosRaster *r) {
   }
   result = 0;
 done:
-  if (result != 0 || !handOver) lastHandedSet = -1;  /* r56: the next frame waits for every frame handed (presentIdle) */
+  if (result != 0 || !handOver) xaf_not_handed(&flight0);   /* r56: the next frame waits for every frame handed (presentIdle) */
   if (placing) xtp_done(&place, written);
   pthread_mutex_unlock(&lock);
   return result;

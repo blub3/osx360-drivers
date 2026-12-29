@@ -270,7 +270,7 @@ grep -q '^answers that differ: 0 ' "$out/t/replay-3s.txt" && [ -n "$h1" ] && [ "
 I="-I $src/src -I $1/libxenos -I $1/XenosGPU/src -I $1/tools/gpu"
 mkdir -p "$out/app"
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -DXENOS_GLD_SLOTS -DXENOS_GLD_APP -DXENOS_GLD_STOCK=\"$float\" -c -o "$out/app/alog.o" "$src/src/xenos_gld_log.c"
-for f in xenos_gld_app xenos_app_policy xenos_raster xenos_raster_queue xenos_texture xenos_texture_place xenos_fragment xenos_app_conf xenos_gld_app_gpu; do
+for f in xenos_gld_app xenos_app_policy xenos_raster xenos_raster_queue xenos_texture xenos_texture_place xenos_fragment xenos_app_conf xenos_app_flight xenos_gld_app_gpu; do
   gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -c -o "$out/app/$f.o" "$src/src/$f.c"
 done
 for f in xenos_bands xenos_band_tests; do gcc $sdk -std=gnu99 -O2 $I -c -o "$out/app/$f.o" "$1/libxenos/$f.c"; done
@@ -286,6 +286,9 @@ gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-conf" "$src/test/te
 # r52 (decision 94): the full-screen rules b1, b2, c1 (xenos_app_fs.h) against a fake screen
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 $I -o "$out/t/test-app-fs" "$src/test/test-app-fs.c"
 "$out/t/test-app-fs"
+# r56b: two frames in flight (xenos_app_flight.h) in changed orders against an in-order GPU model; two broken rules caught
+gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-app-flight" "$src/test/test-app-flight.c" "$src/src/xenos_app_flight.c"
+"$out/t/test-app-flight"
 # r34 (2026-12-14): which GLEngine context a window is read from (xenos_app_engine.h)
 gcc $sdk -std=gnu99 -Wall -Wextra -O2 -I "$src/src" -o "$out/t/test-app-engine" "$src/test/test-app-engine.c"
 "$out/t/test-app-engine"
