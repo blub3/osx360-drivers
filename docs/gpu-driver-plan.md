@@ -133,6 +133,22 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 07:38 to 07:54: row 270, the owner's play of main's AppG
+
+- **Row 270 (07:38 to 07:50, AppG b9b94159 = main's, fsdrop and depthfree on, the progress kept): P1 to P5 met as
+  written, P6 failed as written (1 submit refused).** The owner: "It looks very good", full screen, gameplay and menu
+  "very good"; a brief flash to the desktop when a map is entered; the videos have no sound. Q3DM0 20.50 and Q3DM1 20.24
+  frames made a second over each attach (row 252: 15.07 and 19.39), presented 99.96 % and 99.8 %.
+- **The flash:** at each map entry the kernel's watchdog ended the attach (no present for 3 s). Q3DM0: the load's
+  frames went Apple's way (reasons d and 0). Q3DM1: the game made no frame for 3.03 s (its CL_InitCGame, 5.82 s). The
+  desktop then showed 0.12 s and 0.60 s by the GLD's clock before the attach again. At the second end one late
+  submission was refused by the kernel (P6).
+- **Proposed, not built:** `fshold N` (off by default): the presenter thread presents the last picture again after N ms
+  without a present while attached; the kernel's part (gpusys's) is whether such a present is accepted and counts for
+  the watchdog.
+- **The videos' sound:** the console names no video; its sound lines only; passed to the lead for the audio thread.
+- Next step (07:54): `fshold` on the lead's word; the owner's next play after it.
+
 ### 2026-12-29 07:16 to 07:37: main 97906904 (the merge), main's products equal r53m's
 
 - **Merged** by the lead on the owner's "Yes, merge it" (07:16:33): main 97906904 = gpu/main-r53 60098e39 on 01045e1.
