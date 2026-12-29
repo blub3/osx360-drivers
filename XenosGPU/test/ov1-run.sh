@@ -10,7 +10,9 @@
 # OV_ARM says which kernel the run expects (B2): d15 (the default): XenosGPU 0.0.6d15, the key XenosGPUFullScreenFlipIdle
 # absent; off: the test build 0.0.6d16 with the key absent or false; on: the test build with the key true.
 # OV_CLIENT_ARGS: passed to 'ov1-overlap run SECONDS' (only --fills N, --b-ms MS, --b-fills N, --b-strict; none: 8 fills,
-# 10 ms, 2 small fills, on until the flip).
+# 10 ms, 2 small fills, on until the flip). The arm d15 runs B on until the flip (--b-strict refused: the strongest
+# overlap); off and on run B for its B_MS alone (--b-strict added when absent), so that the two arms of the test build
+# submit alike and the held flip of 'on' does not wait on B and B on it until both limits.
 # The PC watches: ping every 0.2 s and a heartbeat line every 2 s over its own SSH session; 60 s without a heartbeat is a
 # STOP: NOTHING more is sent to the Xbox; the record keeps the client's, the heartbeat's and ping's last lines and the
 # lead's logger's status and last lines (its folder on this computer, read only); a desk note; release with what may be
@@ -40,10 +42,18 @@ HANG_S=${OV_HANG_S:-60}; GAP_S=${OV_GAP_S:-10}; ANN_S=${OV_ANNOUNCE_S:-5}; SLACK
 S="$SSH -o IgnoreUnknown=UseKeychain -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=5 -o ServerAliveCountMax=3"
 C=/tmp/osx360-gpusys-ov1
 case $ARM in
-  d15) XVER=0.0.6d15; KEYOK='absent';;
-  off) XVER=0.0.6d16; KEYOK='absent|false';;
-  on)  XVER=0.0.6d16; KEYOK='true';;
+  d15) XVER=0.0.6d15; KEYOK='absent'; INPCT=90;;
+  off) XVER=0.0.6d16; KEYOK='absent|false'; INPCT=25;;
+  on)  XVER=0.0.6d16; KEYOK='true'; INPCT=0;;
   *) echo "OV STOP: OV_ARM '$ARM' is not d15, off or on"; exit 2;;
+esac
+case " $CARGS " in *" --b-strict "*) strict=1;; *) strict=0;; esac
+[ $ARM = d15 ] && [ $strict = 1 ] && { echo "OV STOP: the arm d15 runs B on until the flip: no --b-strict"; exit 2; }
+[ $ARM != d15 ] && [ $strict = 0 ] && CARGS="${CARGS:+$CARGS }--b-strict"
+case $ARM in
+  d15) V3TXT="flips inside B's window at least 90 %";;
+  off) V3TXT="flips inside B's window at least 25 %, the kernel's flip idle off (held 0, forced 0)";;
+  on)  V3TXT="the kernel's flip idle on, held flips at least a quarter of the frames, none forced";;
 esac
 NUMS='XenosGPUDrain|XenosGPUFullScreenAttaches|XenosGPUFlip|XenosGPUBootMark|XenosGPUWhere'
 
@@ -142,8 +152,9 @@ if [ "$WHAT" != start ]; then   # the log since the last look (3 s for syslogd t
   if [ $now -ge $prev ]; then tail -c +$((prev + 1)) $L > since.txt; rot=0
   else { [ -f $L.0.gz ] && gzip -dc $L.0.gz | tail -c +$((prev + 1)); cat $L; } > since.txt; rot=1; fi
   echo $now > logoff
-  echo "since: rotated $rot, lines $(wc -l < since.txt | tr -d ' '), XenosGPU $(grep -c 'XenosGPU' since.txt), drain $(grep -c 'full screen test drain' since.txt), off $(grep -c 'full screen test off' since.txt), hang $(grep -c 'GPU hang' since.txt), stall $(grep -c 'stall after' since.txt), watchdog $(grep -ci 'watchdog' since.txt), refused $(grep -c 'refused a batch' since.txt)"
-  grep -E 'full screen test (drain|off)|GPU hang|stall after|watchdog|refused a batch|flip' since.txt | grep XenosGPU | head -8 | cut -c1-400 | sed 's/^.*kernel\[0\]: /since line: /'
+  echo "since: rotated $rot, lines $(wc -l < since.txt | tr -d ' '), XenosGPU $(grep -c 'XenosGPU' since.txt), drain $(grep -c 'full screen test drain' since.txt), off $(grep -c 'full screen test off' since.txt), hang $(grep -c 'GPU hang' since.txt), stall $(grep -c 'stall after' since.txt), watchdog $(grep -c 'no present for [0-9]* ms (the watchdog' since.txt), refused $(grep -c 'refused a batch' since.txt)"
+  echo "flip window lines: $(grep -c 'full screen test flip windows: [0-9]* flips' since.txt)"   # every 600 flips (0.0.6d16)
+  grep -E 'full screen test (drain|off|ends|attached)|GPU hang|stall after|no present for|refused a batch|flip' since.txt | grep XenosGPU | grep -v 'flip windows: [0-9]* flips' | head -12 | cut -c1-400 | sed 's/^.*kernel\[0\]: /since line: /'
 fi
 vm_stat | awk '/Pages free/ {f = $3} /Pages inactive/ {i = $3} /Pages wired/ {w = $4} END {printf "vm: free %s inactive %s wired %s\n", f, i, w}' | tr -d .
 echo "LOOK END $WHAT $N"
@@ -220,22 +231,32 @@ session() {
 }
 # The numbers of one session: the client's lines and the look after it.
 judge() {
-  local f=$OUT/session-$k.txt a=$OUT/after-$k.txt frames inside drain waited subs longest ok=1
+  local f=$OUT/session-$k.txt a=$OUT/after-$k.txt frames inside drain waited subs longest fw held forced fidle ok=1
   frames=$(sed -n 's/^[0-9:.]* ov1 run: \([0-9]*\) frames in .*/\1/p' $f | head -1)
   inside=$(sed -n "s/^[0-9:.]* ov1 run: flips inside B's window: \([0-9]*\) of .*/\1/p" $f | head -1)
   drain=$(grep "^since line: XenosGPU: full screen test drain" $a | tail -1)
   subs=$(echo "$drain" | sed -n 's/.*): \([0-9]*\) submits, .*/\1/p')
   waited=$(echo "$drain" | sed -n 's/.* submits, \([0-9]*\) waited for the drained ring.*/\1/p')
   longest=$(echo "$drain" | sed -n 's/.* the longest \([0-9]*\) us.*/\1/p')
+  fw=$(grep "^since line: XenosGPU: full screen test flip windows (attach" $a | tail -1)   # 0.0.6d16 only
+  held=$(echo "$fw" | sed -n 's/.*): held \([0-9]*\), forced .*/\1/p')
+  forced=$(echo "$fw" | sed -n 's/.*, forced \([0-9]*\) (flip idle .*/\1/p')
+  fidle=$(echo "$fw" | sed -n 's/.*(flip idle \([a-z]*\)).*/\1/p')
   j() { if eval "$2"; then echo "PASS S$k $1" >> "$R"; else echo "FAIL S$k $1" >> "$R"; ok=0; fi; }
   j "a the client ran to its end: 'ov1 run: DONE', exit 0" "grep -q ' ov1 run: DONE\$' $f && grep -q ' CLIENT EXIT 0\$' $f"
   j "b the condition: the kernel's drain line, waited ${waited:-none} of ${subs:-none} submits, at least the frames (${frames:-none})" \
     "awk -v w='${waited:-x}' -v n='${frames:-x}' 'BEGIN { exit !(w ~ /^[0-9]+\$/ && n ~ /^[0-9]+\$/ && n > 0 && w >= n) }'"
-  j "c the condition: flips inside B's window ${inside:-none} of ${frames:-none} frames, at least 90 %" \
-    "awk -v i='${inside:-x}' -v n='${frames:-x}' 'BEGIN { exit !(i ~ /^[0-9]+\$/ && n ~ /^[0-9]+\$/ && n > 0 && i * 10 >= n * 9) }'"
+  case $ARM in
+    d15|off) j "c the condition: flips inside B's window ${inside:-none} of ${frames:-none} frames, at least $INPCT %" \
+      "awk -v i='${inside:-x}' -v n='${frames:-x}' -v p=$INPCT 'BEGIN { exit !(i ~ /^[0-9]+\$/ && n ~ /^[0-9]+\$/ && n > 0 && i * 100 >= n * p) }'";;
+    on) j "c the condition: the kernel's flip windows line (flip idle ${fidle:-none}): held ${held:-none} of ${frames:-none} frames, at least a quarter; forced ${forced:-none}, none" \
+      "[ '${fidle:-x}' = on ] && awk -v h='${held:-x}' -v g='${forced:-x}' -v n='${frames:-x}' 'BEGIN { exit !(h ~ /^[0-9]+\$/ && g ~ /^0\$/ && n ~ /^[0-9]+\$/ && n > 0 && h * 4 >= n) }'";;
+  esac
+  [ $ARM = off ] && j "e the key off in the kernel: flip idle ${fidle:-none}, held ${held:-none}, forced ${forced:-none}" \
+    "[ '${fidle:-x}' = off ] && [ '${held:-x}' = 0 ] && [ '${forced:-x}' = 0 ]"
   j "d no GPU hang, stall, watchdog or refusal line; the screen free again; the four with the start's pids" \
     "grep -qE '^since: rotated [01], lines [0-9]+, XenosGPU [0-9]+, drain [0-9]+, off [0-9]+, hang 0, stall 0, watchdog 0, refused 0\$' $a && [ \"\$(v $a 'prop screen status')\" = 0 ] && [ \"\$(for p in WindowServer loginwindow Finder Dock; do v $a \"process \$p\"; done | tr '\n' ' ')\" = '$pids0' ] && [ \"\$(v $a panic)\" = 0 ]"
-  echo "S$k: $( [ $ok = 1 ] && echo PASS || echo FAIL ); frames ${frames:-none} ($(sed -n 's/^[0-9:.]* ov1 run: [0-9]* frames in [0-9.]* s (\([0-9.]*\) a second).*/\1/p' $f | head -1) a second); kernel: ${waited:-none} waited of ${subs:-none} submits, the longest ${longest:-none} us; flips inside B's window ${inside:-none}; $(sed -n "s/^[0-9:.]* ov1 run: B: //p" $f | head -1); $(grep "^since line: XenosGPU: full screen test off" $a | tail -1 | sed 's/.*longest wait for a blank/longest wait for a blank/' | cut -c1-60); $(v $a vm)" >> "$R"
+  echo "S$k: $( [ $ok = 1 ] && echo PASS || echo FAIL ); frames ${frames:-none} ($(sed -n 's/^[0-9:.]* ov1 run: [0-9]* frames in [0-9.]* s (\([0-9.]*\) a second).*/\1/p' $f | head -1) a second); kernel: ${waited:-none} waited of ${subs:-none} submits, the longest ${longest:-none} us; flips inside B's window ${inside:-none}; $(sed -n "s/^[0-9:.]* ov1 run: B: //p" $f | head -1); $(grep "^since line: XenosGPU: full screen test off" $a | tail -1 | sed 's/.*longest wait for a blank/longest wait for a blank/' | cut -c1-60); ${fw:+flip windows: $(echo "$fw" | sed 's/.*(attach [0-9]*): //' | cut -c1-170); }$(v $a vm)" >> "$R"
   grep "^S$k: " "$R" | tail -1 | cut -c1-200
 }
 
@@ -271,7 +292,7 @@ fails() { grep -E "^FAIL S[0-9]+ $1 " "$R" | head -2 | cut -c6-140 | tr '\n' ';'
 V "V1 no stop: $k of $SESS sessions ($end_why), the longest heartbeat gap $hbgap s and ping reply gap $pggap s" \
   "$( [ "$end_why" = all ] && [ $k = "$SESS" ] || echo "ended by $end_why" )"
 V "V2 every session's client ran to its end, and nothing in the kernel's lines (hang, stall, watchdog, refusal), the desktop's processes unchanged" "$(fails a)$(fails d)"
-V "V3 the condition reached in every session: waits for the drained ring at least one a frame, flips inside B's window at least 90 %" "$(fails b)$(fails c)"
+V "V3 the condition reached in every session: waits for the drained ring at least one a frame, $V3TXT" "$(fails b)$(fails c)$(fails e)"
 V "V4 health at the end" "$(grep -q '^HEALTH PASS' "$R" || echo 'not HEALTH PASS')"
 if ! grep -q '^FAIL V' "$R"; then say "ov1 ($ARM): NO STOP, the condition reached in $k sessions"; exit 0
 elif grep -q '^FAIL V3' "$R" && [ "$(grep -c '^FAIL V' "$R")" = 1 ]; then say "ov1 ($ARM): NO STOP, but the condition NOT reached (V3): the run says nothing about the flip in the busy ring"; exit 4
