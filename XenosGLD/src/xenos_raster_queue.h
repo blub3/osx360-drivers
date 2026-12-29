@@ -23,7 +23,16 @@ typedef struct {
   uint32_t busyUs;       /* the player's time playing */
   uint32_t bytes;        /* the most bytes queued at once */
   uint32_t callbacks;    /* r48c: calls of xenos_raster_queue_call played */
+  uint32_t same;         /* r51a: drawings queued without their state (xenos_raster_queue_same) */
+  uint32_t written;      /* r51a: bytes queued in all (wraps at 4 GiB) */
 } XenosRasterQueueCounts;
+
+/* r51a (2026-12-28; conf `queue same`, default off): a drawing whose state, raster settings and texture unit (ids, biases,
+   colours and the containers' 0x200 bytes each) equal the last drawing queued in full on the same queue is queued without
+   them; the player draws it with its own copy of that drawing's. On the live map 7,196 of 7,429 drawings (frame 50 of
+   demo-1227-1954) have the previous drawing's state and textures. Answers and frames are the same; only the ring's bytes
+   change (no container copy, no state copy). */
+extern int xenos_raster_queue_same;
 
 /* r48c: a function the player runs in the queue's order (a frame's begin, its end and build) */
 typedef void (*XenosRasterQueueFunction)(void *arg, uint32_t a, uint32_t b);

@@ -143,6 +143,8 @@ typedef struct {
   uint32_t textures, textureBytes;
   XenosRasterTexture texture[XR_MAX_TEXTURES];
   XenosTextureReason textureReason;              /* why a texture was refused (XT_OK if none was) */
+  uint32_t noClearAt;                /* r53d: which check gave XR_NO_CLEAR (XR_NC_*), 0 if none */
+  uint32_t depthNeed, depthNeedSite; /* r53e: the drawing's depth test dropped (`depthfree on`): XR_DN_*, and its check */
   /* r36 (2026-12-14): a frame whose first drawing comes without a colour clear starts from the drawable's present picture,
      if the caller named it (xenos_raster_picture); the picture is then the frame's first drawing, a rectangle texture */
   uint32_t bgAddress, bgRowBytes;
@@ -169,7 +171,14 @@ typedef struct {
   uint32_t stripAdd[XR_MAX_STRIPS];
   uint8_t stripIn[XR_MAX_STRIPS];
   uint32_t stripOwnMost[XR_MAX_STRIPS];          /* r46: an upper bound of stripOwn for any state before the band's close */
+  /* r51b: set by the queue's player around a drawing whose vertices are its packed copies (XR_PACKED_*: 64 bytes a vertex, the
+     words xenos_raster_read_vertex reads, one after another); 0 from xenos_raster_begin, so every other drawing reads GLEngine's
+     layout */
+  int packedVertices;
 } XenosRaster;
+enum { XR_PACKED_WINDOW = 0, XR_PACKED_COLOR = 16, XR_PACKED_TEX0 = 32, XR_PACKED_TEX1 = 48, XR_PACKED_BYTES = 64 };   /* r51b */
+/* r51b: a packed vertex (the queue's copy) read as xenos_raster_read_vertex reads GLEngine's */
+void xenos_raster_read_packed(const uint8_t *vertex, XenosRasterVertex *out);
 
 /* GL's polygon offset unit for the GPU's depth buffer [guess: 24 bits]. */
 extern const float xenos_raster_depth_unit;
@@ -225,6 +234,8 @@ extern int xenos_raster_depth_part;
 /* r50d (conf `streams shared`): textured batches share one stream group per band and name their first vertex in VGT_INDX_OFFSET */
 extern int xenos_raster_shared_streams;
 extern double xenos_raster_z_scale;        /* r25: a vertex's z times this (1: as given) */
+/* r53d (row 252's first start: every frame Apple's with XR_NO_CLEAR, the check not known): which of the five checks refused */
+enum { XR_NC_STENCIL = 1, XR_NC_DEPTH = 2, XR_NC_DEPTH_PART = 3, XR_NC_BACKGROUND = 4, XR_NC_END = 5 };
 extern float xenos_raster_refused_z;       /* r25: the z (scaled, with offset) of the last vertex refused for its depth range;
                                               r27: also the q of the last vertex refused as projective */
 extern float xenos_raster_refused_w;       /* r28: that vertex's +0x0c word (1/w) */
@@ -248,6 +259,11 @@ extern uint32_t xenos_raster_strip_margin;   /* r46 (conf `convert tile`): xenos
 extern int xenos_raster_rgb_shared;       /* r45 (conf `programs shared`, decision 48 b): RGB batches on the RGBA program (0: off) */
 extern int xenos_raster_lod_gpu;           /* gpulod (decision 61): conf `lod gpu`, default off */
 extern int xenos_raster_mip_gpu;           /* r39: XT_PERSPECTIVE drawings with the GPU's mip chain (conf `mipmaps gpu`) */
+/* r53e: conf `depthfree on`: a depth test that no stored depth can fail is dropped where the frame has no depth clear for it
+   (checks 2 and 3): depth writes off, and GL_ALWAYS, or GL_LEQUAL with every vertex's window depth exactly 0 (a stored depth
+   is never below 0). The drawing is then drawn without the depth test; any other vertex depth refuses it as before. */
+enum { XR_DN_NONE = 0, XR_DN_ZERO = 1, XR_DN_ANY = 2 };
+extern int xenos_raster_depth_free;   /* r53h: depth writes on too where the frame has no depth clear; range 0 to 1, no offset */
 extern int xenos_raster_homogeneous;       /* r28: q equal to 1/w divided out of s and t (conf `homogeneous on`) */
 /* Bytes of vertex memory and of texture memory the frame needs. */
 uint32_t xenos_raster_vertex_bytes(const XenosRaster *r);

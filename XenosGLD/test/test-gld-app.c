@@ -166,6 +166,9 @@ static void appleDrewHook(uint32_t context) { (void)context; appleDrewCalls++; }
 static unsigned captureCalls;
 static uint32_t captureFrames[8];
 static void captureHook(uint32_t context, uint32_t frame) { (void)context; if (captureCalls < 8) captureFrames[captureCalls] = frame; captureCalls++; }
+static int setupAppleEnd;                    /* r53g: the Apple frame's end hook */
+static unsigned appleEndCalls, appleEndSubmits[8];
+static void appleEndHook(uint32_t context) { (void)context; if (appleEndCalls < 8) appleEndSubmits[appleEndCalls] = submits; appleEndCalls++; }
 static int setupBackground;                  /* r36: "background on" */
 static int setupBeginDraw;                   /* r49: "begin draw" */
 static unsigned sums;
@@ -180,6 +183,7 @@ static void setup(int allowDepth) {
   ah.depthGpu = setupDepthGpu;
   ah.capture = setupCapture ? captureHook : NULL;
   ah.appleDrew = setupAppleDrew ? appleDrewHook : NULL;
+  ah.appleEnd = setupAppleEnd ? appleEndHook : NULL;
   ah.pictureSum = setupShadow ? pictureSum : NULL;
   ah.picture = picture; ah.background = setupBackground; ah.rowsTop = 1;
   ah.beginDraw = setupBeginDraw;
@@ -199,6 +203,7 @@ int main(void) {
   uint32_t A;
   setup(0);
   if (getenv("TEST_RASTER_THREAD")) xenos_gld_app_raster_thread = atoi(getenv("TEST_RASTER_THREAD"));   /* r48; r48c: 2 the pipeline */
+  if (getenv("TEST_QUEUE_SAME")) xenos_raster_queue_same = atoi(getenv("TEST_QUEUE_SAME"));   /* r51a: conf `queue same` */
   makeCtx(&ctxA); makeCtx(&ctxB);
   A = addr(ctxA.record);
 
@@ -531,6 +536,21 @@ int main(void) {
     for (int f = 0; f < 2; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
     expect(captureCalls == 0, "r46: no capture when off", (long)captureCalls, 0);
   }
+  /* r53g (decision 109 (c)): the Apple frame's end hook: at the end of each frame Apple's renderer drew (enter 2: frames 1
+     and 2), never at a submitted one (frames 3 and 4); off: never */
+  {
+    setupAppleEnd = 1; setup(0);
+    reset(&ctxA);
+    appleEndCalls = 0;
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    expect(appleEndCalls == 2 && appleEndSubmits[0] == 0 && appleEndSubmits[1] == 0 && submits == 2,
+           "r53g: the hook at Apple's frames only", (long)appleEndCalls, (long)submits);
+    setupAppleEnd = 0; setup(0);
+    reset(&ctxA);
+    appleEndCalls = 0;
+    for (int f = 0; f < 4; f++) { clear(&ctxA); triangles(&ctxA, 2); flush(&ctxA); }
+    expect(appleEndCalls == 0, "r53g: no hook when off", (long)appleEndCalls, 0);
+  }
   /* r46o: census 3: frame 3's calls by slot, the frame's end call counted: clear 1, triangles 2, flush 1; nothing else */
   {
     reset(&ctxA);
@@ -571,13 +591,15 @@ int main(void) {
       const uint32_t sw = RW(12), rw = RW(16), stateBytes = 4 * (sw + rw + 2);
       long at = 76;                                    /* r46x: version 2, the border settings after the strip limit; r46y: 3, the lod */
       char order[16];
-      uint32_t k = 0, counts[2] = {0, 0}, d = 0;
-      expect(RW(0) == 0x58524331 && RW(4) == 3 && RW(8) == 3, "r46s: the recording's header", (long)RW(0), (long)RW(8));
+      uint32_t k = 0, counts[2] = {0, 0}, d = 0, pBlocks = 0;
+      expect(RW(0) == 0x58524331 && RW(4) == 4 && RW(8) == 3, "r46s: the recording's header", (long)RW(0), (long)RW(8));
       expect(sw == sizeof(XenosGLDState) / 4 && rw == offsetof(XenosGLDRaster, clearDepth) / 4, "r46s: the state's words", (long)sw, (long)rw);
       while (at + 4 <= n && k < 15) {
         const uint32_t t = RW(at);
         order[k++] = (char)t;
         if (t == 'B') at += 28;
+        else if (t == 'P') { pBlocks++; at += 8 + ((RW(at + 4) + 3) & ~3u); }   /* r53f: the picture, padded */
+        else if (t == 'T') { k--; at += 16 + ((RW(at + 12) + 3) & ~3u); }        /* r53f: a texture level, not in the order */
         else if (t == 'C') at += 12 + stateBytes + 4;
         else if (t == 'D') {
           const uint32_t count = RW(at + 8), unit = RW(at + 12 + stateBytes);
@@ -587,6 +609,8 @@ int main(void) {
         else break;
       }
       order[k] = 0;
+      if (pBlocks) { memmove(order + 1, order + 2, strlen(order + 1)); }   /* r53f: 'P' after 'B' is not in the order */
+      expect(pBlocks <= 1, "r53f: at most one picture block", (long)pBlocks, 0);
       expect(!strcmp(order, "BCDDE") && at == n && counts[0] == 6 && counts[1] == 3, "r46s: begin, clear, two drawings, end, nothing more",
              (long)k, (long)(n - at));
 #undef RW

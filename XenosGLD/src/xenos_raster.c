@@ -8,7 +8,9 @@ int xenos_raster_depth_part;                    /* r49 */
 int xenos_raster_shared_streams;               /* r50d */
 enum { kRegIndexOffset = 0x2102 };             /* r50d: VGT_INDX_OFFSET (the command checker's plain registers) */
 float xenos_raster_refused_z, xenos_raster_refused_w;
+static uint32_t noClearSite;                   /* r53d: the site of the last XR_NO_CLEAR returned, for refuse() */
 int xenos_raster_homogeneous;
+int xenos_raster_depth_free;                   /* r53e: conf `depthfree on` */
 int xenos_raster_mip_gpu;
 int xenos_raster_lod_gpu;                    /* gpulod (decision 61): the GPU chooses the level for every mipmapped drawing */
 double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEAREST triangles (0: none) */
@@ -69,7 +71,35 @@ void xenos_raster_read_vertex(const uint8_t *v, XenosRasterVertex *out) {
   out->q1 = real(v + XGS_V_TEX1 + 12);
 }
 
+/* r51b: the raster's own quads (the drawable's picture, a clear's) have GLEngine's layout, also when they are drawn inside a
+   queued drawing whose vertices are packed */
+static XenosRasterReason drawOwn(XenosRaster *r, const uint8_t *const *list, const XenosGLDState *s, const XenosGLDRaster *rs,
+                                 const XenosRasterUnit *unit) {
+  const int packed = r->packedVertices;
+  XenosRasterReason why;
+  r->packedVertices = 0;
+  why = xenos_raster_draw(r, XR_SLOT_TRIANGLES, list, 6, s, rs, unit);
+  r->packedVertices = packed;
+  return why;
+}
+
+void xenos_raster_read_packed(const uint8_t *v, XenosRasterVertex *out) {   /* r51b */
+  unsigned i;
+  out->x = real(v + XR_PACKED_WINDOW);
+  out->y = real(v + XR_PACKED_WINDOW + 4);
+  out->z = real(v + XR_PACKED_WINDOW + 8);
+  out->w = real(v + XR_PACKED_WINDOW + 12);
+  for (i = 0; i < 4; i++) out->color[i] = real(v + XR_PACKED_COLOR + 4 * i);
+  out->s = real(v + XR_PACKED_TEX0);
+  out->t = real(v + XR_PACKED_TEX0 + 4);
+  out->q = real(v + XR_PACKED_TEX0 + 12);
+  out->s1 = real(v + XR_PACKED_TEX1);
+  out->t1 = real(v + XR_PACKED_TEX1 + 4);
+  out->q1 = real(v + XR_PACKED_TEX1 + 12);
+}
+
 void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
+  r->packedVertices = 0;                               /* r51b */
   r->width = width;
   r->height = height;
   r->finestDepth = -1;
@@ -87,6 +117,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->vertices = r->batches = 0;
   r->textures = r->textureBytes = 0;
   r->textureReason = XT_OK;
+  r->noClearAt = 0;                              /* r53d */
   r->bgAddress = r->bgRowBytes = 0;
   r->bgRowsTop = r->background = 0;
   r->twoUnits = 0;
@@ -146,13 +177,14 @@ static XenosRasterReason drawPicture(XenosRaster *r, const XenosGLDState *now, c
     putRealBe(v + XGS_V_TEX0 + 12, 1);
     list[i] = vtx[i];
   }
-  return xenos_raster_draw(r, XR_SLOT_TRIANGLES, list, 6, &s, &rs, &unit);
+  return drawOwn(r, list, &s, &rs, &unit);            /* r51b: its own vertices, GLEngine's layout */
 }
 
 static XenosRasterReason refuse(XenosRaster *r, XenosRasterReason reason) {
   if (r->reason == XR_OK) {
     r->reason = reason;
     r->refusedAt = r->drawn;
+    if (reason == XR_NO_CLEAR) r->noClearAt = noClearSite;   /* r53d */
   }
   return reason;
 }
@@ -241,7 +273,7 @@ static XenosRasterReason drawClear(XenosRaster *r, uint32_t mask, const XenosGLD
     list[i] = vtx[i];
   }
   r->drawn--;                                    /* the drawing counts as this clear */
-  return xenos_raster_draw(r, XR_SLOT_TRIANGLES, list, 6, &s, &rs, NULL);
+  return drawOwn(r, list, &s, &rs, NULL);             /* r51b: its own vertices, GLEngine's layout */
 }
 
 XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosGLDState *s, const XenosGLDRaster *rs) {
@@ -316,7 +348,7 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
     if (rs->stencilFunc < 0x200 || rs->stencilFunc > 0x207 || fail < 0 || zfail < 0 || pass < 0) return XR_STENCIL;
     if (rs->backStencilFunc != rs->stencilFunc || rs->backStencilFail != rs->stencilFail ||
         rs->backStencilDepthFail != rs->stencilDepthFail || rs->backStencilPass != rs->stencilPass) return XR_STENCIL;
-    if (!r->clearedStencil) return XR_NO_CLEAR;
+    if (!r->clearedStencil) { noClearSite = XR_NC_STENCIL; return XR_NO_CLEAR; }
     out->stencil = 1;
     out->stencilFunc = (uint8_t)(rs->stencilFunc - 0x200);
     out->stencilFail = (uint8_t)fail; out->stencilDepthFail = (uint8_t)zfail; out->stencilPass = (uint8_t)pass;
@@ -356,14 +388,34 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
     if ((s->alphaFunc == 0x204 && r8 == 255) || (s->alphaFunc == 0x201 && r8 == 0)) { out->alphaFunc = XENOS_FUNC_NEVER; out->alphaRef = 0; }
     if ((s->alphaFunc == 0x203 && r8 == 255) || (s->alphaFunc == 0x206 && r8 == 0)) out->alphaTest = 0, out->alphaFunc = 0, out->alphaRef = 0;
   }
+  r->depthNeed = XR_DN_NONE;
   if (s->depthTest) {
+    uint32_t site = 0;
     if (rs->depthFunc < 0x200 || rs->depthFunc > 0x207) return XR_DEPTH_RANGE;
-    if (!r->clearedDepth) return XR_NO_CLEAR;
-    if (r->depthLeft != 0 || r->depthTop != 0 || r->depthRight != r->width || r->depthBottom != r->height) {
+    if (!r->clearedDepth) site = XR_NC_DEPTH;
+    else if (r->depthLeft != 0 || r->depthTop != 0 || r->depthRight != r->width || r->depthBottom != r->height) {
       uint32_t l, t, rt, b;                     /* r49: a part's depth only: the drawing's scissor inside it */
       scissorRect(r, s, &l, &t, &rt, &b);
-      if (l < r->depthLeft || t < r->depthTop || rt > r->depthRight || b > r->depthBottom) return XR_NO_CLEAR;
+      if (l < r->depthLeft || t < r->depthTop || rt > r->depthRight || b > r->depthBottom) site = XR_NC_DEPTH_PART;
     }
+    if (site) {                                  /* r53e: a test no stored depth can fail is dropped (`depthfree on`) */
+      /* r53h (decision 109 (b)): depth writes on as well, where the frame has had no depth clear at all (check 2): a stored
+         depth lies in [0, 1], so LEQUAL at window depth 0 passes against anything, a 0 written in the frame too, and ALWAYS
+         passes; every depth-tested drawing of such a frame is of these kinds or the frame is refused, so its colours do not
+         depend on depth and the GPU writes none. Under a part's depth clear (check 3) writes stay refused: a writing drawing
+         reaching into the cleared part would leave Apple's buffer there unlike the GPU's for a later drawing tested in it.
+         The depth range 0 to 1 and no polygon offset, so a window depth of 0 is the vertex's own. */
+      const int writesOk = site == XR_NC_DEPTH;
+      if (!xenos_raster_depth_free || (rs->depthMask && !writesOk) || (rs->depthFunc != 0x203 && rs->depthFunc != 0x207) ||
+          rs->depthNear != 0.0f || rs->depthFar != 1.0f || rs->offsetFill) {
+        noClearSite = site;
+        return XR_NO_CLEAR;
+      }
+      r->depthNeed = rs->depthFunc == 0x207 ? XR_DN_ANY : XR_DN_ZERO;
+      r->depthNeedSite = site;
+    }
+  }
+  if (s->depthTest && r->depthNeed == XR_DN_NONE) {
     out->depthTest = 1;
     out->depthWrite = rs->depthMask ? 1 : 0;
     out->depthFunc = (uint8_t)(rs->depthFunc - 0x200);
@@ -552,7 +604,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
   if (r->reason != XR_OK) return r->reason;
   if (!r->cleared) {
     XenosRasterReason why0;
-    if (!r->bgAddress) return refuse(r, XR_NO_CLEAR);
+    if (!r->bgAddress) { noClearSite = XR_NC_BACKGROUND; return refuse(r, XR_NO_CLEAR); }
     r->cleared = r->background = 1;              /* r36: the picture first, then this drawing */
     r->drawn--;                                  /* the picture's drawing counts as this one: drawn stays as GL's count */
     if ((why0 = drawPicture(r, s, rs)) != XR_OK) return why0;
@@ -616,7 +668,8 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
   }
   XR_STAGE(1);
   for (i = 0; i < count; i++) {
-    xenos_raster_read_vertex(vertices[i], &v[i]);
+    if (r->packedVertices) xenos_raster_read_packed(vertices[i], &v[i]);   /* r51b: the queue's packed copy */
+    else xenos_raster_read_vertex(vertices[i], &v[i]);
     /* +0x0c is 1/w (g03p). w other than 1 (work-ahead): colours and texture coordinates perspective-correct; a textured
        triangle only where one level and filter are GL's choice over all of it (xenos_texture_choose_w, else XT_PERSPECTIVE). */
     if (v[i].w != 1.0f && (!(v[i].w > 1e-6f) || !(v[i].w < 1e6f))) return refuse(r, XR_PERSPECTIVE);
@@ -674,6 +727,11 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       const XenosRasterVertex *in = &v[k[j]];
       const double z = in->z * xenos_raster_z_scale + offset;
       if (z < -1e-6 || z > 1 + 1e-6) { xenos_raster_refused_z = (float)z; return refuse(r, XR_DEPTH_RANGE); }
+      if (r->depthNeed == XR_DN_ZERO && z != 0.0) {   /* r53e: LEQUAL passes everywhere only at depth 0 */
+        xenos_raster_refused_z = (float)z;
+        noClearSite = r->depthNeedSite;
+        return refuse(r, XR_NO_CLEAR);
+      }
       out->x = grid(in->x);
       out->y = grid((double)r->height - in->y);
       out->z = z < 0 ? 0.0f : z > 1 ? 1.0f : (float)z;
@@ -771,7 +829,7 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
 }
 
 XenosRasterReason xenos_raster_end(XenosRaster *r) {
-  if (r->reason == XR_OK && !r->cleared) refuse(r, XR_NO_CLEAR);
+  if (r->reason == XR_OK && !r->cleared) { noClearSite = XR_NC_END; refuse(r, XR_NO_CLEAR); }
   return r->reason;
 }
 
