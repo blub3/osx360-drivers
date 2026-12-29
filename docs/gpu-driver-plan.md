@@ -133,6 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 08:25 to 08:30: row 275, the native cgame's first hardware round (written, not run)
+
+- The bundles were rebuilt with `-mno-fused-madd` (0 fused multiply-add instructions), so the native float rounding follows
+  the qvm interpreter's and the pictures can be compared byte for byte: cgame 64fbefa7 (256,892 bytes), qagame 4aff5650
+  (358,876 bytes); record gpu-work/q3native-1229-0827.
+- q3.sh's Q3_NATIVE (gpu/queue-same 36964de3): the bundles staged in /tmp/q3/native with md5 checks, the game started from
+  there, the game folder counted before and after every run, the native folder's absence counted after.
+- Row 275: on the dc1 boot after row 273, step A the demo with the qvm cgame, step B with the native cgame, the same conf.
+  Criteria N1 to N7: the console's load lines, both demos whole, B at least 1.05 times A's fps, pictures 20, 50, 80 equal,
+  the game folder unchanged, the folder removed, q3config equal and HEALTH. Void only without a result line. Frozen
+  gpu-work/frozen/d275, dry run 0 ssh calls.
+- Next step (08:30): rows 273 and 275 on the dc1 boot, on the owner's words named by the lead.
+
 ### 2026-12-29 08:21 to 08:24: the native modules fetched and built (host and G5 only)
 
 - The owner's "Yes, fetch them" (desk log 08:21:43) covered exactly the manifest. tools/gpu/q3-native-fetch.sh fetched

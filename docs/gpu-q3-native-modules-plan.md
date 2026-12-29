@@ -6,11 +6,14 @@ of the manifest's 87 files (desk log 08:21:43).
 
 **Done on 12-29 (host and G5 only):**
 - The fetch: tools/gpu/q3-native-fetch.sh, 87 files of 87, 1,980,513 bytes, 0 mismatches, into gpu-work/dl-q3-gpl-dbe4ddb1/.
-- The build: tools/gpu/q3-native-build.sh, record gpu-work/q3native-1229-0824, products on the G5 in
+- The build: tools/gpu/q3-native-build.sh, record gpu-work/q3native-1229-0827 (rebuilt at 08:27 with
+  `-mno-fused-madd`, so the float rounding follows the qvm interpreter's separate multiply and add; 0 fused
+  multiply-add instructions by `otool -tv`; the first build of 08:24, dc896f2b and 04fecb85, is replaced), products on the G5 in
   ~/osx360-build/gpu/q3native/out. Both bundles built with 0 warnings and 0 errors; each is a Mach-O ppc bundle linking
   only /usr/lib/libSystem.B.dylib; `nm` shows the four entries; q3-native-load found all four by dlopen and dlsym.
-  - cgame: md5 dc896f2b2a1ae020a6fbf90fb71b08af, 256,900 bytes.
-  - qagame: md5 04fecb85747b8726064cd63a9c0e1608, 354,780 bytes.
+  - cgame: md5 64fbefa7a4be6ad4056552ab7a7d6c62, 256,892 bytes.
+  - qagame: md5 4aff5650fc0f4f00c774bf864c2b3bc4, 358,876 bytes.
+- The first hardware row: queue row 275 (the demo with the qvm cgame, then with the native cgame, on the dc1 boot).
 - Nothing on the Xbox, nothing in the game's folder.
 
 ## Why
@@ -62,7 +65,7 @@ of the manifest's 87 files (desk log 08:21:43).
 
 - **Flags:** the G5's default gcc (4.0.1, Apple build 5493) with our GLD's Tiger flags (XenosGLD/make-gld.sh: `-arch ppc
   -mlong-double-64 -static-libgcc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk`), plus `-O2
-  -fno-strict-aliasing -DMACOS_X`. GCC 4.2.1 is the kexts' compiler, not used here. Link with `-bundle -undefined error`, id's own link flags for its Mac bundle targets
+  -fno-strict-aliasing -mno-fused-madd -DMACOS_X`. GCC 4.2.1 is the kexts' compiler, not used here. Link with `-bundle -undefined error`, id's own link flags for its Mac bundle targets
   (`code/macosx/Quake3.pbproj/project.pbxproj`, the targets qagame and cgame, without MISSIONPACK).
 - **Products:** two Mach-O files, `cgame.bundle/Contents/MacOS/cgame` and `qagame.bundle/Contents/MacOS/qagame`.
 - **One small source file of ours per module:** `_dllEntry` and `_vmMain` beside id's `dllEntry` and `vmMain`, each only
@@ -153,6 +156,6 @@ of the manifest's 87 files (desk log 08:21:43).
    - `code/q3_ui/ui_gameinfo.c` sets `g_spScores<skill>` (511), `g_spAwards` (540) and `g_spVideos` (619).
    - `code/game/g_arenas.c`, `g_main.c` and `g_bot.c` name none of them.
    - q3config.cfg is kept by the rules above either way.
-8. **The modules' size and the build's warnings:** cgame 256,900 bytes, qagame 354,780 bytes, 0 warnings with -Wall.
+8. **The modules' size and the build's warnings:** cgame 256,892 bytes, qagame 358,876 bytes, 0 warnings with -Wall.
 9. **The licence:** GPL-2.0. The bundles are built and used privately, never published or committed. The source stays
    in gpu-work.

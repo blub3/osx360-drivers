@@ -35,7 +35,10 @@ if [ $DRY = 1 ]; then echo "DRY copy the fetched folder and q3-native-entry.c, q
   timeout 60 ssh $S g5 "cat > ~/$G/src/q3-native-load.c" < "$here/q3-native-load.c" || exit 1
 fi
 sdk="-arch ppc -mlong-double-64 -static-libgcc -mmacosx-version-min=10.4 -isysroot /Developer/SDKs/MacOSX10.4u.sdk"
-cf="$sdk -O2 -fno-strict-aliasing -DMACOS_X -Wall -Wno-four-char-constants -Wno-unknown-pragmas"
+# -mno-fused-madd (12-29, before any hardware row): gcc on the PowerPC fuses a multiply and an add into one instruction with
+# one rounding; the qvm interpreter rounds each operation by itself. Without the fusion the native modules' float results
+# follow the interpreter's, so a round's pictures can be compared byte for byte with the qvm's.
+cf="$sdk -O2 -fno-strict-aliasing -mno-fused-madd -DMACOS_X -Wall -Wno-four-char-constants -Wno-unknown-pragmas"
 for m in cgame qagame; do
   [ $m = cgame ] && list=$CG || list=$QG
   echo "== $(date +%H:%M:%S) $m: $(echo $list | wc -w) id sources and q3-native-entry.c" | tee -a "$out/build.txt"
