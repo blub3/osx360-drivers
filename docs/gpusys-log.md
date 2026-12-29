@@ -10,6 +10,23 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 08:40 to 08:50: row 276 written (decision 118), not run yet; step 4's scripts ready
+
+- **Row 276** (the spread of row 274's reading): `dc1-spread.sh` (`94999bbe`, commit `fde50312`) runs row 274's sizes
+  test word for word five times on the dc1 boot; R1 to R9 from what is on record; the five longest gaps at 7,680 words
+  reported with no pass limit, the outcome A, B or C written in the row at 08:43, before the run. Dry runs: the outcomes
+  and their edges as written, FAIL at the right criterion on 9 faults. The start of 08:43:29 stopped at its own desk
+  check before any Xbox command: gpu had held the desk since 08:41 for rows 273 and 275 on the owner's "Yes, run
+  both" (08:41:01). The lead's order of the boot: rows 273 and 275, the owner's replay, then row 276 on the lead's word.
+- **Step 4, ready and not built for the stick** (the lead's order of 08:4x; commit `8f80f13b`, frozen in
+  gpu-work/gpusys-dc4-frozen with the two repack tools): `dc4-build.sh NAME BASE BASE_MD5 OUT` (XDC1 with only
+  XenosAccel replaced as XAK1 carries it, 633a9d6d and 1bdb6181; two entry-by-entry compares), `dc4-g5-check.sh`
+  (mkextunpack on the G5 against the base and XAK1) and `dc4-tiger-check.sh` (from row 249's). A trial in the scratchpad,
+  `TRIAL4.MKE` `56256cb6`, 676,896 bytes, the same bytes from the working and the frozen copy; the G5 check G0 to G4
+  PASS on it (its G5 folder removed after), FAIL on XDC1 itself; the Tiger check PASS behind the fakes, FAIL or STOP on
+  13 faults. The archive is 30,816 bytes larger than XDC1, the largest that has booted (repack_kext.py appends);
+  whether the boot loader has a limit near that size is not known (BootX's source or a boot would show it).
+
 ## 2026-12-29, 08:37 to 08:38: row 274's run on the `dc1` boot: FAIL, S7 at 7,680 words alone
 
 The lead's word of 08:37 (the owner's "Yes, make dc1 the default and shut it down", 08:32:36; booted 08:35:59, a cache
@@ -2577,9 +2594,11 @@ Nothing on the Xbox was changed; one look found no "native HDMI" line in its sys
 
 Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 12-29).
 
-1. **Row 274 (`dc1`): "dc1 run: FAIL"** on S7 at 7,680 words alone (275.6 ms against 242.9). What follows is the
-   lead's: whether the gap's spread is read again (repeated sizes readings on dc1 and with st1's keys) before the
-   candidate goes on.
+1. **Row 276** on the lead's word after the owner's replay on the dc1 boot: `DC1_KIND=cache bash
+   gpu-work/gpusys-dc1-frozen/XenosGPU/test/dc1-spread.sh --run`; the record names what ran before it on the boot.
+   Row 274 stays FAILED as written. Its outcome decides step 4's base (A: XDC1 stays; B: a boot with st1's keys first).
+2. **Step 4** after that, on the lead's word and name: `dc4-build.sh NAME.MKE <base> <md5> gpu-work/gpusys-x<name>`, then
+   `dc4-g5-check.sh` into G5 `dc4`, then Tiger's check under my claim, and a row before any run.
 2. **The default candidate's later steps** (`docs/gpusys-default-candidate.md`): what a default carries is asked of the
    owner after the play on `dc1` (decision 117).
 3. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
