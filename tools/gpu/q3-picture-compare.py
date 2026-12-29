@@ -79,6 +79,9 @@ def main(argv):
         line += ', the largest channel difference %d' % largest
         if outside:
             line += ', outside %d' % largestOut
+            xs = [q[0] for q in outside]
+            ys = [q[1] for q in outside]
+            line += ', outside within x %d to %d, y %d to %d' % (min(xs), max(xs), min(ys), max(ys))
             line += '; outside at ' + ' '.join('%d,%d' % p for p in outside[:12]) + (' ...' if len(outside) > 12 else '')
         print(line)
         if outside:

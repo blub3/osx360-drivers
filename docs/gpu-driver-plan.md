@@ -133,6 +133,23 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 09:27 to 09:43: row 277 met; GLD r54z built; rows 283 and 284 written; decision 123 in row 282
+
+- Row 277 (the corrected profiled map), on the owner's words of 09:27:00, on dc1: L1 to L4 met (gpu-work/demo-1229-0928).
+  The window ran 40 s after the attach it saw and 104 s before the game's own quit. Under the sample: 3.3 frames a second,
+  against 27.5 before. The shares (all threads, outside waits): xenos_raster_draw 13.4 %, memcmp 8.4 %, putVertex 7.2 %.
+- GLD r54z (gpu/late-z 13849554), decision 122 (a): an "app late depth" line with the refused z and the depth state
+  after each late depth-range refusal. Side build r54z-out: exit 0, 42 PASS, 0 FAIL, the warnings identical to
+  main979's, AppG d2ecffee. The full cross-check r54zm (git archive, test-raster's three passes) started 09:42. Row 284
+  is its regression on dc2: pictures equal to main's AppG, the rate within 5 %.
+- Row 283, `enter 1` (decision 122 (b)): frozen kit dplay3 (gpu/queue-same d2fc5375: the stage's ENTER word, default
+  2). It is judged against rows 270 and 278: 3 frames off the GPU after each late refusal, 2.5 s. It needs the owner's
+  words.
+- Row 282's C4 is worded by decision 123 (outside the box a step of at most 1, on at most 300 pixels).
+  q3-picture-compare.py now prints the bounding places outside the box.
+- Next step (09:43): rows 282 and 284 on dc2 when the lead names them; r54zm's result (about 15:10); row 283 on the
+  owner's words.
+
 ### 2026-12-29 09:24 to 09:27: row 282, the native cgame by decision 121 (option 3); option 2's question
 
 - tools/gpu/q3-picture-compare.py: compares two records' captures 20, 50, 80, as a whole or outside a box, and reports
