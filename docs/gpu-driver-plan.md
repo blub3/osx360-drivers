@@ -133,6 +133,22 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-29 12:34 to 12:50: rows 296 and 297 (demo rounds), decision 128's diagnosis build r55p
+
+- **Row 296, the combination** (demo-1229-1236 to -1241): K1 to K6 met. A 30.4 fps, `r_primitives 2` 32.3 (1.063),
+  with the native cgame 33.4 and 33.6 (1.099, 1.105). The pictures are judged as a chain of the two fixed rules: A
+  against P within the speckle bound; P against C1 by decision 123 (34 pixels outside the head's box, step 1, at the
+  view weapon). C1 equals C2. A against C1 directly fails both bounds, as the row foresaw.
+- **Row 297, `enter 1` by the demo** (decision 128 (3), in place of row 283's play; demo-1229-1243 to -1247): N1 to N6
+  met. After the late texture refusal at frame 0x26, A has Apple frames 0x27 to 0x29, `enter 1` only 0x28 and 0x29, no
+  second refusal. Pictures byte-equal. 30.2 against 31.1 and 31.0 fps (1.030).
+- **The load's late refusal reproduces in every demo**: frame 0x26, reason 4, texture reason 4 = XT_LEVELS. Nine places
+  give XT_LEVELS. GLD r55p (gpu/levels-place 4506ba3d) names the first one of a frame in an "app levels where" line
+  (place, detail, texture id, level, size); drawing unchanged. test-levels-where PASS, 9,111 checks, on this computer.
+- q3-demo-run.sh `Q3_DEMO_ENTER` (gpu/queue-same d5ddf66e).
+- Next step (12:50): the G5 builds one at a time after r54zm (about 15:10): r54zm's check and row 284, r55p's side build
+  and its demo row (the place word), then r55a and decision 125's row.
+
 ### 2026-12-29 10:51 to 11:29: the owner's four live maps (rows 289 to 292) and decision 127's logger check (rows 294, 295)
 
 - On the owner's "Yes to both" (desk log 10:46:08), dm1's second start (booted 10:09:47), each row written before its run,
