@@ -10,6 +10,44 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29, 12:37 to 12:57: row 298, the candidate's night, written before its run (host only, not run)
+
+The lead (after 12:37): prepare the candidate's night for this dm1 boot as a row, host only; it runs only on the
+owner's own words (asked 12:34, no answer yet) and the lead's word after them.
+
+- **The night** (`XenosGPU/test/dn1-night.sh`, `gpusys/default-candidate` `5226624a`; frozen
+  `gpu-work/gpusys-dn1-frozen/`, `048988b6`, with platform's `fork-storm.sh` `9af90e4f` and the health script
+  `16dd8795`): a3p's load and length (row 88a: `fork-storm.sh`, 420 minutes; the script allows 420 to 480) on
+  dm1's second start, with what the Xenos driver adds (`docs/gpusys-default-candidate.md` section 5):
+  - XenosGPU presents the desktop all night. Level 2 is not part of it: it needs gpu's GLD install for a session,
+    which this boot does not have. The night needs nothing the boot does not have: no restart, no install.
+  - A look every 15 minutes, by a new SSH login: the pointer moves first (gpu's `saver-wake` `310a660e`, read from
+    gpu's G5 folder; it ends a running saver, rows 133 and 143; whether it keeps the saver from starting is not
+    known, so each look records the saver before and after); then `gs1-submit --sizes 1,4096,7680 1000` as rows
+    281 and 293; the processors, the desktop, crash and panic logs, the storm, XenosGPU's frames and counters, its
+    log lines since the last look (across the log's rotation), vm_stat, the logger's pid and CPU time.
+  - Ping every 0.2 s and a heartbeat every 2 s on the PC; 300 s without a heartbeat is a hang (as row 226).
+- **Start checks** B1 to B7, any FAIL and nothing starts. **Pass lines** N1 to N5, computed by the script:
+  - N1 no hang: the 420 minutes ran out, every look answered at the first try, the heartbeat's and ping's longest
+    gaps at most 60 s.
+  - N2 the system: the start's pids, no panic.log, three processors, no new crash report.
+  - N3 the GPU: the client 1000 of 1000 at each size, lost 0, at every look; 0 GPU hang and 0 stall lines; the
+    present risen and at least 10 frames a second between looks (a floor: 66.7 at rest, not measured under the
+    storm); no full-screen attach.
+  - N4 the storm at least 10 bursts a minute (a3p 29.5); the move at every look, no saver after it.
+  - N5 HEALTH PASS.
+- **A STOP** at a break (the storm stopped, the final look, health, release). **A hang or no answer**: nothing more
+  is sent to the Xbox; the record keeps the last heartbeat, ping and the lead's logger's status and last lines, read
+  on this computer only (never its command line).
+- **Dry run** behind fakes of ssh, ping, the desk, health and a logger folder, the night scaled to one minute (looks
+  every 10 s): 35 of 35 cases as designed, 0 calls to the real ssh. Two faults found and fixed by the dry run
+  before the freeze:
+  - a final look right after a STOP failed the rate lines with no time between the looks (now judged only over at
+    least 60 s since the last look, else recorded);
+  - the lead's early end gave "FAIL" (now "ENDED EARLY", not a pass).
+- **Not known until it runs:** how the storm changes the desktop's present and the client's rates on this boot;
+  whether the pointer move keeps the screen saver away.
+
 ## 2026-12-29, 11:19 to 11:22: row 293 PASSED: not the logger
 
 The lead (11:19): the logger stopped ("PASS stop" 11:19:24). Row 293 ran 11:19:53 to 11:21:22 from the frozen kit
@@ -2918,8 +2956,11 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 2. **Rows 281, 288, 293 (dm1)** done: 281 fast (median 33.4), 288 with the logger and 293 without it slow (18.9, 17.4):
    not the logger. Open: what made row 281 fast (the boot's first reading, no full-screen session yet, right after
    firmware's hold); a fresh-boot reading would show it, on the lead's word.
-3. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
-4. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
-5. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
+3. **Row 298 (the candidate's night)** PROPOSED: runs only on the owner's own words and the lead's word after them:
+   `OWNER_WORDS='…' LEAD_WORD='…' setsid nohup bash gpu-work/gpusys-dn1-frozen/XenosGPU/test/dn1-night.sh --run 420 >
+   gpu-work/gpusys-dn1-night.console 2>&1 < /dev/null &`; in the morning: the verdict in `gpu-work/gpusys-dn1-night/night.txt`.
+4. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
+5. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
+6. **Open, not started:** the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.
