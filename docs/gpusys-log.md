@@ -10,6 +10,26 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-30, 01:52 to 02:20: decision 138's host work: row 315's program, row 313 on pb3, XFP0 and XFP1 (nothing on the Xbox)
+
+The lead (01:51): platform's panic buffer (XenonPlatform 0.0.5d34, `XPB2.MKE` and `XPB3.MKE`, rows 314 and 315);
+the sitting's order pb2, pb3, then row 313's first arm on the pb3 boot. Row 311's night ran on meanwhile, untouched.
+- (1) Row 315's held picture: `fs-test hold SECONDS` (`gpusys/default-candidate` 3ef929b1): one green frame into the
+  attach's first back buffer, one present, the line `HOLD 0x0f800000` once the kernel says it is shown, no present for
+  SECONDS, the detach; output unbuffered. Host test 36 of 36; the G5's build 6e28459e; `fs-hold-dry.sh` 20 of 20 cases
+  through a time-stamping pipe (the HOLD line 0.03 s after the start, the end 20.00 s after it, one present). For
+  platform: `FSCMD='sudo osx360-gpusys/hold/fs-test hold 20'`, as root; not yet on the Xbox (one copy under my claim).
+- (2) Row 313's runner on pb3's XenonPlatform: `ov1-run.sh` 3309fbbd, frozen in gpu-work/gpusys-ov1-frozen3 (11b232b7):
+  the start check O5 (kextstat's (0.0.5) or (0.0.5d34), the two keys Yes, XenonPanicBufferSize 4096, Result 0,
+  ScreenFrontArmed 1). Dry runs with this computer's own locale: the 38 earlier cases unchanged, 7 new ones as designed.
+- (3) Arms B and C rebased: `XFP0.MKE` 803d93b2 and `XFP1.MKE` 8f55ad76 (`gpusys/flip-idle-test` 6b998b61): XPB3 with
+  only XenosGPU replaced by 0.0.6d16. `fi2-build.sh` PASS, `fi2-g5-check.sh` PASS; Tiger's check `fi2-tiger-check.sh`
+  (bf5e2874, 10 dry cases) not run. Not staged before row 315 has passed.
+- A finding for platform (notes/platform.md, 02:15): kextstat showed XenonPlatform `(0.0.5)` on dc2's boot, and pb2's
+  and pb3's plists say 0.0.5, so platform's B1 line `(0.0.5d34)` would very likely FAIL on a correct boot.
+- The lead: RAM does not survive the owner's power cycle (measured 11-25), so 0.0.6d16's boot mark and "where" words
+  cannot read a stopped boot after it; they are left out of the next build.
+
 ## 2026-12-29, 17:02 to 17:34: decision 135, the overlap test and the test build (host only, nothing run)
 
 The lead (decision 135, 17:02): (1) the overlap test client, its runner dry-run, and a row; (2) one test build of
@@ -3041,17 +3061,20 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 2. **Rows 281, 288, 293 (dm1)** done: 281 fast (median 33.4), 288 with the logger and 293 without it slow (18.9, 17.4):
    not the logger. Open: what made row 281 fast (the boot's first reading, no full-screen session yet, right after
    firmware's hold); a fresh-boot reading would show it, on the lead's word.
-3. **Row 311 (the candidate's night on dc2's start of 15:39:41)**: the owner's words given ("Yes, run it", desk
-   16:24:27). It starts at about 21:00 on the lead's word, after gpu's soak (decision 134, to about 20:45), and only if
-   the boot of 15:39:41 is still whole; my timed check fires at 20:55. 480 minutes:
-   `OWNER_WORDS='"Yes, run it" (desk 16:24:27 on 12-29)' LEAD_WORD='…' setsid nohup bash gpu-work/gpusys-dn2-frozen/XenosGPU/test/dn2-night.sh --run 480 >
-   gpu-work/gpusys-dn2-night.console 2>&1 < /dev/null &`; in the morning: the verdict in `gpu-work/gpusys-dn2-night/night.txt`.
+3. **Row 311 (the candidate's night on dc2's start of 15:39:41)**: running since the second start at 20:57:07
+   (kit gpu-work/gpusys-dn2-frozen3, cbb27789) until 04:57:07 on 12-30. Every look so far FAILs only by L8's rate
+   printed with a comma (this computer's locale; decision 136: the night goes on). The morning's verdict reports both
+   the script's own lines and the re-judge's (`dn2-rejudge.sh`, frozen 983b47c6); then health and release, and
+   nothing more on the Xbox (platform's look and Tiger's checks follow). Every new host kit: `LC_ALL=C` at its top
+   and one dry run with this computer's own locale.
 4. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 5. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
-6. **Row 313 (the overlap test, decision 135), proposed:** the owner at the console; arm A (`d15`, dc2's boot) first,
-   after row 311. Arms B and C need Tiger's link check of XFI0 and XFI1 (`fi1-tiger-check.sh`, under my claim on the
-   lead's word) and the lead's staging at a sitting. Kits: gpu-work/gpusys-ov1-frozen2 (runner f2a3d62c) and
-   gpu-work/gpusys-fi1 (the archives).
+6. **Row 313 (the overlap test, decision 135), on pb3's XenonPlatform (decision 138):** the owner at the console;
+   arm A (`d15`) on a pb3 boot after row 315; arms B and C on `XFP0.MKE` and `XFP1.MKE` (gpu-work/gpusys-fi2) after
+   Tiger's check (`fi2-tiger-check.sh`, under my claim on the lead's word) and the lead's staging; XFI0 and XFI1 are
+   not staged. Runner: gpu-work/gpusys-ov1-frozen3 (11b232b7).
+6a. **Row 315's program:** `fs-test hold 20` (6e28459e, gpu-work/gpusys-hold/fs-test) is copied to
+   `~/osx360-gpusys/hold/` under my claim on the lead's word, before row 315's panic; md5 checked there.
 7. **Open, not started:** the per-submit map (K6); the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.
