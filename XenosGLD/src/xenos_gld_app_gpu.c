@@ -645,6 +645,42 @@ static void *(*getClass)(const char *);
 static void *(*getSel)(const char *);
 static void *msgSend;
 
+/* r58b (conf `hide cover`; row 326): a play needs the program's window out of sight as the scripted runs do (Apple's swap waits
+   16 to 19 ms a frame for one in sight), but a click must not reach the desktop under it. So a black window of the program's own
+   stands in its place over the main screen while the frames are shown: it draws nothing, so nothing waits for it, and clicks,
+   pointer moves and keys stay the program's events. Titled, because a borderless window cannot become the key window (no
+   pointer moves without one); the frames hide its title bar as they hide everything. One window, kept; its store is given back
+   while it is out (oneShot). */
+typedef struct { float x, y, width, height; } CoverRect;      /* CGRect and NSRect of 32-bit Mac OS X */
+static void *cover;
+static int coverTried;
+
+static void coverShow(int show) {
+  void *(*const plain)(void *, void *) = (MsgSend)msgSend;
+  if (conf.hideWindow != 2) return;
+  if (!coverTried && show) {
+    uint32_t (*mainDisplay)(void) = (uint32_t (*)(void))dlsym(RTLD_DEFAULT, "CGMainDisplayID");
+    CoverRect (*bounds)(uint32_t) = (CoverRect (*)(uint32_t))dlsym(RTLD_DEFAULT, "CGDisplayBounds");
+    void *window = getClass("NSWindow"), *color = getClass("NSColor");
+    coverTried = 1;
+    if (mainDisplay && bounds && window && color) {
+      CoverRect r = bounds(mainDisplay());
+      r.x = r.y = 0;
+      cover = plain(window, getSel("alloc"));
+      if (cover) cover = ((void *(*)(void *, void *, CoverRect, unsigned, unsigned long, signed char))msgSend)(
+          cover, getSel("initWithContentRect:styleMask:backing:defer:"), r, 1 /* titled */, 2 /* buffered */, 0);
+      if (cover) {
+        ((void (*)(void *, void *, signed char))msgSend)(cover, getSel("setReleasedWhenClosed:"), 0);
+        ((void (*)(void *, void *, signed char))msgSend)(cover, getSel("setOneShot:"), 1);
+        ((void (*)(void *, void *, signed char))msgSend)(cover, getSel("setAcceptsMouseMovedEvents:"), 1);
+        ((MsgSendObject)msgSend)(cover, getSel("setBackgroundColor:"), plain(color, getSel("blackColor")));
+      }
+      note("app hide cover made", cover != NULL, (uint32_t)r.width << 16 | (uint32_t)r.height);
+    }
+  }
+  if (cover) ((MsgSendObject)msgSend)(cover, getSel(show ? "makeKeyAndOrderFront:" : "orderOut:"), NULL);
+}
+
 static void windowsOut(int out) {
   if (!conf.hideWindow || (out != 0) == (hiddenCount != 0 || (hideTried & 2))) return;
   if (!(hideTried & 1)) {
@@ -658,10 +694,12 @@ static void windowsOut(int out) {
   if (out) {
     void *app = getClass("NSApplication") ? ((MsgSend)msgSend)(getClass("NSApplication"), getSel("sharedApplication")) : NULL;
     void *windows = app ? ((MsgSend)msgSend)(app, getSel("windows")) : NULL;
+    if (conf.hideWindow == 2) coverShow(1);          /* before the count below: the cover may be made now; it is skipped there */
+    if (conf.hideWindow == 2 && cover == NULL) { hideTried |= 2; return; }   /* no cover: the window stays, as `hide none` */
     unsigned long i, n = windows ? (unsigned long)((MsgSend)msgSend)(windows, getSel("count")) : 0;
     for (i = 0; i < n && hiddenCount < kHiddenMost; i++) {
       void *w = ((MsgSendIndex)msgSend)(windows, getSel("objectAtIndex:"), i);
-      if (w && ((MsgSendBool)msgSend)(w, getSel("isVisible"))) {
+      if (w && w != cover && ((MsgSendBool)msgSend)(w, getSel("isVisible"))) {
         ((MsgSendObject)msgSend)(w, getSel("orderOut:"), NULL);
         hidden[hiddenCount++] = w;
       }
@@ -671,6 +709,7 @@ static void windowsOut(int out) {
     uint32_t i;
     for (i = 0; i < hiddenCount; i++) ((MsgSendObject)msgSend)(hidden[i], getSel("orderFront:"), NULL);
     if (hiddenCount) ((MsgSend)msgSend)(hidden[0], getSel("makeKeyWindow"));
+    if (cover) coverShow(0);                         /* after the program's own window is back in front */
     hiddenCount = 0;
     hideTried &= ~2u;
   }

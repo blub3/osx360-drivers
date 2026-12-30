@@ -126,6 +126,7 @@ XenosAppConfReason xenos_app_conf_parse(const char *text, const char *program, X
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "hide")) {                 /* r47a */
       if (!strcmp(value, "window")) out->hideWindow = 1;
+      else if (!strcmp(value, "cover")) out->hideWindow = 2;     /* r58b: and a window of the program's own in its place */
       else if (!strcmp(value, "none")) out->hideWindow = 0;
       else { out->badLine = n; return XAC_BAD_LINE; }
     } else if (!strcmp(word, "raster")) {               /* r48 */

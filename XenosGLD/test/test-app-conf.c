@@ -114,6 +114,8 @@ int main(void) {
          "r47a: hide none by default", (long)c.hideWindow, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhide window\n", P, &c) == XAC_OK && c.hideWindow == 1,
          "r47a: hide window", (long)c.hideWindow, 1);
+  expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhide cover\n", P, &c) == XAC_OK && c.hideWindow == 2,
+         "r58b: hide cover", (long)c.hideWindow, 2);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\nhide all\n", P, &c) == XAC_BAD_LINE,
          "r47a: hide all refused", 0, 0);
   expect(xenos_app_conf_parse("program /Users/Shared/gl-check\nrows top\n", P, &c) == XAC_OK && c.rasterThread == 0,
