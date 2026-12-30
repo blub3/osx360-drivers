@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**05:22 (2026-12-30): the one look and Tiger's checks are done, both as wanted** (entry below). Rows 314 (`pb2`) and 315 (`pb3`) wait for the sitting: the lead stages, the owner's own words for each start and each panic. Nothing of mine is on the Xbox but the older folders; nothing is loaded.
+
 **01:49 (2026-12-30): both panic archives stand: `XPB2.MKE` `e6eb21e0…` (the buffer) and `XPB3.MKE` `47cca0a9…` (the buffer and the panic screen to the front), XenonPlatform 0.0.5d34, queue rows 314 and 315 proposed, not run** (entry below; `XPB1.MKE` is superseded, never staged). Next: the one look at about 05:20; Tiger's checks on the lead's word; the starts and the panics only on the owner's own words. Mended at 02:21: the start check B1 (entry below).
 
 **01:40 (2026-12-30): the panic buffer's key is built, not run: XenonPlatform 0.0.5d33 (`XenonPanicBuffer`, off by default), `XPB1.MKE` `fb91434c…`, queue row 314 proposed** (entry below, with a correction to the 01:13 entry: a panic's grey dialog should be visible on the desktop). Next: the one look at about 05:20; then, on the lead's word, Tiger's checks of `XPB1.MKE` under a claim; the boot and the deliberate panic only on the owner's own words.
@@ -740,6 +742,28 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-30: the look at the running kernel, and Tiger's checks of `XPB2.MKE` and `XPB3.MKE`: PASS (`dc2`'s boot of 12-29 15:39:42; 05:21:05 to 05:21:41 by `date`)
+
+**The look** (05:21:08, the desk free, read-only, `look-a.sh`) [measured]:
+
+| What | Read | Meaning |
+| --- | --- | --- |
+| MD5 of the live `/mach_kernel` | `def99c6ef0231ea3c2a627dd26201371` | the kernel the addresses belong to |
+| `debug_buf_size` (0x361238) | 0x00000000 | no buffer for a panic's text on `dc2`'s boot |
+| `panic_caller` (0x3de210) | 0x00000000 | no panic so far in this boot |
+
+So the study's main point holds on the machine: without the key the kernel never makes the buffer, and `Debugger()` does not call `PESavePanicInfo`.
+
+**Tiger's checks** (05:21:16 to 05:21:33, my claim, `pb-tiger-check.sh`; record `session-baseline/2026-12-30-pb2/tiger-check-2026-12-30.txt`): PASS.
+- T1: the three archives on the Xbox by MD5.
+- T2: Tiger's `mkextunpack`: 10 kexts each; 9 identical to `XDC2.MKE`'s; XenonPlatform 0.0.5d34 with its own plist.
+- T3: `kextload -n -t -z`: exit 0, "appears to be valid", both.
+- T4: the no-load link: exit 0, no undefined symbol; the symbol file 83,940 bytes for both, 81,800 for XDC2's (the control).
+- T5: the same nine project drivers before and after. Nothing was loaded.
+- The copies (`~/osx360-platform/pb`) were removed and are gone; released 05:21:41.
+
+Not shown by this: that the driver makes the buffer at a start, and that a panic shows its text. That is rows 314 and 315.
 
 ## 2026-12-30: the start check B1 mended before any run: `kextstat` shows the plist's version, not the executable's (host only; 02:17 to 02:21 by `date`)
 
