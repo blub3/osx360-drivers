@@ -4,7 +4,7 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
-**01:49 (2026-12-30): both panic archives stand: `XPB2.MKE` `e6eb21e0…` (the buffer) and `XPB3.MKE` `47cca0a9…` (the buffer and the panic screen to the front), XenonPlatform 0.0.5d34, queue rows 314 and 315 proposed, not run** (entry below; `XPB1.MKE` is superseded, never staged). Next: the one look at about 05:20; Tiger's checks on the lead's word; the starts and the panics only on the owner's own words; gpusys's full-screen program for row 315.
+**01:49 (2026-12-30): both panic archives stand: `XPB2.MKE` `e6eb21e0…` (the buffer) and `XPB3.MKE` `47cca0a9…` (the buffer and the panic screen to the front), XenonPlatform 0.0.5d34, queue rows 314 and 315 proposed, not run** (entry below; `XPB1.MKE` is superseded, never staged). Next: the one look at about 05:20; Tiger's checks on the lead's word; the starts and the panics only on the owner's own words. Mended at 02:21: the start check B1 (entry below).
 
 **01:40 (2026-12-30): the panic buffer's key is built, not run: XenonPlatform 0.0.5d33 (`XenonPanicBuffer`, off by default), `XPB1.MKE` `fb91434c…`, queue row 314 proposed** (entry below, with a correction to the 01:13 entry: a panic's grey dialog should be visible on the desktop). Next: the one look at about 05:20; then, on the lead's word, Tiger's checks of `XPB1.MKE` under a claim; the boot and the deliberate panic only on the owner's own words.
 
@@ -741,6 +741,15 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-30: the start check B1 mended before any run: `kextstat` shows the plist's version, not the executable's (host only; 02:17 to 02:21 by `date`)
+
+gpusys's finding, checked and right: my check wanted `kextstat` to show XenonPlatform (0.0.5d34) and would have failed a correct boot.
+- [measured] The plist says 0.0.5 in `XDC2.MKE`, `XPB2.MKE` and `XPB3.MKE`; only the executable of the last two carries 0.0.5d34 inside. On `dc2`'s boot `kextstat` showed (0.0.5), where both say 0.0.5, so that boot does not decide it. My own record of 12-09 does: hang watch d17's row H1 was amended for the same reason. I had missed it.
+- **B1 now tells the build by** the archive's MD5 on the stick under the entry that is the default, and by the driver's own numbers (`XenonPanicBufferSize` 4096, `XenonPanicBufferResult` 0, and `XenonPanicScreenFrontArmed` 1 on `pb3`, absent on `pb2`). The default's XenonPlatform publishes none of them. `kextstat` must show (0.0.5).
+- Rows 314 and 315 say so, with the time of the change. All dry cases run again, 38 of 38 as wanted; six new ones: `kextstat` as on `dc2`'s boot (passes), another version, another archive on the stick, none there, and the default's driver under each entry (all fail). The three scripts are now read-only, with the exec bit.
+- Row 315's program is there: gpusys's `fs-test hold 20` (`6e28459e…`), a green picture. Its command is in the row.
+- For gpusys's row 313, from the source: `XenonPanicBufferSize`, `XenonPanicBufferResult` and `XenonPanicScreenFrontArmed` are the names published, as 32-bit numbers, 4096, 0 and 1 when armed.
+
 ## 2026-12-30: the second key, the panic screen to the front: XenonPlatform 0.0.5d34, `XPB2.MKE` and `XPB3.MKE`, built and checked, not run (host and G5 only; 01:41 to 01:49 by `date`; the lead's decision 137)
 
 **Why.** Our panic text is drawn into the desktop's two buffers. A full-screen program is shown from 0x0F800000 and from the desktop's scanout buffer in turn, so about half the time the text would stay hidden.
@@ -769,7 +778,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 - Every key of all ten kexts compared (decision 34): only these differ. Against each other the two differ in one file, XenonPlatform's plist. The G5's `mkextunpack` agrees.
 - Both carry the same executable, so `XPB1.MKE` (0.0.5d33, the entry below) is superseded. It was never staged.
 
-**The scripts** (same folder): `pb-tiger-check.sh` (both archives, XDC2 the control), `pb-boot-check.sh pb2|pb3`, `pb-panic.sh pb2|pb3`; 33 of 33 dry cases as wanted.
+**The scripts** (same folder): `pb-tiger-check.sh` (both archives, XDC2 the control), `pb-boot-check.sh pb2|pb3`, `pb-panic.sh pb2|pb3`; 33 of 33 dry cases as wanted (B1 mended after this: the entry above).
 
 **Pass criteria, written before any run:** rows 314 (`pb2`, a panic on the desktop) and 315 (`pb3`, under a full-screen program). T, B1, B2, P3, P4 and W are those of the entry below. New in row 315:
 - the program must hold a picture shown from 0x0F800000 without flipping. Then the text would certainly be hidden without the key, and one run decides. With a flipping program a visible text would mean little: half of them show it anyway;
@@ -806,7 +815,7 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 **`XPB1.MKE` `fb91434c93ba97ac53c4e8052c9bc30a`**, 513,376 bytes (`XDC2.MKE` `4b0ddf8b…`: 512,512), in `session-baseline/2026-12-30-pb1/` and the G5's `~/osx360-build/platform/pb1-mkext/`:
 - only XenonPlatform replaced; the 9 others identical in plist, executable and stored bytes; two repacks equal; the header's length and checksum right;
-- the plist is XDC2's (`d4c5bd18…`) plus `XenonPanicBuffer` true (`21fac948…`). Every key of all ten kexts compared (decision 34): this one differs. The plist's version stays 0.0.5, as in the earlier test archives; `kextstat` shows the executable's 0.0.5d33;
+- the plist is XDC2's (`d4c5bd18…`) plus `XenonPanicBuffer` true (`21fac948…`). Every key of all ten kexts compared (decision 34): this one differs. The plist's version stays 0.0.5, as in the earlier test archives, and `kextstat` shows that version (corrected 12-30 02:21: first written here as the executable's 0.0.5d33, which is wrong);
 - the G5's `mkextunpack` agrees: 20 files each, 2 differ, both XenonPlatform's.
 
 **The scripts** (same folder, `MD5SUMS`), 24 of 24 dry cases as wanted: `pb1-tiger-check.sh` (unpack, validity, no-load link, with XDC2 as the control), `pb1-boot-check.sh` (B1), `pb1-panic.sh` (P3, P4), `look-a.sh` (the look). The first dry run stopped at its 18th case: a leftover of the fakes held the output open; changed, all run again.
