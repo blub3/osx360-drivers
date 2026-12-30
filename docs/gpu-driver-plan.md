@@ -133,6 +133,29 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 17:01 to 20:53: r55c alone 38 maps without a stop (row 319), merged; r57a misses its mark in live play (row 318)
+
+- **Row 319 PASS:** r55c alone, one frame in flight, 38 of 38 live maps without a stop or a fault on the `dm3` boot, to an
+  age of 11 h 04 min. R 29.16 to 29.80, mean 29.42 (sd 0.15); no wait for the drained ring. The rate of a stop is below
+  1 in 13 a map (95 %), no more; r56b passed the same test (row 316).
+- **`gpu/main-r55` is in main** (9bb5f06a, on the owner's "Yes, please merge" of about 20:41, by the lead). main is merged
+  into `gpu/xenos-driver` and `gpu/setup-kept` (a56d6095; its tree equals the tested 537ca8d5).
+- **Row 318, r57a against r55c: FAIL on S3.**
+  - The demo 36.1 and 35.9 fps against 34.1 (1.059, 1.053), the pictures equal.
+  - The live map 29.44 against 29.15: 1.010, and 1.03 was asked. Everything else passed.
+- **Why live play did not gain** (inference from measured numbers):
+  - Without the load frames: MK 30.14, MB 30.01, row 319's 38 maps 30.05 on average (29.80 to 30.42). That is half of the
+    screen's 60 a second.
+  - With one frame in flight a frame waits until the one before is flipped, and a flip happens only at a blank. The game's
+    own work is 27.7 ms a frame (19.8 and 7.9 between frames), so it lands on every second blank.
+  - r57a's saving went into the wait: the period's p10 to p90 is 27.9 to 37.5 ms against 25.4 to 42.8. Steadier, not faster.
+  - r56b (`inflight 2`) does not wait so: 36.60 in row 317's 28 maps, its frame end's wait 0.3 ms on average.
+- **What follows:** on main's path live play stays at about 30 until a frame no longer waits for the flip. That is r56b,
+  which decision 133 holds back until the stop of 2026-12-29 is understood. With r56b the game's own thread is the limit.
+
+Next step: the forced overlap in a demo (r56c, `probe`, two arms: `inflight 1` and `inflight 2`), on the lead's order. Then
+the game thread's own 27.7 ms.
+
 ### 2026-12-30 13:54 to 17:02: r57a's full check passed; row 317 cut by the host computer after 28 whole maps; row 319 started
 
 - **r57a's full check on the G5 passed** at 17:01:41: make-gld exit 0 after 11,298 s, 47 PASS, 0 FAIL, test-raster PASS
