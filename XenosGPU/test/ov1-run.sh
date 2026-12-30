@@ -9,6 +9,12 @@
 # time', the desk free and no claim saying quiet=yes. Before the first session it announces and waits 5 s (rule 12).
 # OV_ARM says which kernel the run expects (B2): d15 (the default): XenosGPU 0.0.6d15, the key XenosGPUFullScreenFlipIdle
 # absent; off: the test build 0.0.6d16 with the key absent or false; on: the test build with the key true.
+# The base (decision 138, 2026-12-30): every arm runs on pb3's XenonPlatform, so that a stop can show whether it is a
+# panic: 0.0.5d34 with XenonPanicBuffer and XenonPanicScreenFront true (row 315's entry pb3 for d15; XFP0.MKE and
+# XFP1.MKE for off and on). The start check O5 reads it: kextstat's XenonPlatform (0.0.5), the plist's version, or
+# (0.0.5d34); in the registry XenonPanicBuffer and XenonPanicScreenFront Yes, XenonPanicBufferSize 4096,
+# XenonPanicBufferResult 0 and XenonPanicScreenFrontArmed 1 (the three numbers only 0.0.5d34 publishes). The start
+# record names the stick's default entry (kboot.conf, read only).
 # OV_CLIENT_ARGS: passed to 'ov1-overlap run SECONDS' (only --fills N, --b-ms MS, --b-fills N, --b-strict; none: 8 fills,
 # 10 ms, 2 small fills, on until the flip). The arm d15 runs B on until the flip (--b-strict refused: the strongest
 # overlap); off and on run B for its B_MS alone (--b-strict added when absent), so that the two arms of the test build
@@ -62,7 +68,7 @@ case $mode in
     echo "DRY: refuse without OWNER_WORDS and LEAD_WORD, unless the desk is free and no claim says quiet=yes; $SESS sessions of $SEC s, the arm $ARM (XenosGPU $XVER, XenosGPUFullScreenFlipIdle $KEYOK), the client's options '${CARGS:-none}'"
     echo "DRY: claim gpusys for the overlap test; release at the end in every case"
     echo "DRY: copy $CLIENT ($CLIENTSUM) to xbox:$C"
-    echo "DRY: the start checks (any FAIL: nothing started): O1 three processors and the desktop (WindowServer, loginwindow, Finder, Dock), no panic.log; O2 XenosGPU $XVER, XenosGPUFullScreenTest true, XenosGPUFullScreenFlipIdle $KEYOK; O3 the screen free (status 0) and no earlier client, game or load (ov1-overlap, fs-test, gs1-submit, Quake3, fork-storm); O4 the client's md5"
+    echo "DRY: the start checks (any FAIL: nothing started): O1 three processors and the desktop (WindowServer, loginwindow, Finder, Dock), no panic.log; O2 XenosGPU $XVER, XenosGPUFullScreenTest true, XenosGPUFullScreenFlipIdle $KEYOK; O3 the screen free (status 0) and no earlier client, game or load (ov1-overlap, fs-test, gs1-submit, Quake3, fork-storm); O4 the client's md5; O5 pb3's XenonPlatform: kextstat (0.0.5) or (0.0.5d34), XenonPanicBuffer and XenonPanicScreenFront Yes, XenonPanicBufferSize 4096, XenonPanicBufferResult 0, XenonPanicScreenFrontArmed 1; the stick's default entry recorded"
     echo "DRY: the announce and $ANN_S s; ping every 0.2 s; a heartbeat every 2 s; $HANG_S s without a heartbeat = a STOP (nothing more sent)"
     echo "DRY: each session: 'sudo ./ov1-overlap run $SEC ${CARGS}' in $C, its lines timed on this computer, stopped after $SEC + $SLACK_S s; then a look (the kernel's lines since the last look, the registry numbers, the screen's status, the processes); $GAP_S s to the next"
     echo "DRY: the lead's logger read on this computer only: ${LOGDIR:-none} (status.txt, the last beacon and kernel lines at a stop)"
@@ -100,7 +106,7 @@ finish() {
   [ $done_ = 1 ] && return; done_=1
   lstop
   if [ $noanswer = 1 ]; then   # nothing more to the Xbox after it stopped answering
-    "$DESK" note gpusys "the overlap test (arm $ARM): STOP or NO ANSWER at $(date +%T): $stopwhy; nothing sent to the Xbox since; the owner's photo, then the power cycle (rule 12)" | tail -1
+    "$DESK" note gpusys "the overlap test (arm $ARM): STOP or NO ANSWER at $(date +%T): $stopwhy; nothing sent to the Xbox since; the owner's photo (on pb3's XenonPlatform a panic brings its text to the front: the photo shows whether the stop is a panic), then the power cycle (rule 12)" | tail -1
     "$DESK" release gpusys "the overlap test stopped: the Xbox did not answer ($stopwhy); nothing loaded or unloaded; the lead's logger not touched; ov1-overlap and $C may be left on the Xbox" | tail -1
     return
   fi
@@ -137,6 +143,9 @@ if [ "$WHAT" = start ]; then
   echo "memsize: $(sysctl -n hw.memsize)"
   echo "cpus: $(sysctl -n hw.ncpu) $(sysctl -n hw.availcpu)"
   kextstat | awk '/fish.goldfish64.osx360.XenosGPU / {print "xenosgpu: " $7}'
+  kextstat | awk '/fish.goldfish64.osx360.XenonPlatform / {print "xenonplatform: " $7}'
+  ioreg -l -w0 | sed -n 's/.*"\(XenonPanic[A-Z][A-Za-z]*\)" = \(.*\)$/pb \1: \2/p' | sort -u
+  echo "entry: $(sed -n 's/^default=//p' /Volumes/OSX360BOOT/kboot.conf 2>/dev/null | head -1)"
   echo "client: $(md5 -q ov1-overlap)"
   wc -c < /var/log/system.log | tr -d ' ' > logoff
 fi
@@ -177,7 +186,9 @@ crit "O2 XenosGPU $XVER, XenosGPUFullScreenTest true, XenosGPUFullScreenFlipIdle
 crit "O3 the screen free (status 0); no earlier client, game or load" \
      "[ \"\$(v $F 'prop screen status')\" = 0 ] && [ \"\$(v $F 'earlier load')\" = 'ov1 0, fs-test 0, gs1 0, game 0, storm 0' ]"
 crit "O4 the client on the Xbox: $CLIENTSUM" "[ \"\$(v $F client)\" = $CLIENTSUM ]"
-echo "start: boot $(v $F boot), memsize $(v $F memsize), saver $(v $F saver), $(v $F vm); $(grep '^ioreg ' $F | tr '\n' ';' | cut -c1-400)" >> "$R"
+crit "O5 pb3's XenonPlatform: kextstat $(v $F xenonplatform); XenonPanicBuffer $(v $F 'pb XenonPanicBuffer'), XenonPanicScreenFront $(v $F 'pb XenonPanicScreenFront'), XenonPanicBufferSize $(v $F 'pb XenonPanicBufferSize'), XenonPanicBufferResult $(v $F 'pb XenonPanicBufferResult'), XenonPanicScreenFrontArmed $(v $F 'pb XenonPanicScreenFrontArmed') (wanted (0.0.5) or (0.0.5d34); Yes, Yes, 4096, 0, 1)" \
+     "echo \"\$(v $F xenonplatform)\" | grep -qxE '\\(0\\.0\\.5(d34)?\\)' && [ \"\$(v $F 'pb XenonPanicBuffer')\" = Yes ] && [ \"\$(v $F 'pb XenonPanicScreenFront')\" = Yes ] && [ \"\$(v $F 'pb XenonPanicBufferSize')\" = 4096 ] && [ \"\$(v $F 'pb XenonPanicBufferResult')\" = 0 ] && [ \"\$(v $F 'pb XenonPanicScreenFrontArmed')\" = 1 ]"
+echo "start: boot $(v $F boot), the stick's default entry $(v $F entry), memsize $(v $F memsize), saver $(v $F saver), $(v $F vm); $(grep '^ioreg ' $F | tr '\n' ';' | cut -c1-400)" >> "$R"
 [ $fail = 1 ] && { stopwhy="a start check failed: $(grep -m1 '^FAIL' "$R" | cut -c6-120)"; say "OV STOP: $stopwhy"; exit 1; }
 ip=$($S -G xbox 2>/dev/null | awk '$1 == "hostname" {print $2}')
 [ -n "$ip" ] || { stopwhy="no address for the ping (ssh -G)"; say "OV STOP: $stopwhy"; exit 1; }
