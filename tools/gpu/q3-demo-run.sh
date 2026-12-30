@@ -73,6 +73,9 @@ case ${Q3_DEMO_QUEUE:-} in "") ;; same) CONF="$CONF;queue same";; full) CONF="$C
 case ${Q3_DEMO_DEPTHFREE:-0} in 0) ;; 1) CONF="$CONF;depthfree on";; *) echo "Q3_DEMO_DEPTHFREE 0 or 1"; exit 2;; esac
 # Q3_DEMO_INFLIGHT=2 (2026-12-29, GLD r56): the conf's `inflight 2`, a frame on the whole screen built while the frame before
 # is in flight (an AppG before r56 takes the word as a bad line: give it only with r56 or later)
+# Q3_DEMO_HIDE=0 (2026-12-30, row 326): the conf without `hide window`, as the owner's play has it (a click could reach the
+# desktop under a hidden window); row 184 measured 16 to 19 ms a frame in Apple's swap for a window in sight
+case ${Q3_DEMO_HIDE:-1} in 1) ;; 0) CONF=$(printf '%s' "$CONF" | sed 's/;hide window;/;/');; *) echo "Q3_DEMO_HIDE 0 or 1"; exit 2;; esac
 case ${Q3_DEMO_INFLIGHT:-1} in 1) ;; 2) CONF="$CONF;inflight 2";; *) echo "Q3_DEMO_INFLIGHT 1 or 2"; exit 2;; esac
 # Q3_DEMO_PROBE=N (2026-12-30, GLD r56c only, decision 135 (4)): the conf's test word `probe N` (1 to 8): N small submissions
 # right after each frame handed over, to force a submit over a busy ring. It looks for a stop: only with the owner there.

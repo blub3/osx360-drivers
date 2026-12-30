@@ -133,6 +133,37 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 22:28 to 23:47: what a play loses is its window in sight (rows 322 to 326); the hitch's mend holds twice
+
+All maps q3dm1 on the `dm3` boot, scripted, two frames in flight, `com_speeds 1`; no stop, HEALTH PASS each time.
+
+- **The time between two frames** (medians; the owner's play of row 321 has 28.4 ms and 24.7 frames a second):
+
+  | Row | The map | GLD | between frames | frames a second |
+  | --- | --- | --- | --- | --- |
+  | 322 N | standing, no opponents | r56b | 6.9 ms | 36.9 |
+  | 324 B | standing, three opponents | r56b | 12.6 | 33.5 |
+  | 325 W0 | walking, no opponents | r58p | 7.1 | 58.4 |
+  | 325 W1 | walking, three opponents | r58p | 11.1 | 44.9 |
+  | 326 V | W1, the game's window in sight | r58p | **29.1** | **27.2** |
+
+  - The scripted runs' conf has `hide window`, the play's has not (a click could reach the desktop under a hidden window).
+    With the window in sight Apple's swap waits for WindowServer each frame (row 184: 16 to 19 ms).
+  - Two of my written expectations were wrong: the opponents alone (I wrote 18 to 30 ms) and the moving player (18 to 24).
+  - Row 322's maps B and P are void: no opponent joined. The game puts its own `addbot` behind the command line's `wait`.
+- **The hitch** (a late refusal for the depth range, 0.96 to 2.7 s; the owner felt it "when I died and I respawned"):
+  - r58a (`gpu/offset-clamp` 5d3567d1): a depth that the polygon offset takes out of [0, 1] is limited, not refused (GL 1.5
+    and 2.1, section 3.5.5). r58p (`gpu/play-r58` 658a2c89) is the same on r56b.
+  - Row 324 P made the hitch unattended with r56b (1.30 s). With r58p rows 325 and 326 had two frames clamped in four
+    maps and no refusal. Row 323 (eight deaths by `kill`) made none with either build: it says nothing.
+  - r58p's demo pictures equal r56b's. This computer: test-raster PASS three times. The G5's full checks run since 22:45.
+- **r58b** (`gpu/hide-cover` 7b1c72a7): conf `hide cover`: the game's window out of sight, a black window of the game's own in
+  its place, so clicks and pointer moves stay with the game. Built on the G5 now; not run on hardware.
+- `tools/gpu/q3-demo-run.sh`: `Q3_DEMO_KILLS`, `Q3_DEMO_WALK`, `Q3_DEMO_HIDE`; `Q3_DEMO_BOTS` by `addbot`.
+
+Next step: r58b on the Xbox: the speed of W1, a posted click that leaves the game in front, a pointer move that turns the
+player; then the owner's play with r58b, on their word.
+
 ### 2026-12-30 21:47 to 22:28: the forced overlap does not stop the Xbox (row 320); the owner's play with r56b (row 321)
 
 - **Row 320 PASS, no stop.** GLD r56c with `probe 8`, on the `dm3` boot, the owner at the console: 7 of 7 steps whole.
