@@ -4,7 +4,7 @@
 //
 //  Panic text on screen, the GPU heap and GPU interrupt silencing (GPU plan steps 0.4 and 0.5,
 //  docs/gpu-panic-and-interrupts.md and docs/gpu-memory-map.md). Each part is off unless the XenonPE
-//  personality enables it: XenonPanicScreen, XenonGPUHeap, XenonGPUInterrupt.
+//  personality enables it: XenonPanicScreen, XenonGPUHeap, XenonGPUInterrupt, XenonPanicBuffer.
 //
 //  On a panic, Tiger's Debugger() packs the panic text (packAsc) and hands it to savePanicInfo(). The
 //  default ends in NVRAM code that does nothing on this console. With XenonPanicScreen, the text is
@@ -12,6 +12,11 @@
 //  linear framebuffer and into the tiled scanout buffer, and copied to a record at 0x08100000 in RAM
 //  Tiger does not manage. Returning the length makes the kernel stop the other CPUs and hang in
 //  haltRestart(kPEHangCPU) without rebooting, so the text stays on screen for a photo.
+//
+//  Debugger() does that only if the kernel has a panic buffer (debug_buf_size > 0, xnu-792.24.17
+//  osfmk/ppc/model_dep.c 565). debug_log_init() makes it, and the kernel's only call of that function is in
+//  kdp_register_send_receive() (osfmk/kdp/kdp_udp.c 146): a network driver that attaches a debugger client. None
+//  does on this console, so without XenonPanicBuffer the text is lost and savePanicInfo() is never called.
 //
 //  Code that runs at panic time takes no locks, allocates nothing and does not log.
 //
@@ -144,6 +149,76 @@ void XenonPE::setupPanicAndHeap(void) {
       }
     }
   }
+}
+
+//
+// XenonPanicBuffer (2026-12-30, off by default): makes the kernel's panic buffer by one call of its own debug_log_init(),
+// found by name at run time (no new import). The function allocates one page once; a second call returns at once. Only
+// with the panic screen armed: without it savePanicInfo() ends in NVRAM code that saves nothing here.
+//
+// The words of the function are compared with Tiger 10.4.11's first, and the two that name debug_buf_size with the
+// address found by name, so that nothing is called on a kernel this was not written for.
+// Published, since start lines can be lost before syslogd runs: XenonPanicBufferSize (debug_buf_size read back) and
+// XenonPanicBufferResult (0 made, else the first check that refused). Without the key: one property read, nothing else.
+//
+enum {
+  kPanicBufferMade        = 0,
+  kPanicBufferNoScreen    = 1,    // XenonPanicScreen off or not armed
+  kPanicBufferNoSymbol    = 2,    // debug_log_init or debug_buf_size not found
+  kPanicBufferOtherKernel = 3,    // the function's words differ
+  kPanicBufferThere       = 4,    // debug_buf_size was not 0 before the call: nothing called
+  kPanicBufferNotMade     = 5     // called, and debug_buf_size is still 0
+};
+
+void XenonPE::setupPanicBuffer(void) {
+  static const UInt32 expected[8] = {
+    0x7C0802A6, 0xBFC1FFF8, 0x90010008,     // mflr r0; stmw r30,-8(r1); stw r0,8(r1)
+    0x3FC00036, 0x9421FFB0, 0x801E1238,     // lis r30,0x36; stwu r1,-0x50(r1); lwz r0,0x1238(r30): debug_buf_size
+    0x2F800000, 0x40BE0060                  // cmpwi cr7,r0,0; bne+ cr7: already made
+  };
+
+  if (getProperty("XenonPanicBuffer") != kOSBooleanTrue) {
+    return;
+  }
+
+  UInt32 result = kPanicBufferMade;
+  UInt32 size = 0;
+  if (!_panicScreen) {
+    result = kPanicBufferNoScreen;
+  } else {
+    UInt32 init     = resolveKernelSymbolExact("_debug_log_init");
+    UInt32 sizeAddr = resolveKernelSymbolExact("_debug_buf_size");
+    if (init == 0 || sizeAddr == 0) {
+      result = kPanicBufferNoSymbol;
+    } else {
+      const volatile UInt32 *words = reinterpret_cast<const volatile UInt32 *>(init);
+      for (UInt32 i = 0; i < ARRSIZE(expected); i++) {
+        if (words[i] != expected[i]) {
+          result = kPanicBufferOtherKernel;
+        }
+      }
+      if (((expected[3] & 0xFFFF) << 16) + (expected[5] & 0xFFFF) != sizeAddr) {
+        result = kPanicBufferOtherKernel;
+      }
+    }
+    if (result == kPanicBufferMade) {
+      const volatile UInt32 *bufferSize = reinterpret_cast<const volatile UInt32 *>(sizeAddr);
+      size = *bufferSize;
+      if (size != 0) {
+        result = kPanicBufferThere;
+      } else {
+        reinterpret_cast<void (*)(void)>(init)();
+        size = *bufferSize;
+        if (size == 0) {
+          result = kPanicBufferNotMade;
+        }
+      }
+    }
+  }
+
+  setProperty("XenonPanicBufferSize", size, 32);
+  setProperty("XenonPanicBufferResult", result, 32);
+  XESYSLOG("Panic buffer: result %u (0 = made), debug_buf_size %u", result, size);
 }
 
 //
