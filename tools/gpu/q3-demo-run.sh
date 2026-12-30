@@ -74,8 +74,8 @@ case ${Q3_DEMO_DEPTHFREE:-0} in 0) ;; 1) CONF="$CONF;depthfree on";; *) echo "Q3
 # Q3_DEMO_INFLIGHT=2 (2026-12-29, GLD r56): the conf's `inflight 2`, a frame on the whole screen built while the frame before
 # is in flight (an AppG before r56 takes the word as a bad line: give it only with r56 or later)
 # Q3_DEMO_HIDE=0 (2026-12-30, row 326): the conf without `hide window`, as the owner's play has it (a click could reach the
-# desktop under a hidden window); row 184 measured 16 to 19 ms a frame in Apple's swap for a window in sight
-case ${Q3_DEMO_HIDE:-1} in 1) ;; 0) CONF=$(printf '%s' "$CONF" | sed 's/;hide window;/;/');; *) echo "Q3_DEMO_HIDE 0 or 1"; exit 2;; esac
+# desktop under a hidden window); `cover` (GLD r58b): hidden, with a window of the game's own in its place; row 184 measured 16 to 19 ms a frame in Apple's swap for a window in sight
+case ${Q3_DEMO_HIDE:-1} in 1) ;; 0) CONF=$(printf '%s' "$CONF" | sed 's/;hide window;/;/');; cover) CONF=$(printf '%s' "$CONF" | sed 's/;hide window;/;hide cover;/');; *) echo "Q3_DEMO_HIDE 0, 1 or cover"; exit 2;; esac
 case ${Q3_DEMO_INFLIGHT:-1} in 1) ;; 2) CONF="$CONF;inflight 2";; *) echo "Q3_DEMO_INFLIGHT 1 or 2"; exit 2;; esac
 # Q3_DEMO_PROBE=N (2026-12-30, GLD r56c only, decision 135 (4)): the conf's test word `probe N` (1 to 8): N small submissions
 # right after each frame handed over, to force a submit over a busy ring. It looks for a stop: only with the owner there.
@@ -118,10 +118,14 @@ BOTS=${Q3_DEMO_BOTS:-0}; case $BOTS in 0) ;; [1-5]) [ -n "$MAP" ] || { echo "Q3_
 # the player walks, turns, jumps and shoots by the game's own words (`+forward` and so on; the command line cannot hold them,
 # it splits at each +) from a small file, for Q3_DEMO_MAP_QUIT's frames. The file lies in /tmp/q3walk/baseq3, which the game
 # reads as its second search folder (`fs_cdpath`; it writes nothing there); no key, no file of the game's folder. Removed after.
-WALK=${Q3_DEMO_WALK:-0}; case $WALK in 0) ;; 1) [ -n "$MAP" ] && [ "$WQ" != 0 ] && [ "$KILLS" = 0 ] || { echo "Q3_DEMO_WALK needs Q3_DEMO_MAP and Q3_DEMO_MAP_QUIT, not Q3_DEMO_KILLS"; exit 2; }
+# 2: the player stands, and the game prints its place and direction (`viewpos`) every 100 waits (row 327).
+WALK=${Q3_DEMO_WALK:-0}; case $WALK in 0) ;; 1|2) [ -n "$MAP" ] && [ "$WQ" != 0 ] && [ "$KILLS" = 0 ] || { echo "Q3_DEMO_WALK needs Q3_DEMO_MAP and Q3_DEMO_MAP_QUIT, not Q3_DEMO_KILLS"; exit 2; }
   EXTRA="+set fs_cdpath /tmp/q3walk ${EXTRA% +wait $WQ +quit} +exec osx360walk.cfg +quit"
-  walk() { k=0; while [ $k -lt $((WQ / 400)) ]; do printf '+forward\nwait 70\n+left\nwait 25\n-left\n+attack\nwait 40\n-attack\nwait 45\n+moveup\nwait 10\n-moveup\n+moveright\nwait 40\n-moveright\n+right\nwait 45\n-right\n+attack\nwait 40\n-attack\n-forward\n+back\nwait 30\n-back\n+left\nwait 15\n-left\nwait 40\n'; k=$((k + 1)); done; };;
-  *) echo "Q3_DEMO_WALK 0 or 1"; exit 2;; esac
+  walk() { k=0; if [ $WALK = 2 ]; then while [ $k -lt $((WQ / 100)) ]; do printf 'viewpos\nwait 100\n'; k=$((k + 1)); done; return; fi; while [ $k -lt $((WQ / 400)) ]; do printf '+forward\nwait 70\n+left\nwait 25\n-left\n+attack\nwait 40\n-attack\nwait 45\n+moveup\nwait 10\n-moveup\n+moveright\nwait 40\n-moveright\n+right\nwait 45\n-right\n+attack\nwait 40\n-attack\n-forward\n+back\nwait 30\n-back\n+left\nwait 15\n-left\nwait 40\n'; k=$((k + 1)); done; };;
+  *) echo "Q3_DEMO_WALK 0 to 2"; exit 2;; esac
+# Q3_DEMO_POINTER=1 (row 327): q3-pointer.sh and pointer-try (built on the G5) in /tmp/qm move the pointer and click during
+# the map; the result copied here as pointer.txt, /tmp/qm removed. Needs Q3_DEMO_WALK=2.
+POINTER=${Q3_DEMO_POINTER:-0}; case $POINTER in 0) ;; 1) [ $WALK = 2 ] || { echo "Q3_DEMO_POINTER needs Q3_DEMO_WALK=2"; exit 2; };; *) echo "Q3_DEMO_POINTER 0 or 1"; exit 2;; esac
 # Q3_DEMO_PRIMITIVES=0..3 (the lead's question of 18:2x on 12-27): the game's `+set r_primitives N` for this run, which
 # decides how a surface reaches GL (in id's GPL renderer, R_DrawElements: 1 triangle strips by glArrayElement, 2 one
 # glDrawElements per surface, 0 2 with compiled vertex arrays, else 1). The cvar is archived, so the game writes it into
@@ -204,7 +208,7 @@ pf=$(xbox "GL_RESOURCES=/tmp/q3/f-chk/ /tmp/q3/pfcheck 2>&1 | head -6; rm -rf /t
 [ $DRY = 1 ] || echo "$pf" | grep -q '^context made' || { log "pfcheck with this GLD made no context: nothing staged, stopped"; xbox "rm -rf /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/sw"; exit 1; }
 log "3) the screen saver ended by a pointer move, if it runs or could start during the run (idle 900 s or more)"
 xbox 'b=$(ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"); if ps -axco command | grep -qx ScreenSaverEngine || [ "$b" -ge 900 ]; then /tmp/sw/saver-wake; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; ps -axco command | grep -qx ScreenSaverEngine || break; done; echo "$(date +%s) $b" > /var/tmp/q3-demo-move; echo "own pointer move (idle was $b s)"; fi; echo "screen saver now: $(ps -axco command | grep -c "^ScreenSaverEngine$")"' | tee -a "$out/check.txt"
-if [ $WALK = 1 ]; then w5=$(walk | md5sum | cut -c1-32)
+if [ $WALK != 0 ]; then w5=$(walk | md5sum | cut -c1-32)
   if [ $DRY = 1 ]; then echo "DRY the walk ($(walk | wc -c) bytes, $w5) to xbox:/tmp/q3walk/baseq3/osx360walk.cfg"; else
     (set -o pipefail; walk | timeout 60 ssh $S xbox "rm -rf /tmp/q3walk && mkdir -p /tmp/q3walk/baseq3 && cat > /tmp/q3walk/baseq3/osx360walk.cfg && [ \$(md5 -q /tmp/q3walk/baseq3/osx360walk.cfg) = $w5 ]") || { log "the walk's copy failed: nothing started, stopped"; xbox "rm -rf /tmp/q3walk /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/sw"; exit 1; }
     log "the walk staged in /tmp/q3walk ($w5)"; fi; fi
@@ -249,6 +253,14 @@ if [ $PROF != 0 ]; then
   fi
   xbox "cd /tmp/qp && (nohup sh profile.sh $PROF $PFROM > /dev/null 2>&1 < /dev/null &); sleep 1; echo watcher started" | tee -a "$out/check.txt"
 fi
+if [ $POINTER = 1 ]; then
+  xbox "rm -rf /tmp/qm; mkdir -p /tmp/qm && echo pointer folder" | tee -a "$out/check.txt"
+  copy osx360-build/gpu/wake/pointer-try2 /tmp/qm/pointer-try a688a7ef1392d82aa2f633e97b77e4f3
+  QM5=$(md5sum "$here/q3-pointer.sh" | cut -c1-32)
+  if [ $DRY = 1 ]; then echo "DRY copy q3-pointer.sh to xbox:/tmp/qm/pointer.sh ($QM5)"; else
+    (set -o pipefail; timeout 60 ssh $S xbox "cat > /tmp/qm/pointer.sh && [ \$(md5 -q /tmp/qm/pointer.sh) = $QM5 ]") < "$here/q3-pointer.sh" || { log "the pointer script's copy failed: nothing started, stopped"; xbox "rm -rf /tmp/qm /tmp/q3walk /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/sw"; exit 1; }; fi
+  xbox "cd /tmp/qm && (nohup sh pointer.sh > /dev/null 2>&1 < /dev/null &); sleep 1; echo pointer script started" | tee -a "$out/check.txt"
+fi
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
 if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
@@ -257,6 +269,10 @@ if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AF
   qd=$(Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" --dry 2>&1) || { echo "$qd" | tail -1; echo "q3.sh's dry run refused: stopped"; exit 2; }
   echo "q3.sh's dry run: accepted"
 else Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
+if [ $POINTER = 1 ]; then
+  if [ $DRY = 1 ]; then echo "DRY copy xbox:/tmp/qm/out.txt"; : > "$out/pointer.txt"; else timeout 60 ssh $S -n xbox "cat /tmp/qm/out.txt" > "$out/pointer.txt"; fi
+  xbox "rm -rf /tmp/qm; [ ! -e /tmp/qm ] && echo pointer folder removed: 1" | tee -a "$out/check.txt"; sed 's/^/pointer: /' "$out/pointer.txt"
+fi
 if [ $PROF != 0 ]; then
   log "4p) the sample copied here; /tmp/qp removed"
   xbox "cd /tmp/qp; i=0; while [ \$i -lt 90 ]; do i=\$((i + 1)); [ \$(wc -l < at 2>/dev/null || echo 0) -ge 2 ] && break; grep -q Quake3 at 2>/dev/null && break; sleep 1; done; echo sample pid \$(cat pid 2>/dev/null), seen \$(cat seen 2>/dev/null || echo -), at \$(cat at 2>/dev/null | tr '\\n' ' '), lines \$(wc -l < sample.txt 2>/dev/null); tail -2 out 2>/dev/null" | tee -a "$out/check.txt"
@@ -274,7 +290,7 @@ if [ $GS = 1 ]; then
   xbox "rm -rf /tmp/gs; ls -d /tmp/gs 2>&1 | grep -c 'No such' | sed 's/^/sampler folder removed: /'" | tee -a "$out/check.txt"
 fi
 log "4b) the captured pictures (new since the start) copied here and removed from the Xbox"
-[ $WALK = 1 ] && xbox "ls /tmp/q3walk/baseq3; rm -rf /tmp/q3walk; [ ! -e /tmp/q3walk ] && echo walk folder removed: 1" | tee -a "$out/check.txt"
+[ $WALK != 0 ] && xbox "ls /tmp/q3walk/baseq3; rm -rf /tmp/q3walk; [ ! -e /tmp/q3walk ] && echo walk folder removed: 1" | tee -a "$out/check.txt"
 caps=$(xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort | comm -13 /tmp/q3/caps-before - | tr '\\n' ' '")
 for c in $caps; do case $c in /var/tmp/xenos-capture.[0-9]*.raw) ;; *) continue;; esac
   if [ $DRY = 1 ]; then echo "DRY copy xbox:$c"; else timeout 60 ssh $S -n xbox "cat $c" > "$out/$(basename "$c")" && xbox "rm -f $c"; fi; done

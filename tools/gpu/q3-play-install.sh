@@ -49,6 +49,14 @@ QUEUE=${Q3_PLAY_QUEUE:-}
 # as q3config.cfg.before-play-<date-time> (never copied off the Xbox), and puts nothing back. 0 (the default): put back
 # byte for byte, as before. The scripted runs (q3-demo-run.sh, q3.sh) keep their own put-back either way.
 KEEP=${Q3_PLAY_KEEP:-0}
+# Q3_PLAY_ENTER (2026-12-29, decision 122 (b)): the confs' `enter N`, 1 or 2 (default 2, as before)
+ENTER=${Q3_PLAY_ENTER:-2}
+# Q3_PLAY_INFLIGHT=2 (2026-12-30, GLD r56 and later): both confs get `inflight 2`; 1 (the default): no word
+case ${Q3_PLAY_INFLIGHT:-1} in 1) ;; 2) XTRA="$XTRA;inflight 2";; *) echo "Q3_PLAY_INFLIGHT 1 or 2"; exit 2;; esac
+# Q3_PLAY_HIDE=cover (2026-12-31, row 327; GLD r58b and later): the play conf gets `hide cover`: the game's window out of sight
+# (in sight it costs 17 ms a frame, row 326) with a window of the game's own in its place, so a click stays with the game
+case ${Q3_PLAY_HIDE:-} in "") COVER=;; cover) COVER=";hide cover";; *) echo "Q3_PLAY_HIDE cover or unset"; exit 2;; esac
+case $ENTER in 1|2) ;; *) echo "Q3_PLAY_ENTER 1 or 2"; exit 2;; esac
 case $KEEP in 0|1) ;; *) echo "Q3_PLAY_KEEP 0 or 1"; exit 2;; esac
 case $QUEUE in "") ;; same|full) XTRA="$XTRA;queue $QUEUE";; *) echo "Q3_PLAY_QUEUE same or full"; exit 2;; esac
 # Q3_PLAY_FSDROP=1 (r53, 2026-12-28, the lead's play candidate of 22:5x): both confs get `fsdrop on` (dropped frames count
@@ -72,9 +80,9 @@ rm -rf "$P" && mkdir -p "$P" || exit 1
 cp -pR /tmp/q3/f-app "$P/f-app" || exit 1
 [ -L "$P/f-app/GLEngine.bundle" ] || [ -L "$(ls -d "$P"/f-app/*.bundle | grep -v Xenos | head -1)" ] || { echo "the renderer folder's links were not kept"; exit 1; }
 BUNDLE="/Applications/Quake 3/Quake3.app"; PROG="$BUNDLE/Contents/MacOS/Quake3"
-COMMON="rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep"
+COMMON="rows top;enter $ENTER;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep"
 CUTS="uploads once;convert tile;copy block;cache 32;margin 8"
-PLAY="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;raster pair;begin draw;depth part$XTRA"
+PLAY="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;raster pair;begin draw;depth part$XTRA$COVER"
 DEMO="depth gpu;$COMMON;$CUTS;copiers 3;submit kernel;count on;fullscreen 30;lod gpu;present thread;hide window;raster pair;begin draw;depth part$XTRA"
 printf 'program "%s"\n%s\n' "$PROG" "$(printf '%s' "$PLAY" | tr ';' '\n')" > "$P/conf-play"
 printf 'program "%s"\n%s\n' "$PROG" "$(printf '%s' "$DEMO" | tr ';' '\n')" > "$P/conf-demo"

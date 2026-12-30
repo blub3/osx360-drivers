@@ -133,6 +133,28 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 23:51 to 2026-12-31 00:24: `hide cover` gives a play the scripted maps' speed, and a click stays with the game (row 327)
+
+- **GLD r58b** (`gpu/hide-cover` 7b1c72a7, AppG 265c369b), q3dm1 on the `dm3` boot, no stop, HEALTH PASS four times:
+
+  | The game's window | the map | between frames | frames a second | in front after two posted clicks | the last sweep turns the player |
+  | --- | --- | --- | --- | --- | --- |
+  | in sight, as the plays so far | standing | 24.9 ms | 24.9 | not read | yes |
+  | hidden, the cover in its place | standing | 6.8 | 41.1 | Quake3 (10 of 10 readings) | yes |
+  | hidden, no cover | standing | 6.8 | 36.0 | **Finder** (from the first click on) | **no** |
+  | hidden, the cover in its place | walking, three opponents | 10.0 | 52.0 | | |
+
+  - So the old reason to leave the window in sight was right, and the cover removes it. The direction after each sweep is
+    the same with the cover as with the window in sight.
+  - The cover is an ordinary window: the Dock and the menu bar lie above it. The game holds the pointer at the middle of its
+    own window, so a click does not come there; not tested with the pointer on the Dock.
+- `tools/gpu/pointer-try.c` and `q3-pointer.sh`: sweeps and clicks by script. They count as a person's use, so the kit then
+  waits its 10 minutes. `q3-play-install.sh`, `q3-play-stage.sh`: brought up to the kit of row 321, and `hide cover`.
+- The full G5 checks of r58p and r58a run since 22:45; r58b's own is queued after them.
+
+Next step: read the three full checks (each must give the quick build's AppG); then the owner's play with r58b, on their
+own word (kit prepared, nothing installed).
+
 ### 2026-12-30 22:28 to 23:47: what a play loses is its window in sight (rows 322 to 326); the hitch's mend holds twice
 
 All maps q3dm1 on the `dm3` boot, scripted, two frames in flight, `com_speeds 1`; no stop, HEALTH PASS each time.
