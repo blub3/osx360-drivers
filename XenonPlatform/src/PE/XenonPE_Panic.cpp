@@ -4,7 +4,8 @@
 //
 //  Panic text on screen, the GPU heap and GPU interrupt silencing (GPU plan steps 0.4 and 0.5,
 //  docs/gpu-panic-and-interrupts.md and docs/gpu-memory-map.md). Each part is off unless the XenonPE
-//  personality enables it: XenonPanicScreen, XenonGPUHeap, XenonGPUInterrupt, XenonPanicBuffer.
+//  personality enables it: XenonPanicScreen, XenonGPUHeap, XenonGPUInterrupt, XenonPanicBuffer,
+//  XenonPanicScreenFront.
 //
 //  On a panic, Tiger's Debugger() packs the panic text (packAsc) and hands it to savePanicInfo(). The
 //  default ends in NVRAM code that does nothing on this console. With XenonPanicScreen, the text is
@@ -18,7 +19,14 @@
 //  kdp_register_send_receive() (osfmk/kdp/kdp_udp.c 146): a network driver that attaches a debugger client. None
 //  does on this console, so without XenonPanicBuffer the text is lost and savePanicInfo() is never called.
 //
-//  Code that runs at panic time takes no locks, allocates nothing and does not log.
+//  The text goes into the desktop's two buffers. While a full-screen program owns the display (XenosGPU_FullScreen.cpp),
+//  every second frame shown is in another buffer, and the text would stay hidden. With XenonPanicScreenFront, the display
+//  is pointed at the desktop's scanout buffer by the six register writes that mapGPU() makes at every start
+//  (switchScanout): once before the text is drawn, and once more, with the text drawn again, in haltRestart(kPEHangCPU),
+//  when the kernel has stopped the other CPUs and none of them can flip or submit any more.
+//
+//  Code that runs at panic time takes no locks, allocates nothing and does not log. Its only wait is drawPanicScreen()'s
+//  for the GPU's ring, ended after about 100 ms.
 //
 
 #include "XenonPE.hpp"
@@ -51,6 +59,7 @@ static const UInt32 kPanicForeground      = 0xFFFFFFFF;
 static const UInt32 kPanicTitle           = 0xFFFFD040;
 
 static char sXenonPanicText[kXenonPanicTextMax + 1];
+static const char kXenonPanicTitle[] = "Mac OS X panic on Xbox 360 (XenonPE panic screen). Please photograph this screen.";
 
 struct XenonPanicRecord {
   UInt32  magic;
@@ -91,6 +100,7 @@ static UInt32 unpackPanicText(const UInt8 *packed, UInt32 length, char *text, UI
 //
 void XenonPE::setupPanicAndHeap(void) {
   _panicScreen = false;
+  _panicScreenFront = false;
   _isoFont = NULL;
   _panicRecordMap = NULL;
   _gpuInterruptRouting = (getProperty("XenonGPUInterrupt") == kOSBooleanTrue);
@@ -128,6 +138,10 @@ void XenonPE::setupPanicAndHeap(void) {
       record->release();
     }
     _panicScreen = true;
+    _panicScreenFront = (getProperty("XenonPanicScreenFront") == kOSBooleanTrue);
+    if (_panicScreenFront) {
+      setProperty("XenonPanicScreenFrontArmed", 1, 32);
+    }
     XESYSLOG("Panic screen armed: font %p, record %s at 0x%X", _isoFont,
              _panicRecordMap != NULL ? "mapped" : "not mapped", kXenonPanicRecordBase);
 
@@ -358,11 +372,27 @@ IOByteCount XenonPE::savePanicInfo(UInt8 *buffer, IOByteCount length) {
     __asm__ volatile ("sync");
   }
 
-  drawPanicScreen("Mac OS X panic on Xbox 360 (XenonPE panic screen). Please photograph this screen.",
-                  sXenonPanicText);
+  if (_panicScreenFront) {
+    showDesktopBuffer();
+  }
+  drawPanicScreen(kXenonPanicTitle, sXenonPanicText);
 
   // Non-zero: the kernel stops the other CPUs and hangs without rebooting.
   return length;
+}
+
+//
+// Overrides IODTPlatformExpert::haltRestart(). The kernel's only call with kPEHangCPU is Debugger()'s after a panic
+// (xnu-792.24.17 osfmk/ppc/model_dep.c 617), after savePanicInfo() and after it has stopped the other CPUs (or waited
+// 0.25 s for them). A CPU that ran until then may have flipped the display away again or queued a frame into the desktop's
+// buffer: with XenonPanicScreenFront, point the display and draw the text a second time. Then it hangs as before.
+//
+int XenonPE::haltRestart(unsigned int type) {
+  if (type == kPEHangCPU && _panicScreenFront) {
+    showDesktopBuffer();
+    drawPanicScreen(kXenonPanicTitle, sXenonPanicText);
+  }
+  return super::haltRestart(type);
 }
 
 //

@@ -54,6 +54,14 @@ static void switchScanout(volatile void *mmio, UInt32 physAddr) {
   OSWriteBigInt32(mmio, 0x65cc, 0);
 }
 
+//
+// Points the display at the desktop's scanout buffer, with mapGPU()'s own six writes. Also at panic time (XenonPE_Panic.cpp,
+// XenonPanicScreenFront): no lock, no wait, no read.
+//
+void XenonPE::showDesktopBuffer(void) {
+  switchScanout(_gpuMmioMem, _gpuPhysAddr);
+}
+
 static inline UInt32 refreshTimeBase(void) {
   UInt32 now;
   __asm__ volatile ("mftb %0" : "=r" (now));

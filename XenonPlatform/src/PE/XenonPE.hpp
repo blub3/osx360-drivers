@@ -43,12 +43,14 @@ public:
   bool getMachineName(char *name, int maxLength);
   long getGMTTimeOfDay(void);
   IOByteCount savePanicInfo(UInt8 *buffer, IOByteCount length);
+  int haltRestart(unsigned int type);
 
   // GPU functions.
   void prepGraphicsFramebuffer(void);
   void refreshFramebuffer(void);
   void startFramebuffer(void);
   void stopFramebuffer(void);
+  void showDesktopBuffer(void);
 
   // Panic screen and GPU interrupt (XenonPE_Panic.cpp).
   IOReturn testPanicScreen(bool begin);
@@ -82,6 +84,7 @@ private:
 
   // Panic screen, panic record and GPU heap.
   bool                _panicScreen;
+  bool                _panicScreenFront;
   bool                _gpuInterruptRouting;
   const UInt8         *_isoFont;
   IOMemoryMap         *_panicRecordMap;
