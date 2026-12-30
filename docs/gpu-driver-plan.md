@@ -133,6 +133,27 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 01:20 to 02:05: r56c's full check passed on the G5; OpenGL Profiler rehearsed there with Quake 3
+
+- **r56cm (decision 129 (2)), GLD r56c `dc01dd0a` on the G5, 22:50:03 to 02:01:36:** make-gld exit 0 after 11,495 s,
+  48 PASS, 0 FAIL; test-raster PASS three times (424,655, 424,675 and 424,480 checks), raster-replay and its queue
+  same PASS, test-app-conf PASS (9,137,954 checks), test-app-fs PASS (4,153), app G the same imports, no AltiVec, 63
+  exports. AppG `4e97d61c`, App `dcf645b4`, direct `88f3b1a6`: the VM's side build exactly; the same 15 warnings. So
+  a row of r56c counts under decision 129 (2) when it runs (none before gpusys's row 313).
+- **OpenGL Profiler on the G5 (the lead's order of 01:20; the owner: "The G5 you can prepare whenever you find the
+  time"):** a rehearsal of the recording of the second game's calls, with Quake 3's demo four in a window
+  (`+set r_fullscreen 0 +set timedemo 1 +demo four +set nextdemo quit`, the login user; the settings file copied
+  before and put back after each start, `f393585c` at the end). PASS 01:35:56 to 01:37:20: exit 0, 1,292
+  `CGLFlushDrawable`, statistics (3.90 % of the time in OpenGL) and the whole trace (2,109,040 calls, 118 MB) saved
+  as text. Per frame a median of 1,607 calls and 117 `glDrawElements`. The Profiler has no command line and exports
+  only through its windows: driven from here through screenshots and synthetic clicks in a Terminal window of the
+  G5's console session (two slips: two extra starts of the game, ended or ended by themselves; no key entered, no key
+  file written). The second game was not started; its saves were copied first. Records, steps and the copy's place
+  are in `gpu-work/` (not committed).
+
+Next step: after gpusys's row 313 and on the lead's order, a demo row of r56c with `probe` in two arms (`inflight 1`
+and `inflight 2`), criteria written before.
+
 ### 2026-12-29 20:45 to 21:45: today's full checks all passed; GLD r56c (`probe N`) built on the VM
 
 - **The G5's full checks (decision 129 (2)), all make-gld exit 0, 0 FAIL, each AppG the side build's md5:**
