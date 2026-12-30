@@ -147,6 +147,7 @@ typedef struct {
      (XR_LE_* for a table entry, XT_LW_* for a check), the texture's id, the level, its width and height; 0s if none */
   uint32_t levelsWhere[6];
   uint32_t levelsEntryWhy;           /* r55p: why textureEntry or chainEntry gave -1 (XR_LE_*), set by them */
+  uint32_t begins;                   /* r57a: xenos_raster_begin's count: a kept setup is of one frame */
   uint32_t noClearAt;                /* r53d: which check gave XR_NO_CLEAR (XR_NC_*), 0 if none */
   uint32_t depthNeed, depthNeedSite; /* r53e: the drawing's depth test dropped (`depthfree on`): XR_DN_*, and its check */
   /* r36 (2026-12-14): a frame whose first drawing comes without a colour clear starts from the drawable's present picture,
@@ -198,6 +199,25 @@ XenosRasterReason xenos_raster_clear(XenosRaster *r, uint32_t mask, const XenosG
 /* A drawing slot with count vertices (each a 256-byte GLEngine vertex; vertices[i] points to vertex i); unit as above. */
 XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
                                     const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit);
+/* r57a (row 305's profile: the drawing threads read and check each drawing's textures again, and 94 % of the drawings have the
+   last one's): what a drawing works out from its state and textures alone. The queue's player keeps one and gives it to each
+   drawing; same: this drawing's s, rs and unit equal the last one's given with this setup (`queue same`). Used again only in
+   the same frame of the same raster; otherwise, and for a NULL setup, worked out as before. */
+typedef struct {
+  int ready;
+  const XenosRaster *raster;
+  uint32_t begins;
+  XenosTextureInfo info, info1;
+  XenosTextureMemo memo, memo1;
+  XenosTextureBase textureBase, textureBase1;
+  XenosFragmentKey key;
+  double scaleS, scaleT;
+  int chainKept, chainKept1, levelKept, levelKept1;
+  uint32_t levelKeptAt, levelKeptAt1;
+} XenosRasterSetup;
+XenosRasterReason xenos_raster_draw_kept(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
+                                         const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit,
+                                         XenosRasterSetup *kept, int same);
 /* The frame's end: XR_OK if the whole frame is taken (then build it), else its reason. */
 XenosRasterReason xenos_raster_end(XenosRaster *r);
 /* r45 C: the fullest strip's words (with the band's own and the margin) and the number of batches that reach more than one

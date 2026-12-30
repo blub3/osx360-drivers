@@ -68,6 +68,7 @@ typedef struct {
   XenosGLDRaster lastRs, playedRs;
   XenosRasterUnit lastUnit, playedUnit;
   uint8_t lastC0[kContainerBytes], lastC1[kContainerBytes], playedC0[kContainerBytes], playedC1[kContainerBytes];
+  XenosRasterSetup setup;                          /* r57a: the last drawing's, the player's own */
 } Q;
 static Q queues[2] = {{.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER},
                       {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER}};
@@ -155,7 +156,8 @@ static void *player(void *own) {
         XenosRasterReason why = XR_SLOT;               /* cannot happen: the caller queues one only after a full one */
         if (q->playedValid) {
           h->r->packedVertices = (int)h->pad;          /* r51b */
-          why = xenos_raster_draw(h->r, h->slot, h->list, h->count, &q->playedS, &q->playedRs, q->playedHasUnit ? &q->playedUnit : NULL);
+          why = xenos_raster_draw_kept(h->r, h->slot, h->list, h->count, &q->playedS, &q->playedRs,
+                                       q->playedHasUnit ? &q->playedUnit : NULL, &q->setup, 1);
           h->r->packedVertices = 0;
         }
         if (h->answer) *h->answer = why;
@@ -166,7 +168,8 @@ static void *player(void *own) {
         if (h->kind == kClear) why = xenos_raster_clear(h->r, h->count, &h->s, &h->rs);
         else {
           h->r->packedVertices = (int)h->pad;          /* r51b */
-          why = xenos_raster_draw(h->r, h->slot, h->list, h->count, &h->s, &h->rs, h->kind == kDrawUnit ? &h->unit : NULL);
+          why = xenos_raster_draw_kept(h->r, h->slot, h->list, h->count, &h->s, &h->rs, h->kind == kDrawUnit ? &h->unit : NULL,
+                                       &q->setup, 0);
           h->r->packedVertices = 0;
           playedKeep(q, h);
         }

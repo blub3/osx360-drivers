@@ -115,6 +115,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->clearColor = 0;
   r->clearDepth = 1;
   r->vertices = r->batches = 0;
+  r->begins++;                                   /* r57a */
   r->textures = r->textureBytes = 0;
   r->textureReason = XT_OK;
   memset(r->levelsWhere, 0, sizeof r->levelsWhere);   /* r55p */
@@ -601,16 +602,24 @@ static inline uint64_t xrTicks(void) {
 #endif
 
 static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
-                                 const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit);
+                                 const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit,
+                                 XenosRasterSetup *kept, int same);
 
 /* r45: a drawing refused partway (C, too many batches, a texture of a later triangle) leaves none of its triangles in the
    batches: r->vertices never counted them, and a move (xenos_gld_app.c) builds the frame as it stands. */
 XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
                                     const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit) {
+  return xenos_raster_draw_kept(r, slot, vertices, count, s, rs, unit, NULL, 0);
+}
+
+XenosRasterReason xenos_raster_draw_kept(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
+                                         const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit,
+                                         XenosRasterSetup *kept, int same) {
   XenosRasterReason why;
+  if (kept && !same) kept->ready = 0;          /* also when the drawing ends before its setup */
   r->keepBatches = r->batches;
   r->keepCount = r->batches ? r->batch[r->batches - 1].count : 0;
-  why = drawOne(r, slot, vertices, count, s, rs, unit);
+  why = drawOne(r, slot, vertices, count, s, rs, unit, kept, same);
   if (why != XR_OK && r->batches >= r->keepBatches) {
     r->batches = r->keepBatches;
     if (r->batches) r->batch[r->batches - 1].count = r->keepCount;
@@ -619,24 +628,20 @@ XenosRasterReason xenos_raster_draw(XenosRaster *r, uint32_t slot, const uint8_t
 }
 
 static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *const *vertices, uint32_t count,
-                                 const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit) {
+                                 const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *unit,
+                                 XenosRasterSetup *kept, int same) {
   XenosRasterVertex v[XR_MAX_VERTICES < 1024 ? XR_MAX_VERTICES : 1024];
   XenosState state;
   XenosRasterReason why;
   XenosRasterBatch batch;
-  XenosTextureInfo info;
-  XenosTextureBase textureBase = XT_RGBA;
   uint32_t triangles, t, i, first = r->vertices;
   const int flat = s->shade == 0x1d00, rectangle = s->targets[0] == XGS_TARGET_RECTANGLE;
   const int textured = s->targets[0] == XGS_TARGET_2D || rectangle;
   const int two = textured && !rectangle && s->targets[1] == XGS_TARGET_2D;   /* r38 */
-  XenosTextureInfo info1;
-  XenosTextureBase textureBase1 = XT_RGBA;
-  XenosTextureMemo memo, memo1;                /* r46s: the drawing's textures chosen once for all its triangles */
-  /* r46s: the drawing's table entries, found once: info and the memo's chain choice do not change in the drawing, so chainEntry
-     and textureEntry (for one level) give the same entry for every later triangle */
-  int chainKept = -1, chainKept1 = -1, levelKept = -1, levelKept1 = -1;
-  uint32_t levelKeptAt = 0, levelKeptAt1 = 0;
+  /* r46s: the drawing's textures chosen once for all its triangles. r57a: in the caller's setup, so that a drawing with the
+     same state and textures in the same frame takes them as they are; without one in this drawing's own */
+  XenosRasterSetup own, *const u = kept ? kept : &own;
+  const int have = kept && same && kept->ready && kept->raster == r && kept->begins == r->begins;
   double scaleS = 1, scaleT = 1;             /* a rectangle's coordinates are in texels: divided by its size for the GPU */
   r->drawn++;
   XR_STAGE_START;
@@ -667,43 +672,61 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
   if (r->vertices + triangles * 3 > XR_MAX_VERTICES) return refuse(r, XR_TOO_MANY);
   memset(&batch, 0, sizeof batch);             /* compared with memcmp: no stray padding */
   batch.state = state;
-  if (textured) {
+  if (textured && have) {                      /* r57a: pure functions of what is the same */
+    scaleS = u->scaleS;
+    scaleT = u->scaleT;
+    batch.key = u->key;
+    batch.textured = 1;
+    memcpy(batch.env, unit->envColor, sizeof batch.env);
+    if (two) memcpy(batch.env1, unit->envColor1, sizeof batch.env1);
+  } else if (textured) {
     uint32_t top;
     XenosTextureReason tr;
     int b;
     if (unit == NULL) return refuseTexture(r, XT_TARGET);
-    xenos_texture_read(unit->container, &info);
+    xenos_texture_read(unit->container, &u->info);
     /* A rectangle (run g05t: the 2D container's layout, at state 4dfc, target word 4): one level, GL's NEAREST or LINEAR only,
        its coordinates in texels. It is the 2D path's texture of that one level with s and t divided by its size; GL's lambda
        for it (rho from the coordinates in texels) is the 2D rule's for the divided ones. */
     if (rectangle) {
-      if (info.base != 0 || (info.minFilter != 0x2600 && info.minFilter != 0x2601)) return refuseTexture(r, XT_FILTER);
-      if (info.level[0].width == 0 || info.level[0].height == 0) return refuseLevels(r, XR_LW_RECT, 0, unit->id, &info, 0);
-      scaleS = 1.0 / info.level[0].width;
-      scaleT = 1.0 / info.level[0].height;
+      if (u->info.base != 0 || (u->info.minFilter != 0x2600 && u->info.minFilter != 0x2601)) return refuseTexture(r, XT_FILTER);
+      if (u->info.level[0].width == 0 || u->info.level[0].height == 0) return refuseLevels(r, XR_LW_RECT, 0, unit->id, &u->info, 0);
+      scaleS = 1.0 / u->info.level[0].width;
+      scaleT = 1.0 / u->info.level[0].height;
     }
-    if ((tr = xenos_texture_check(&info, &top)) != XT_OK) return refuseChecked(r, tr, XR_LW_CHECK, unit->id, &info);
-    xenos_texture_memo_start_cached(&memo, &info, unit->unitBias, &r->textureCache, &top);
-    if ((b = xenos_texture_base(info.internal)) < 0 || !xenos_fragment_key(s->env[0] >> 16, info.internal, &batch.key))
+    if ((tr = xenos_texture_check(&u->info, &top)) != XT_OK) return refuseChecked(r, tr, XR_LW_CHECK, unit->id, &u->info);
+    xenos_texture_memo_start_cached(&u->memo, &u->info, unit->unitBias, &r->textureCache, &top);
+    if ((b = xenos_texture_base(u->info.internal)) < 0 || !xenos_fragment_key(s->env[0] >> 16, u->info.internal, &batch.key))
       return refuseTexture(r, XT_FORMAT);
-    textureBase = (XenosTextureBase)b;
+    u->textureBase = (XenosTextureBase)b;
     batch.textured = 1;
     memcpy(batch.env, unit->envColor, sizeof batch.env);
     if (two) {                                 /* r38: unit 1, GL_TEXTURE_2D only, its environment after unit 0's */
       XenosFragmentKey k1;
       uint32_t top1;
       if (unit->container1 == NULL) return refuseTexture(r, XT_TARGET);
-      xenos_texture_read(unit->container1, &info1);
-      if ((tr = xenos_texture_check(&info1, &top1)) != XT_OK) return refuseChecked(r, tr, XR_LW_CHECK1, unit->id1, &info1);
-      xenos_texture_memo_start_cached(&memo1, &info1, unit->unitBias1, &r->textureCache, &top1);
-      if ((b = xenos_texture_base(info1.internal)) < 0 || !xenos_fragment_key(s->env1 >> 16, info1.internal, &k1))
+      xenos_texture_read(unit->container1, &u->info1);
+      if ((tr = xenos_texture_check(&u->info1, &top1)) != XT_OK) return refuseChecked(r, tr, XR_LW_CHECK1, unit->id1, &u->info1);
+      xenos_texture_memo_start_cached(&u->memo1, &u->info1, unit->unitBias1, &r->textureCache, &top1);
+      if ((b = xenos_texture_base(u->info1.internal)) < 0 || !xenos_fragment_key(s->env1 >> 16, u->info1.internal, &k1))
         return refuseTexture(r, XT_FORMAT);
-      textureBase1 = (XenosTextureBase)b;
+      u->textureBase1 = (XenosTextureBase)b;
       batch.key.mode1 = k1.mode;
       batch.key.base1 = k1.base;
       if (!xenos_fragment_known(batch.key)) return refuseTexture(r, XT_FORMAT);
       memcpy(batch.env1, unit->envColor1, sizeof batch.env1);
     }
+    /* r46s: the drawing's table entries, found once: info and the memo's chain choice do not change in the drawing, so chainEntry
+       and textureEntry (for one level) give the same entry for every later triangle; r57a: and, as the frame's table only grows
+       until the next xenos_raster_begin, for every later drawing with the same textures */
+    u->chainKept = u->chainKept1 = u->levelKept = u->levelKept1 = -1;
+    u->levelKeptAt = u->levelKeptAt1 = 0;
+    u->scaleS = scaleS;
+    u->scaleT = scaleT;
+    u->key = batch.key;
+    u->raster = r;
+    u->begins = r->begins;
+    u->ready = 1;
   }
   XR_STAGE(1);
   for (i = 0; i < count; i++) {
@@ -793,16 +816,16 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
       int entry;
       /* gpulod (decision 61): a mipmapped texture the GPU's chain can take is drawn with it, whatever GL's level per pixel
          would be; no level is chosen on the CPU and decision 41's band is not counted. Others as before. */
-      const int lodGpu = xenos_raster_lod_gpu && !rectangle && xenos_texture_memo_choose_chain(&memo, &batch.choice) == XT_OK;
-      tr = lodGpu ? XT_OK : xenos_texture_memo_choose_w(&memo, xs, ys, ss, ts, rws, &batch.choice);
-      if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu && !rectangle) tr = xenos_texture_memo_choose_chain(&memo, &batch.choice);
-      if (tr != XT_OK) return refuseChecked(r, tr, XR_LW_CHOOSE, unit->id, &info);
+      const int lodGpu = xenos_raster_lod_gpu && !rectangle && xenos_texture_memo_choose_chain(&u->memo, &batch.choice) == XT_OK;
+      tr = lodGpu ? XT_OK : xenos_texture_memo_choose_w(&u->memo, xs, ys, ss, ts, rws, &batch.choice);
+      if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu && !rectangle) tr = xenos_texture_memo_choose_chain(&u->memo, &batch.choice);
+      if (tr != XT_OK) return refuseChecked(r, tr, XR_LW_CHOOSE, unit->id, &u->info);
       if (batch.choice.chain) {                /* r39: the GPU chooses the level per pixel */
-        if (chainKept < 0) chainKept = chainEntry(r, unit->id, &info, &batch.choice, textureBase);
-        if ((entry = chainKept) < 0) return refuseLevels(r, XR_LW_CHAIN, r->levelsEntryWhy, unit->id, &info, batch.choice.level);
+        if (u->chainKept < 0) u->chainKept = chainEntry(r, unit->id, &u->info, &batch.choice, u->textureBase);
+        if ((entry = u->chainKept) < 0) return refuseLevels(r, XR_LW_CHAIN, r->levelsEntryWhy, unit->id, &u->info, batch.choice.level);
         if (!lodGpu) {                         /* r41: decision 41's band, counted */
           double area;
-          const double share = xenos_texture_memo_band_share(&memo, &batch.choice, xs, ys, ss, ts, rws, 0.05, &area);
+          const double share = xenos_texture_memo_band_share(&u->memo, &batch.choice, xs, ys, ss, ts, rws, 0.05, &area);
           r->chainArea += area;
           r->bandArea += share * area;
         }
@@ -813,49 +836,49 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
         /* A1b (queue 81, scene 2): on an exact texel boundary GL's NEAREST takes floor(u), the GPU the texel before it; a
            shift of the coordinates by a small part of a texel of the chosen level moves those samples over (the caller's
            setting, 0: none) */
-        const XenosTextureLevel *lv = &info.level[batch.choice.level];
+        const XenosTextureLevel *lv = &u->info.level[batch.choice.level];
         uint32_t j2;
         for (j2 = 0; j2 < 3 && lv->width && lv->height; j2++) {
           r->vertex[r->vertices + t * 3 + j2].s += (float)(xenos_raster_nearest_offset / lv->width);
           r->vertex[r->vertices + t * 3 + j2].t += (float)(xenos_raster_nearest_offset / lv->height);
         }
       }
-      if (levelKept < 0 || levelKeptAt != batch.choice.level) {
-        levelKept = textureEntry(r, unit->id, &info, batch.choice.level, textureBase);
-        levelKeptAt = batch.choice.level;
+      if (u->levelKept < 0 || u->levelKeptAt != batch.choice.level) {
+        u->levelKept = textureEntry(r, unit->id, &u->info, batch.choice.level, u->textureBase);
+        u->levelKeptAt = batch.choice.level;
       }
-      if ((entry = levelKept) < 0) return refuseLevels(r, XR_LW_LEVEL, r->levelsEntryWhy, unit->id, &info, batch.choice.level);
+      if ((entry = u->levelKept) < 0) return refuseLevels(r, XR_LW_LEVEL, r->levelsEntryWhy, unit->id, &u->info, batch.choice.level);
       batch.texture = (uint32_t)entry;
       batch.key.trilinear = batch.choice.fraction > 0;
-      if (batch.key.trilinear && (entry = textureEntry(r, unit->id, &info, batch.choice.level2, textureBase)) < 0)
-        return refuseLevels(r, XR_LW_LEVEL2, r->levelsEntryWhy, unit->id, &info, batch.choice.level2);
+      if (batch.key.trilinear && (entry = textureEntry(r, unit->id, &u->info, batch.choice.level2, u->textureBase)) < 0)
+        return refuseLevels(r, XR_LW_LEVEL2, r->levelsEntryWhy, unit->id, &u->info, batch.choice.level2);
       batch.texture2 = (uint32_t)entry;
       batch.choice.lambda = 0;                 /* not part of the binding */
       }
       if (two) {                               /* r38: unit 1's level and filter from its own coordinates; no trilinear */
         const float s1s[3] = {o[0].s1, o[1].s1, o[2].s1}, t1s[3] = {o[0].t1, o[1].t1, o[2].t1};
-        const int lodGpu1 = xenos_raster_lod_gpu && xenos_texture_memo_choose_chain(&memo1, &batch.choice1) == XT_OK;
-        tr = lodGpu1 ? XT_OK : xenos_texture_memo_choose_w(&memo1, xs, ys, s1s, t1s, rws, &batch.choice1);
-        if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu) tr = xenos_texture_memo_choose_chain(&memo1, &batch.choice1);
-        if (tr != XT_OK) return refuseChecked(r, tr, XR_LW_CHOOSE1, unit->id1, &info1);
+        const int lodGpu1 = xenos_raster_lod_gpu && xenos_texture_memo_choose_chain(&u->memo1, &batch.choice1) == XT_OK;
+        tr = lodGpu1 ? XT_OK : xenos_texture_memo_choose_w(&u->memo1, xs, ys, s1s, t1s, rws, &batch.choice1);
+        if (tr == XT_PERSPECTIVE && xenos_raster_mip_gpu) tr = xenos_texture_memo_choose_chain(&u->memo1, &batch.choice1);
+        if (tr != XT_OK) return refuseChecked(r, tr, XR_LW_CHOOSE1, unit->id1, &u->info1);
         if (batch.key.trilinear || batch.choice1.fraction > 0) return refuseTexture(r, XT_TRILINEAR);
         if (batch.choice1.chain && !lodGpu1) { /* r41 */
           double area;
-          const double share = xenos_texture_memo_band_share(&memo1, &batch.choice1, xs, ys, s1s, t1s, rws, 0.05, &area);
+          const double share = xenos_texture_memo_band_share(&u->memo1, &batch.choice1, xs, ys, s1s, t1s, rws, 0.05, &area);
           r->chainArea += area;
           r->bandArea += share * area;
         }
         if (batch.choice1.chain) {
-          if (chainKept1 < 0) chainKept1 = chainEntry(r, unit->id1, &info1, &batch.choice1, textureBase1);
-          entry = chainKept1;
+          if (u->chainKept1 < 0) u->chainKept1 = chainEntry(r, unit->id1, &u->info1, &batch.choice1, u->textureBase1);
+          entry = u->chainKept1;
         } else {
-          if (levelKept1 < 0 || levelKeptAt1 != batch.choice1.level) {
-            levelKept1 = textureEntry(r, unit->id1, &info1, batch.choice1.level, textureBase1);
-            levelKeptAt1 = batch.choice1.level;
+          if (u->levelKept1 < 0 || u->levelKeptAt1 != batch.choice1.level) {
+            u->levelKept1 = textureEntry(r, unit->id1, &u->info1, batch.choice1.level, u->textureBase1);
+            u->levelKeptAt1 = batch.choice1.level;
           }
-          entry = levelKept1;
+          entry = u->levelKept1;
         }
-        if (entry < 0) return refuseLevels(r, XR_LW_UNIT1, r->levelsEntryWhy, unit->id1, &info1, batch.choice1.level);
+        if (entry < 0) return refuseLevels(r, XR_LW_UNIT1, r->levelsEntryWhy, unit->id1, &u->info1, batch.choice1.level);
         batch.texture1 = (uint32_t)entry;
         batch.choice1.lambda = 0;
       }
