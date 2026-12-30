@@ -37,7 +37,7 @@ BUNDLE="/Applications/Quake 3/Quake3.app"; PROG="$BUNDLE/Contents/MacOS/Quake3";
 # Q3_EXTRA: more of the game's own settings (e.g. "+set com_speeds 1": a line per frame with its times, queue 127)
 # Q3_AFTER (r50c, the lead's decision 72): seconds waited after the timedemo's result line before the picture and the quit
 # (default 3); without +set nextdemo quit the game is at its menu then
-AFTER=${Q3_AFTER:-3}; case $AFTER in [3-9]|[1-9][0-9]) ;; *) echo "q3: Q3_AFTER 3 to 99"; exit 2;; esac
+AFTER=${Q3_AFTER:-3}; case $AFTER in [3-9]|[1-9][0-9]|1[0-9][0-9]|2[0-3][0-9]|240) ;; *) echo "q3: Q3_AFTER 3 to 240"; exit 2;; esac   # 240 since row 271 (the menu and a second demo)
 EXTRA=${Q3_EXTRA:-}; case $EXTRA in *[!A-Za-z0-9_+.\ -]*) echo "q3: Q3_EXTRA: letters, digits, _ + . - and spaces"; exit 2;; esac
 ARGS="+set r_fullscreen 0 +set r_allowSoftwareGL 1 +set r_mode 3 +set r_smp 0 $EXTRA $GAME"
 # q3-linebuf.c (built on the G5, LINEBUF and LINEBUF_MD5): stdout line-buffered, so the console lines survive the kill (the
@@ -49,6 +49,19 @@ SWAP=${Q3_SWAP:-}; SWAP_MD5=${Q3_SWAP_MD5:-}; [ -n "$SWAP" ] && [ -z "$SWAP_MD5"
 # Q3_FLUSH / Q3_FLUSH_MD5 (queue 131): q3-flush.c, a CGLFlushDrawable that makes the context current and calls glFinish first,
 # loaded with DYLD_FORCE_FLAT_NAMESPACE=1
 FLUSH=${Q3_FLUSH:-}; FLUSH_MD5=${Q3_FLUSH_MD5:-}; [ -n "$FLUSH" ] && [ -z "$FLUSH_MD5" ] && { echo "q3: Q3_FLUSH needs Q3_FLUSH_MD5"; exit 2; }
+# Q3_NATIVE="cgame" or "cgame qagame" (2026-12-29, docs/gpu-q3-native-modules-plan.md): the native modules built by
+# tools/gpu/q3-native-build.sh, copied from the G5 (Q3_NATIVE_DIR, default gpu's q3native/out; each checked by
+# Q3_NATIVE_CGAME_MD5 / Q3_NATIVE_QAGAME_MD5) into /tmp/q3/native/<m>.bundle/Contents/MacOS/<m>, and the wrapper starts the
+# game from that folder (cd), where the game's Sys_LoadDll looks first. Nothing in the game's folder changes; /tmp/q3/native
+# is removed before every run and after the game. Every run (native or not) counts the game folder's files and the md5 of
+# their listing (path, size, change time) before and after.
+NATIVE=${Q3_NATIVE:-}; NATIVE_DIR=${Q3_NATIVE_DIR:-osx360-build/gpu/q3native/out}; CDL=
+case $NATIVE in "") ;; cgame|"cgame qagame") CDL='cd /tmp/q3/native || exit 1\n';; *) echo "q3: Q3_NATIVE cgame or \"cgame qagame\""; exit 2;; esac
+for m in $NATIVE; do
+  eval "nm5=\${Q3_NATIVE_$(echo $m | tr a-z A-Z)_MD5:-}"
+  case $nm5 in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) [ ${#nm5} = 32 ] || { echo "q3: Q3_NATIVE_$(echo $m | tr a-z A-Z)_MD5"; exit 2; };; *) echo "q3: Q3_NATIVE needs Q3_NATIVE_$(echo $m | tr a-z A-Z)_MD5"; exit 2;; esac
+done
+GAMEDIR="/Applications/Quake 3"
 LIBS=/tmp/q3/linebuf.dylib; [ -n "$SWAP" ] && LIBS="$LIBS:/tmp/q3/swap-finish.dylib"; [ -n "$FLUSH" ] && LIBS="$LIBS:/tmp/q3/q3-flush.dylib"
 ENV="DYLD_INSERT_LIBRARIES=$LIBS"; [ -n "$SWAP" ] && ENV="$ENV SWAP_FINISH_COUNT=/tmp/q3/swaps.txt SWAP_FINISH_REDRAW_MS=0 SWAP_FINISH_KEEP=${Q3_SWAP_KEEP:-0}"
 [ -n "$FLUSH" ] && ENV="$ENV DYLD_FORCE_FLAT_NAMESPACE=1 Q3_FLUSH_COUNT=/tmp/q3/flushes.txt"
@@ -80,10 +93,19 @@ mkdir -p "$out"
 [ $DRY = 1 ] || { ss=$(timeout 60 ssh $S -n xbox 'ps -axco command | grep -c "^ScreenSaverEngine$"'); echo "screen saver before: ${ss:-no answer}" | tee -a "$out/steps.txt"; [ "${ss:-1}" = 0 ] || { echo "the screen saver runs (or no answer); nothing done"; exit 1; }; }
 [ $DRY = 1 ] || timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} /^Pageins/ {pi=$2} /^Pageouts/ {po=$2} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB) pageins %s pageouts %s\n", f, i, w, pi, po}' | tr -d . | sed "s/^/before: /" | tee -a "$out/steps.txt"
 say "1) stage /tmp/q3 (wrapper$( [ -n "$APP" ] && echo ', renderer folder'))"
-xbox "ps -axco command | grep -qx Quake3 && { echo 'Quake3 already runs'; exit 1; }; [ -x /tmp/q3/pfcheck ] && /tmp/q3/pfcheck | grep -q '^context made' || { echo 'pfcheck: the windowed pixel format or context is missing'; exit 1; }; cd /tmp/q3 && rm -rf Q3Run.app f-app && mkdir -p Q3Run.app/Contents/MacOS && printf '#!/bin/sh\\n$PRE \"$PROG\" $ARGS > /tmp/q3/console.txt 2>&1\\n' > Q3Run.app/Contents/MacOS/Q3Run && chmod 755 Q3Run.app/Contents/MacOS/Q3Run && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>Q3Run</string><key>CFBundleIdentifier</key><string>org.osx360.q3run.$MODE</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > Q3Run.app/Contents/Info.plist && cat Q3Run.app/Contents/MacOS/Q3Run && echo staged" | tee -a "$out/steps.txt" | grep -q -e '^staged' -e '^DRY' || { echo "q3: staging"; exit 1; }
+xbox "ps -axco command | grep -qx Quake3 && { echo 'Quake3 already runs'; exit 1; }; [ -x /tmp/q3/pfcheck ] && /tmp/q3/pfcheck | grep -q '^context made' || { echo 'pfcheck: the windowed pixel format or context is missing'; exit 1; }; cd /tmp/q3 && rm -rf Q3Run.app f-app native && mkdir -p Q3Run.app/Contents/MacOS && printf '#!/bin/sh\\n$CDL$PRE \"$PROG\" $ARGS > /tmp/q3/console.txt 2>&1\\n' > Q3Run.app/Contents/MacOS/Q3Run && chmod 755 Q3Run.app/Contents/MacOS/Q3Run && printf '<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n<plist version=\\\"1.0\\\"><dict><key>CFBundleExecutable</key><string>Q3Run</string><key>CFBundleIdentifier</key><string>org.osx360.q3run.$MODE</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n' > Q3Run.app/Contents/Info.plist && cat Q3Run.app/Contents/MacOS/Q3Run && echo staged" | tee -a "$out/steps.txt" | grep -q -e '^staged' -e '^DRY' || { echo "q3: staging"; exit 1; }
 if [ $DRY = 1 ]; then echo "DRY copy g5:$LINEBUF to xbox:/tmp/q3/linebuf.dylib ($LINEBUF_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $LINEBUF" | timeout 60 ssh $S xbox "cat > /tmp/q3/linebuf.dylib && [ \$(md5 -q /tmp/q3/linebuf.dylib) = $LINEBUF_MD5 ]") || { echo "q3: linebuf copy"; exit 1; }
 fi
+for m in $NATIVE; do
+  eval "nm5=\$Q3_NATIVE_$(echo $m | tr a-z A-Z)_MD5"; f=/tmp/q3/native/$m.bundle/Contents/MacOS/$m
+  if [ $DRY = 1 ]; then echo "DRY copy g5:$NATIVE_DIR/$m.bundle/Contents/MacOS/$m to xbox:$f ($nm5)"; else
+    (set -o pipefail; timeout 60 ssh $S -n g5 "cat $NATIVE_DIR/$m.bundle/Contents/MacOS/$m" | timeout 60 ssh $S xbox "mkdir -p /tmp/q3/native/$m.bundle/Contents/MacOS && cat > $f && [ \$(md5 -q $f) = $nm5 ]") || { echo "q3: native $m copy"; exit 1; }
+    echo "native $m staged: $nm5" | tee -a "$out/steps.txt"
+  fi
+done
+gamelist() { xbox "cd \"$GAMEDIR\" && echo \"game folder $1: \$(find . -type f | wc -l | tr -d ' ') files, listing \$(find . -type f -print0 | xargs -0 stat -f '%N %z %c' | sort | md5)\""; }
+gamelist before | tee -a "$out/steps.txt"
 if [ -n "$SWAP" ]; then if [ $DRY = 1 ]; then echo "DRY copy g5:$SWAP to xbox:/tmp/q3/swap-finish.dylib ($SWAP_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $SWAP" | timeout 60 ssh $S xbox "rm -f /tmp/q3/swaps.txt; cat > /tmp/q3/swap-finish.dylib && [ \$(md5 -q /tmp/q3/swap-finish.dylib) = $SWAP_MD5 ]") || { echo "q3: swap helper copy"; exit 1; }
 fi; fi
@@ -100,6 +122,8 @@ if [ -n "$APP" ]; then
 fi
 say "2) Quake 3 ($MODE) for $SEC s"
 xbox "ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort > /tmp/q3/before.txt; open /tmp/q3/Q3Run.app; t=0; while [ \$t -lt $SEC ]; do sleep 5; t=\$((t + 5)); grep -q 'frames, .* seconds' /tmp/q3/console.txt 2>/dev/null && { sleep $AFTER; break; }; $USERWAIT $PLAYWAIT done; echo \"waited \$t s\"; screencapture -x /tmp/q3/shot-$MODE.png; ps -axco pid,command | awk '\$2 == \"Quake3\" {print \$1}' > /tmp/q3/pid; echo \"pid \$(cat /tmp/q3/pid)\"; if [ -s /tmp/q3/pid ]; then [ $ROOT = 1 ] || osascript -e 'tell application \"$BUNDLE\" to quit' >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do ps -p \$(cat /tmp/q3/pid) >/dev/null || break; sleep 1; done; ps -p \$(cat /tmp/q3/pid) >/dev/null && { echo 'quit did not end it: kill'; $KILL \$(cat /tmp/q3/pid); sleep 2; }; fi; ps -axco command | grep -cx Quake3 | sed 's/^/still running: /'; [ -f /tmp/q3/swaps.txt ] && echo \"swap helper: \$(cat /tmp/q3/swaps.txt)\"; [ -f /tmp/q3/flushes.txt ] && echo \"flush helper: \$(cat /tmp/q3/flushes.txt)\"; ls /var/tmp/xenos-gld.*.log 2>/dev/null | sort | comm -13 /tmp/q3/before.txt - > /tmp/q3/logs.txt; cat /tmp/q3/logs.txt" | tee -a "$out/steps.txt"
+gamelist after | tee -a "$out/steps.txt"
+xbox "rm -rf /tmp/q3/native; ls -d /tmp/q3/native 2>&1 | grep -c 'No such' | sed 's/^/native folder absent: /'" | tee -a "$out/steps.txt"
 [ -n "$APP" ] && xbox "sudo rm -f $CONF; ls $CONF 2>&1 | grep -c 'No such' | sed 's/^/conf absent: /'" | tee -a "$out/steps.txt"
 if [ $DRY = 0 ]; then
   timeout 60 ssh $S -n xbox "cat /tmp/q3/shot-$MODE.png" > "$out/shot-$MODE.png"
@@ -108,5 +132,5 @@ if [ $DRY = 0 ]; then
   say "3) results"
   timeout 60 ssh $S -n xbox "vm_stat" | awk '/Pages free/ {f=$3} /Pages inactive/ {i=$3} /Pages wired/ {w=$4} /^Pageins/ {pi=$2} /^Pageouts/ {po=$2} END {printf "vm_stat free %s inactive %s wired %s (pages of 4 KiB) pageins %s pageouts %s\n", f, i, w, pi, po}' | tr -d . | tee -a "$out/steps.txt"; [ $DRY = 1 ] || timeout 60 ssh $S -n xbox 'ps -axco command | grep -c "^ScreenSaverEngine$"' | sed "s/^/screen saver after: /" | tee -a "$out/steps.txt"
   [ -n "$APP" ] && { grep -a -m1 -E ' app (on|off) ' "$out/gld-$MODE.log"; echo "app apple frames $(grep -a -c ' app apple frame ' "$out/gld-$MODE.log"), GPU frames $(grep -a -c ' app frame ' "$out/gld-$MODE.log")"; } | tee -a "$out/steps.txt"
-  { grep -a -E 'Q3 1\.|GL_RENDERER|GL_VENDOR|PIXELFORMAT|pixel format|Could not|Error|frames, .* seconds' "$out/console-$MODE.txt" | head -20; } | tee -a "$out/steps.txt"
+  { grep -a -E 'Loading dll file|Loading .*\.bundle|Error loading dll|Failed to load dll|Loading vm file|Q3 1\.|GL_RENDERER|GL_VENDOR|PIXELFORMAT|pixel format|Could not|Error|frames, .* seconds' "$out/console-$MODE.txt" | head -30; } | tee -a "$out/steps.txt"
 fi
