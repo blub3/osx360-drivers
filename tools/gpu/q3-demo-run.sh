@@ -36,6 +36,9 @@ GS=${Q3_DEMO_GPU_SAMPLE:-0}; case $GS in 0|1) ;; *) echo "Q3_DEMO_GPU_SAMPLE 0 o
 # the result copied here as sample.txt and /tmp/qp removed. sample stops the game briefly at each sample, so the round's own
 # speed numbers do not count; the stacks say where the game thread's time goes.
 PROF=${Q3_DEMO_PROFILE:-0}; case $PROF in 0|[2-5][0-9]|60) ;; *) echo "Q3_DEMO_PROFILE 0 or 20 to 60"; exit 2;; esac
+# Q3_DEMO_PROFILE_FROM=attach (2026-12-29, after row 273): the N s count from the kernel's "full screen test attached" line
+# (q3-profile.sh's second word); its time is printed as "seen". Default start: from Quake3's pid, as before.
+PFROM=${Q3_DEMO_PROFILE_FROM:-start}; case $PFROM in start|attach) ;; *) echo "Q3_DEMO_PROFILE_FROM start or attach"; exit 2;; esac
 XG=osx360-build/gpusys/r64t2/xenos-gpu; XGMD5=6ac90631268025295f352e4197119b67
 FP=osx360-build/gpusys/fo11/tools/fs-props; FPMD5=00463bb14df774d866d32faa9da6d800
 [ $DRY = 1 ] || "$top/coordination/xbox/desk.sh" status | grep -q '^ *thread=gpu$' || { echo "the desk is not held by gpu; nothing done"; exit 1; }
@@ -48,6 +51,10 @@ CFG='$HOME/Library/Application Support/Quake3/baseq3/q3config.cfg'
 CONF="depth gpu;rows top;enter 2;textures on;zscale 1073741824;homogeneous on;background last;mipmaps gpu;border gpu;programs shared;constants keep;uploads once;convert tile;copy block;cache 32;margin 8;copiers 3;submit kernel;count on;lod gpu;present thread;raster pair;begin draw;depth part;hide window;fullscreen 30;capture 20;capture 50;capture 80"
 # the menu row: a fourth picture at frame 1400 (the demo ends near frame 1300; the menu draws about 4 frames a second)
 if [ "$MENU" != 0 ]; then CONF="$CONF;capture 1400"; fi
+# Q3_DEMO_ENTER=1 (2026-12-29, decision 128 (3), replacing row 283's play): the conf's `enter 1` in place of `enter 2`, as
+# q3-play-install.sh's ENTER word: the frames Apple draws after a refusal before the GPU's next try
+case ${Q3_DEMO_ENTER:-2} in 2) ;; 1) CONF=$(echo "$CONF" | sed 's/;enter 2;/;enter 1;/'); case $CONF in *";enter 1;"*) ;; *) echo "Q3_DEMO_ENTER: no enter 2 in the conf"; exit 2;; esac;;
+  *) echo "Q3_DEMO_ENTER 1 or 2"; exit 2;; esac
 # Q3_DEMO_CAPTURE=N (2026-12-28, after row 251 (a): its picture 50 was a dropped frame): a fourth picture at frame N (1 to
 # 9999), e.g. the first frame drawn after an attach on dropped frames; not with the menu's capture (the GLD takes four)
 case ${Q3_DEMO_CAPTURE:-} in "") ;; [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
@@ -107,14 +114,27 @@ fi
 # the demo again, all on the command line; no `nextdemo quit` (the game stays in its menu after the second demo and is
 # ended as in Q3_DEMO_MENU: the quit, then a kill of its pid). The first demo attaches, the menu after it lets the
 # watchdog end the attach (row 265), and the second demo's GPU frames must attach again. The pictures are the first
-# demo's. 1300 to 2000.
+# demo's. 1300 to 4000.
 TW=${Q3_DEMO_TWICE:-0}; case $TW in *[!0-9]*) echo "Q3_DEMO_TWICE: a number"; exit 2;; esac
 if [ "$TW" != 0 ]; then
   [ "$MENU" = 0 ] && [ -z "$MAP" ] && [ "$WAITF" = 0 ] || { echo "Q3_DEMO_TWICE not with Q3_DEMO_MENU, Q3_DEMO_MAP or Q3_DEMO_WAIT"; exit 2; }
-  [ "$TW" -ge 1300 ] && [ "$TW" -le 2000 ] || { echo "Q3_DEMO_TWICE 1300 to 2000"; exit 2; }
-  MODE=menu; AFTER=90; EXTRA="${EXTRA#+set nextdemo quit} +set timedemo 1 +demo four +wait $TW +demo four"
+  [ "$TW" -ge 1300 ] && [ "$TW" -le 4000 ] || { echo "Q3_DEMO_TWICE 1300 to 4000"; exit 2; }
+  # After row 267 (decision 112): the game's `wait` counts about two a frame (1,380 ran out near the first demo's frame
+  # 658), so the first demo's load and 1,260 frames take about 2,600. Q3_DEMO_TWICE_QUIT=1 sets `nextdemo quit` just
+  # before the second demo, so the game ends by its own quit after it (in the menu the quit by Apple Event does not end
+  # it: queue 125, row 267); Q3_DEMO_TWICE_AFTER=N (60 to 240, default 90) is the wait after the first result line,
+  # which must hold the menu, the second demo and the quit.
+  TQ=${Q3_DEMO_TWICE_QUIT:-0}; TA=${Q3_DEMO_TWICE_AFTER:-90}
+  case $TQ in 0) NQ=;; 1) NQ=" +set nextdemo quit";; *) echo "Q3_DEMO_TWICE_QUIT 0 or 1"; exit 2;; esac
+  case $TA in *[!0-9]*|"") echo "Q3_DEMO_TWICE_AFTER: a number"; exit 2;; esac
+  [ "$TA" -ge 60 ] && [ "$TA" -le 240 ] || { echo "Q3_DEMO_TWICE_AFTER 60 to 240 (q3.sh's Q3_AFTER limit)"; exit 2; }
+  MODE=menu; AFTER=$TA; EXTRA="${EXTRA#+set nextdemo quit} +set timedemo 1 +demo four +wait $TW$NQ +demo four"
 fi
 case ${Q3_DEMO_PRIMITIVES:-} in "") ;; [0-3]) EXTRA="$EXTRA +set r_primitives $Q3_DEMO_PRIMITIVES";; *) echo "Q3_DEMO_PRIMITIVES 0 to 3"; exit 2;; esac
+# Q3_DEMO_PURE=0 (2026-12-29, the lead's map 3 of the owner's four): the game's `+set sv_pure 0`, so a local map's client may
+# load the native cgame (id's cl_cgame.c: a client connected to a pure server loads only qvms; sv_init.c registers sv_pure
+# "1", CVAR_SYSTEMINFO, not archived, so the settings file does not keep it). Read from the GPL source, not the Mac binary.
+case ${Q3_DEMO_PURE:-} in "") ;; 0) EXTRA="$EXTRA +set sv_pure 0";; *) echo "Q3_DEMO_PURE 0 or unset"; exit 2;; esac
 # Q3_MENU_OWNER (as in q3-menu-check.sh): an attended run. The owner watches and says what the menu looked like; the
 # owner's words and their time go here (logged); the idle condition is not asked, and the start is announced, then 5 s.
 OWNER=${Q3_MENU_OWNER:-}
@@ -135,6 +155,13 @@ fi
 fi
 log "2) helpers, the settings file's copy"
 xbox "mkdir -p /tmp/q3 /tmp/sw && ps -axco command | grep -qx Quake3 && { echo 'Quake3 runs: stopped'; exit 1; }; [ -f \"$CFG\" ] && cp -p \"$CFG\" /tmp/q3/q3config.before && md5 -q /tmp/q3/q3config.before | sed 's/^/q3config before: /'" | tee -a "$out/check.txt"
+# 2026-12-29 (decision 133 (3)): the copy above lived only in /tmp/q3, and a restart empties /tmp: after the silence of
+# 15:23 (row 309's map 4) the owner's file could not be put back. So a second copy goes to a durable folder of the login
+# user's, outside the game's folder, under a dated name, and is checked there against the live file before anything else;
+# without it the run stops here. The put-back below still uses /tmp's copy; the durable copies stay as the record.
+dur=$(xbox "D=\"\$HOME/Library/Application Support/OSX360/q3config-saves\"; mkdir -p \"\$D\" && n=\"\$D/q3config.cfg.before-\$(date +%Y%m%d-%H%M%S)\" && cp -p \"$CFG\" \"\$n\" && sync && a=\$(md5 -q \"$CFG\") && b=\$(md5 -q \"\$n\") && [ \"\$a\" = \"\$b\" ] && echo \"q3config durable copy: \${n##*/} \$b\"")
+echo "$dur" | tee -a "$out/check.txt"
+[ $DRY = 1 ] || echo "$dur" | grep -q '^q3config durable copy: q3config.cfg.before-[0-9-]* [0-9a-f]\{32\}$' || { log "the durable copy of q3config failed: nothing staged, stopped"; xbox "rm -rf /tmp/q3/q3config.before /tmp/sw"; exit 1; }
 copy osx360-build/gpu/q3/pfcheck /tmp/q3/pfcheck befef6fa79614b20d23cb8da67d76c95
 copy osx360-build/gpu/wake/saver-wake /tmp/sw/saver-wake 310a660e6e441394530be4fbfd6ec07c
 log "2b) the pixel-format check with this GLD in a renderer folder of its own (nothing else staged before it)"
@@ -179,21 +206,25 @@ if [ $GS = 1 ]; then
   xbox "cd /tmp/gs && (nohup sh sample.sh > /dev/null 2>&1 < /dev/null &); sleep 2; echo sampler pid \$(cat pid 2>/dev/null), samples \$(wc -l < samples.txt 2>/dev/null)" | tee -a "$out/check.txt"
 fi
 if [ $PROF != 0 ]; then
-  log "3c) the sample watcher (q3-profile.sh): Quake3's pid, then $PROF s, then sample 10 s at 10 ms"
+  log "3c) the sample watcher (q3-profile.sh): Quake3's pid$( [ $PFROM = attach ] && echo ", the kernel's attach line"), then $PROF s, then sample 10 s at 10 ms"
   PMD5=$(md5sum "$here/q3-profile.sh" | cut -c1-32)
   xbox "sudo rm -rf /tmp/qp; mkdir -p /tmp/qp && echo qp folder" | tee -a "$out/check.txt"
   if [ $DRY = 1 ]; then echo "DRY copy q3-profile.sh to xbox:/tmp/qp/profile.sh ($PMD5)"; else
     (set -o pipefail; timeout 60 ssh $S xbox "cat > /tmp/qp/profile.sh && chmod 755 /tmp/qp/profile.sh && [ \$(md5 -q /tmp/qp/profile.sh) = $PMD5 ]") < "$here/q3-profile.sh" || { log "the watcher's copy failed or its md5 differs: stopped"; xbox "sudo rm -rf /tmp/qp"; exit 1; }
   fi
-  xbox "cd /tmp/qp && (nohup sh profile.sh $PROF > /dev/null 2>&1 < /dev/null &); sleep 1; echo watcher started" | tee -a "$out/check.txt"
+  xbox "cd /tmp/qp && (nohup sh profile.sh $PROF $PFROM > /dev/null 2>&1 < /dev/null &); sleep 1; echo watcher started" | tee -a "$out/check.txt"
 fi
 log "4) q3.sh timedemo for at most $SEC s (started windowed; the GLD puts it on the whole screen)"
 [ -n "$OWNER" ] && { log "ANNOUNCED: Quake 3's demo starts in 5 s, on the whole screen; please touch nothing until it has quit"; [ $DRY = 1 ] || sleep 5; }
 if [ $DRY = 1 ]; then echo "DRY q3.sh Q3_MODE=$MODE Q3_EXTRA=$EXTRA Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_CONF=$CONF" | cut -c1-240
+  # since row 271 (its first try was void by q3.sh's own Q3_AFTER check, which this dry run never reached): q3.sh's dry
+  # mode runs here too (it makes no ssh call and writes no file), so its checks count in every dry run
+  qd=$(Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" --dry 2>&1) || { echo "$qd" | tail -1; echo "q3.sh's dry run refused: stopped"; exit 2; }
+  echo "q3.sh's dry run: accepted"
 else Q3_ROOT=0 Q3_MODE=$MODE Q3_EXTRA="$EXTRA" Q3_AFTER=$AFTER Q3_SECONDS=$SEC Q3_OUT=$OUT Q3_APP=$APP Q3_APP_MD5=$APP_MD5 Q3_CONF="$CONF" "$here/q3.sh" 2>&1 | tee -a "$out/check.txt"; fi
 if [ $PROF != 0 ]; then
   log "4p) the sample copied here; /tmp/qp removed"
-  xbox "cd /tmp/qp; i=0; while [ \$i -lt 90 ]; do i=\$((i + 1)); [ \$(wc -l < at 2>/dev/null || echo 0) -ge 2 ] && break; grep -q Quake3 at 2>/dev/null && break; sleep 1; done; echo sample pid \$(cat pid 2>/dev/null), at \$(cat at 2>/dev/null | tr '\\n' ' '), lines \$(wc -l < sample.txt 2>/dev/null); tail -2 out 2>/dev/null" | tee -a "$out/check.txt"
+  xbox "cd /tmp/qp; i=0; while [ \$i -lt 90 ]; do i=\$((i + 1)); [ \$(wc -l < at 2>/dev/null || echo 0) -ge 2 ] && break; grep -q Quake3 at 2>/dev/null && break; sleep 1; done; echo sample pid \$(cat pid 2>/dev/null), seen \$(cat seen 2>/dev/null || echo -), at \$(cat at 2>/dev/null | tr '\\n' ' '), lines \$(wc -l < sample.txt 2>/dev/null); tail -2 out 2>/dev/null" | tee -a "$out/check.txt"
   if [ $DRY = 1 ]; then echo "DRY copy xbox:/tmp/qp/sample.txt"; : > "$out/sample.txt"; else timeout 60 ssh $S -n xbox "sudo cat /tmp/qp/sample.txt" > "$out/sample.txt"; fi
   xbox "sudo rm -rf /tmp/qp; ls -d /tmp/qp 2>&1 | grep -c 'No such' | sed 's/^/sample folder removed: /'" | tee -a "$out/check.txt"
 fi
