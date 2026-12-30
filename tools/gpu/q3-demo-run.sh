@@ -97,6 +97,12 @@ if [ "$WA" != 0 ] || [ "$WQ" != 0 ]; then
   [ "$WA" -ge 30 ] && [ "$WA" -le 3000 ] && [ "$WQ" -ge 100 ] && [ "$WQ" -le 20000 ] || { echo "Q3_DEMO_MAP_AFTER 30 to 3000, Q3_DEMO_MAP_QUIT 100 to 20000"; exit 2; }
   EXTRA="+wait $WA $EXTRA +wait $WQ +quit"
 fi
+# Q3_DEMO_KILLS=N (2026-12-30; the owner on row 321's hitch: "It was when I died and I respawned"): in a scripted map the
+# game's own `kill` N times (1 to 8), spread over Q3_DEMO_MAP_QUIT's wait, and `g_forcerespawn 2`, so the player comes back
+# after 2 s without a key. Needs Q3_DEMO_MAP and its wait. Command-line words only (id's code takes 32 of them; 27 here at most).
+KILLS=${Q3_DEMO_KILLS:-0}; case $KILLS in 0) ;; [1-8]) [ -n "$MAP" ] && [ "$WQ" != 0 ] || { echo "Q3_DEMO_KILLS needs Q3_DEMO_MAP and Q3_DEMO_MAP_QUIT"; exit 2; }
+  EXTRA=${EXTRA% +wait $WQ +quit}; EXTRA="+set g_forcerespawn 2 $EXTRA"; k=0; while [ $k -lt $KILLS ]; do EXTRA="$EXTRA +wait $((WQ / (KILLS + 1))) +kill"; k=$((k + 1)); done
+  EXTRA="$EXTRA +wait $((WQ / (KILLS + 1))) +quit";; *) echo "Q3_DEMO_KILLS 0 to 8"; exit 2;; esac
 # Q3_DEMO_BOTS=N (2026-12-30, after row 321: a play spends 28 ms between its frames, a scripted map 7): the game's own
 # `+set bot_minplayers N` (2 to 8), so it fills a scripted map with computer players up to N, one every few seconds. Only
 # with Q3_DEMO_MAP. A command-line word: no file of the game is changed (q3config is put back as always).
