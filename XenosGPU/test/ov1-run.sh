@@ -163,7 +163,9 @@ if [ "$WHAT" != start ]; then   # the log since the last look (3 s for syslogd t
   echo $now > logoff
   echo "since: rotated $rot, lines $(wc -l < since.txt | tr -d ' '), XenosGPU $(grep -c 'XenosGPU' since.txt), drain $(grep -c 'full screen test drain' since.txt), off $(grep -c 'full screen test off' since.txt), hang $(grep -c 'GPU hang' since.txt), stall $(grep -c 'stall after' since.txt), watchdog $(grep -c 'no present for [0-9]* ms (the watchdog' since.txt), refused $(grep -c 'refused a batch' since.txt)"
   echo "flip window lines: $(grep -c 'full screen test flip windows: [0-9]* flips' since.txt)"   # every 600 flips (0.0.6d16)
-  grep -E 'full screen test (drain|off|ends|attached)|GPU hang|stall after|no present for|refused a batch|flip' since.txt | grep XenosGPU | grep -v 'flip windows: [0-9]* flips' | head -12 | cut -c1-400 | sed 's/^.*kernel\[0\]: /since line: /'
+  grep -E 'full screen test (drain|off|ends|attached)|GPU hang|stall after|no present for|refused a batch|flip' since.txt | grep XenosGPU | grep -v 'flip windows: [0-9]* flips' | grep -v 'full screen test: [0-9]* flips (' | head -40 | cut -c1-400 | sed 's/^.*kernel\[0\]: /since line: /'
+  # the progress line every 600 flips: only the last (12-30: up to 9 in a session of 300 s pushed the drain line past head -12)
+  grep 'full screen test: [0-9]* flips (' since.txt | grep XenosGPU | tail -1 | cut -c1-400 | sed 's/^.*kernel\[0\]: /since line: /'
 fi
 vm_stat | awk '/Pages free/ {f = $3} /Pages inactive/ {i = $3} /Pages wired/ {w = $4} END {printf "vm: free %s inactive %s wired %s\n", f, i, w}' | tr -d .
 echo "LOOK END $WHAT $N"
