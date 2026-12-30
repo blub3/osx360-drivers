@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**09:01 (2026-12-30): rows 314 and 315 both PASSED: a panic now shows its text, on the desktop and over a full-screen program, and stops every processor** (entries below). Next: whether the two keys go into the default, and the merge of `platform/pb1-panic-buffer`, are the owner's and the lead's decisions. For later: the panic text loses its last few characters.
+
 **08:37 (2026-12-30): row 314 PASSED: with `XenonPanicBuffer` a panic on the desktop shows its text and stops every processor** (entry below). Next: row 315 on `pb3`, on the lead's line and the owner's own words. For later: the panic text loses its last few characters.
 
 **05:22 (2026-12-30): the one look and Tiger's checks are done, both as wanted** (entry below). Rows 314 (`pb2`) and 315 (`pb3`) wait for the sitting: the lead stages, the owner's own words for each start and each panic. Nothing of mine is on the Xbox but the older folders; nothing is loaded.
@@ -744,6 +746,23 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-30: row 315, `pb3`: ONE deliberate panic under a full-screen program: PASS (XenonPlatform 0.0.5d34 with `XenonPanicBuffer` and `XenonPanicScreenFront`; the boot of 08:39:56; records in `session-baseline/2026-12-30-pb2/`)
+
+| Criterion | Result |
+| --- | --- |
+| B1 (08:41:02) | PASS, all 14 points, `XenonPanicScreenFrontArmed` 1 |
+| B2 (08:50:00 to 08:50:32) | HEALTH PASS |
+| F1 (08:51:00) | PASS: gpusys's `fs-test hold 20` printed `HOLD 0x0f800000`; the next buffer is 0x1F800000 |
+| P3 | PASS. The owner's photos (the lead's transcription): plain green over the whole screen; then the panic screen over all of it, no green left, no grey dialog, the title yellow; after the 300 s the same text line for line. The owner: "It's the same screen" |
+| P4 | PASS. The three heartbeats ended 3.3 to 3.4 s after the load, the ping 3.4 s; nothing answered for 300 s |
+| W (the boot of 08:58:50) | HEALTH PASS; the test kext's folder removed |
+
+- The owner's words for the panic: "Yes, run it. I will be in front of the screen" (08:42:46).
+- **What it shows:** the display stood on 0x0F800000, a buffer our text is not drawn into, and the text came to the front. So the pointing works in this run. One run, with a program that held still.
+- This panic was on processor 2; row 314's was on processor 0.
+- Not shown: a panic while a program flips, or in the middle of a flip. Row 313 may meet that case.
+- The kernel's version line is cut at "RELEASE_" here too, so the missing end is not chance.
 
 ## 2026-12-30: row 314, `pb2`: ONE deliberate panic on the desktop: PASS (XenonPlatform 0.0.5d34 with `XenonPanicBuffer`; the boot of 08:16:16; records in `session-baseline/2026-12-30-pb2/`)
 
