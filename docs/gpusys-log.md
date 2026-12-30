@@ -10,6 +10,21 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-29 20:57 to 2026-12-30 05:00: row 311, the candidate's night on dc2: PASS recomputed; Tiger's check of XFP0 and XFP1; fs-test copied
+
+Row 311 (the owner's "Yes, run it", 16:24:27 on 12-29; the second start on the lead's word of 20:55:18): `dn2-night.sh`
+from gpu-work/gpusys-dn2-frozen3 on dc2's boot of 12-29 15:39:42, fork-storm.sh on the three processors, a look every
+15 minutes. It ran the whole 480 minutes (to 04:57:08, by its time): 31 looks and the final.
+- The script's own lines: N1, N2, N4 and N5 PASS, N3 FAIL, `dn2 night: FAIL`. N3 failed only by L8's rate, which awk
+  wrote with this computer's comma ("66,4") and the check takes digits and a point (decision 136).
+- Recomputed under LC_ALL=C (`dn2-rejudge.sh`, frozen 983b47c6): every L8 rate 66.3 to 66.5 a second, N1 PASS (the
+  heartbeat gap 3 s, the ping reply gap 0.6 s where the script read 1,0 s, 138,716 replies), N3 PASS: `PASS`.
+- So: no hang, no GPU hang or stall line, no panic.log, three processors, the client 1000 of 1000 at every size with
+  0 lost at every look, the storm alive (14,225 bursts), health PASS, crash reports 22 as at the start.
+- Then, on the lead's word of about 02:20, under my own claim (04:58:44 to 04:59:44): `fi2-tiger-check.sh` (frozen,
+  1d10d8d6) PASS, T1 to T7, on dc2's running boot; `fs-test` 6e28459e copied into `~/osx360-gpusys/hold/` (a new
+  folder; the md5 and the exec bit checked there; not run). Nothing loaded, unloaded or staged.
+
 ## 2026-12-30, 01:52 to 02:16: decision 138's host work: row 315's program, row 313 on pb3, XFP0 and XFP1 (nothing on the Xbox)
 
 The lead (01:51): platform's panic buffer (XenonPlatform 0.0.5d34, `XPB2.MKE` and `XPB3.MKE`, rows 314 and 315);
@@ -3061,20 +3076,16 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
 2. **Rows 281, 288, 293 (dm1)** done: 281 fast (median 33.4), 288 with the logger and 293 without it slow (18.9, 17.4):
    not the logger. Open: what made row 281 fast (the boot's first reading, no full-screen session yet, right after
    firmware's hold); a fresh-boot reading would show it, on the lead's word.
-3. **Row 311 (the candidate's night on dc2's start of 15:39:41)**: running since the second start at 20:57:07
-   (kit gpu-work/gpusys-dn2-frozen3, cbb27789) until 04:57:07 on 12-30. Every look so far FAILs only by L8's rate
-   printed with a comma (this computer's locale; decision 136: the night goes on). The morning's verdict reports both
-   the script's own lines and the re-judge's (`dn2-rejudge.sh`, frozen 983b47c6); then health and release, and
-   nothing more on the Xbox (platform's look and Tiger's checks follow). Every new host kit: `LC_ALL=C` at its top
-   and one dry run with this computer's own locale.
+3. **Row 311 done:** the night's 480 minutes on dc2, PASS recomputed under LC_ALL=C (the script's own N3 FAIL only by
+   the locale's comma). Every new host kit: `LC_ALL=C` at its top and one dry run with this computer's own locale.
 4. **Decision 119's open point** (dc1's keys against st1's, five readings with st1's keys) is the owner's choice.
 5. **Waiting for the lead:** gpusys/pp2-scripts `7477337` (the pp2 script fixes).
 6. **Row 313 (the overlap test, decision 135), on pb3's XenonPlatform (decision 138):** the owner at the console;
-   arm A (`d15`) on a pb3 boot after row 315; arms B and C on `XFP0.MKE` and `XFP1.MKE` (gpu-work/gpusys-fi2) after
-   Tiger's check (`fi2-tiger-check.sh`, under my claim on the lead's word) and the lead's staging; XFI0 and XFI1 are
-   not staged. Runner: gpu-work/gpusys-ov1-frozen3 (11b232b7).
-6a. **Row 315's program:** `fs-test hold 20` (6e28459e, gpu-work/gpusys-hold/fs-test) is copied to
-   `~/osx360-gpusys/hold/` under my claim on the lead's word, before row 315's panic; md5 checked there.
+   arm A (`d15`) on a pb3 boot after row 315; arms B and C on `XFP0.MKE` and `XFP1.MKE` (gpu-work/gpusys-fi2; Tiger's
+   check PASS at 04:59 on 12-30) after the lead's staging; XFI0 and XFI1 are not staged. Runner:
+   gpu-work/gpusys-ov1-frozen3 (11b232b7).
+6a. **Row 315's program** is on the Xbox: `~/osx360-gpusys/hold/fs-test` (6e28459e); platform runs it as
+   `sudo osx360-gpusys/hold/fs-test hold 20` in its sitting.
 7. **Open, not started:** the per-submit map (K6); the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
    piece of 18:46 on 12-27 (a row for a night on fo11's keys); for any repeat of row 170, a count of clients by type
    or a larger `XenosAccelLogLines`.
