@@ -111,6 +111,14 @@ BOTS=${Q3_DEMO_BOTS:-0}; case $BOTS in 0) ;; [1-5]) [ -n "$MAP" ] || { echo "Q3_
   k=0; add=; for b in sarge grunt major visor doom; do [ $k -lt $BOTS ] && add="$add +addbot $b 3"; k=$((k + 1)); done
   case $EXTRA in *"+map $MAP "*) EXTRA="${EXTRA%%+map $MAP *}+map $MAP +wait 100$add ${EXTRA#*+map $MAP }";; *) EXTRA="$EXTRA +wait 100$add";; esac
   EXTRA="+set fraglimit 0 +set timelimit 0 $EXTRA"; [ "$KILLS" != 0 ] || EXTRA="+set g_forcerespawn 2 $EXTRA";; *) echo "Q3_DEMO_BOTS 0 to 5"; exit 2;; esac
+# Q3_DEMO_WALK=1 (2026-12-30, after row 324: opponents bring 6.9 ms between frames to 12, a play has 28; its player moves):
+# the player walks, turns, jumps and shoots by the game's own words (`+forward` and so on; the command line cannot hold them,
+# it splits at each +) from a small file, for Q3_DEMO_MAP_QUIT's frames. The file lies in /tmp/q3walk/baseq3, which the game
+# reads as its second search folder (`fs_cdpath`; it writes nothing there); no key, no file of the game's folder. Removed after.
+WALK=${Q3_DEMO_WALK:-0}; case $WALK in 0) ;; 1) [ -n "$MAP" ] && [ "$WQ" != 0 ] && [ "$KILLS" = 0 ] || { echo "Q3_DEMO_WALK needs Q3_DEMO_MAP and Q3_DEMO_MAP_QUIT, not Q3_DEMO_KILLS"; exit 2; }
+  EXTRA="+set fs_cdpath /tmp/q3walk ${EXTRA% +wait $WQ +quit} +exec osx360walk.cfg +quit"
+  walk() { k=0; while [ $k -lt $((WQ / 400)) ]; do printf '+forward\nwait 70\n+left\nwait 25\n-left\n+attack\nwait 40\n-attack\nwait 45\n+moveup\nwait 10\n-moveup\n+moveright\nwait 40\n-moveright\n+right\nwait 45\n-right\n+attack\nwait 40\n-attack\n-forward\n+back\nwait 30\n-back\n+left\nwait 15\n-left\nwait 40\n'; k=$((k + 1)); done; };;
+  *) echo "Q3_DEMO_WALK 0 or 1"; exit 2;; esac
 # Q3_DEMO_PRIMITIVES=0..3 (the lead's question of 18:2x on 12-27): the game's `+set r_primitives N` for this run, which
 # decides how a surface reaches GL (in id's GPL renderer, R_DrawElements: 1 triangle strips by glArrayElement, 2 one
 # glDrawElements per surface, 0 2 with compiled vertex arrays, else 1). The cvar is archived, so the game writes it into
@@ -193,6 +201,10 @@ pf=$(xbox "GL_RESOURCES=/tmp/q3/f-chk/ /tmp/q3/pfcheck 2>&1 | head -6; rm -rf /t
 [ $DRY = 1 ] || echo "$pf" | grep -q '^context made' || { log "pfcheck with this GLD made no context: nothing staged, stopped"; xbox "rm -rf /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/sw"; exit 1; }
 log "3) the screen saver ended by a pointer move, if it runs or could start during the run (idle 900 s or more)"
 xbox 'b=$(ioreg -c IOHIDSystem | awk "/HIDIdleTime/ {print int(\$NF/1000000000); exit}"); if ps -axco command | grep -qx ScreenSaverEngine || [ "$b" -ge 900 ]; then /tmp/sw/saver-wake; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; ps -axco command | grep -qx ScreenSaverEngine || break; done; echo "$(date +%s) $b" > /var/tmp/q3-demo-move; echo "own pointer move (idle was $b s)"; fi; echo "screen saver now: $(ps -axco command | grep -c "^ScreenSaverEngine$")"' | tee -a "$out/check.txt"
+if [ $WALK = 1 ]; then w5=$(walk | md5sum | cut -c1-32)
+  if [ $DRY = 1 ]; then echo "DRY the walk ($(walk | wc -c) bytes, $w5) to xbox:/tmp/q3walk/baseq3/osx360walk.cfg"; else
+    (set -o pipefail; walk | timeout 60 ssh $S xbox "rm -rf /tmp/q3walk && mkdir -p /tmp/q3walk/baseq3 && cat > /tmp/q3walk/baseq3/osx360walk.cfg && [ \$(md5 -q /tmp/q3walk/baseq3/osx360walk.cfg) = $w5 ]") || { log "the walk's copy failed: nothing started, stopped"; xbox "rm -rf /tmp/q3walk /tmp/q3/pfcheck /tmp/q3/q3config.before /tmp/sw"; exit 1; }
+    log "the walk staged in /tmp/q3walk ($w5)"; fi; fi
 xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort > /tmp/q3/caps-before; echo captures before: \$(wc -l < /tmp/q3/caps-before); ls /var/tmp/xenos-record.*.bin 2>/dev/null | sort > /tmp/q3/recs-before; echo records before: \$(wc -l < /tmp/q3/recs-before)" | tee -a "$out/check.txt"
 # 2026-12-28 (the lead's decision 96, point 4): the free pages at the run's start. Below Q3_DEMO_FREE_FLOOR (20,000 pages
 # of 4 KiB by default: row 236's slow judged run began at 15,671, the four others of that boot at 24,893 to 35,538) the
@@ -259,6 +271,7 @@ if [ $GS = 1 ]; then
   xbox "rm -rf /tmp/gs; ls -d /tmp/gs 2>&1 | grep -c 'No such' | sed 's/^/sampler folder removed: /'" | tee -a "$out/check.txt"
 fi
 log "4b) the captured pictures (new since the start) copied here and removed from the Xbox"
+[ $WALK = 1 ] && xbox "ls /tmp/q3walk/baseq3; rm -rf /tmp/q3walk; [ ! -e /tmp/q3walk ] && echo walk folder removed: 1" | tee -a "$out/check.txt"
 caps=$(xbox "ls /var/tmp/xenos-capture.*.raw 2>/dev/null | sort | comm -13 /tmp/q3/caps-before - | tr '\\n' ' '")
 for c in $caps; do case $c in /var/tmp/xenos-capture.[0-9]*.raw) ;; *) continue;; esac
   if [ $DRY = 1 ]; then echo "DRY copy xbox:$c"; else timeout 60 ssh $S -n xbox "cat $c" > "$out/$(basename "$c")" && xbox "rm -f $c"; fi; done
