@@ -222,7 +222,7 @@ private:
   UInt32                    _busyRun;
   UInt32                    _presentPriority;      // 0.0.6d14: K of XenosGPUPresentPriority, 0 off (XenosPresentPriority.h)
   UInt32                    _priorityPresents;     // 0.0.6d14: the desktop presents drawn by a submission this boot
-  bool                      _stallLogged;
+  bool                      _stallLogged;          // the stall line written in this busy run (XenosStallCheck.h, 0.0.6d15)
 
   // Hang detection: the ring read pointer standing still for kHangMS while work is queued, measured
   // with the time base (50 MHz): present ticks come late while the ring is busy (step 1.5 run 1).

@@ -253,6 +253,16 @@ static AppContext *find(uint32_t context, int make) {
   return found;
 }
 
+/* r55p (decision 128): after a frame's refusal for XT_LEVELS, where (raster.h's XR_LW_*, its detail), the texture's id, level
+   and size: one line beside the refusal's own line */
+static void levelsWhere(uint32_t context, uint32_t frame, const XenosRaster *r) {
+  if (hooks.line && r->reason == XR_TEXTURE && r->textureReason == XT_LEVELS) {
+    const uint32_t words[8] = {context, frame, r->levelsWhere[0], r->levelsWhere[1], r->levelsWhere[2], r->levelsWhere[3],
+                               r->levelsWhere[4], r->levelsWhere[5]};
+    hooks.line('D', "app levels where", words, 8);
+  }
+}
+
 /* r48: the queued drawings played; a late refusal marked */
 static void settle(void) {
   AppContext *x = queuedBy;
@@ -266,6 +276,7 @@ static void settle(void) {
     if (hooks.line) {
       const uint32_t words[5] = {x->context, x->policy.frames, (uint32_t)x->frame->reason, (uint32_t)x->frame->textureReason, lateFrames};
       hooks.line('D', "app late refusal", words, 5);
+      levelsWhere(x->context, x->policy.frames, x->frame);
     }
   }
 }
@@ -306,6 +317,7 @@ static void endOnPlayer(void *arg, uint32_t number, uint32_t sideSeq) {
     if (hooks.line) {
       const uint32_t words[5] = {x->context, number, (uint32_t)r->reason, (uint32_t)r->textureReason, lateFrames};
       hooks.line('D', "app late refusal", words, 5);
+      levelsWhere(x->context, number, r);
     }
   } else {
     if (hooks.line) {
@@ -643,6 +655,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
           memcpy(&words[6], &xenos_raster_refused_w, 4);   /* r28: and its 1/w */
         if (x->frame->reason == XR_NO_CLEAR) words[5] = x->frame->noClearAt;   /* r53d: which check (XR_NC_*) */
         hooks.line('D', "app apple frame", words, 7);
+        levelsWhere(context, x->policy.frames, x->frame);
       }
     }
     {
@@ -792,6 +805,7 @@ static uint32_t enterFrame(uint32_t index, const uint32_t *args) {
         const uint32_t words[9] = {context, x->policy.frames, slot, args[1], args[2], args[3], count, (uint32_t)x->frame->reason,
                                    (uint32_t)depth | (uint32_t)hooks.allowDepth << 1};
         hooks.line('D', "app refused call", words, 9);
+        levelsWhere(context, x->policy.frames, x->frame);
       }
       /* r50c (row 201: the key prompt's and the main menu's frames have no clear, and their first refused drawing tests depth):
          a refused drawing with depth or stencil on, the first 16 of the program: the depth test, function and write mask, the

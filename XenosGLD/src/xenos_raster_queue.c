@@ -7,6 +7,7 @@
  * room when the ring is full. Each side that waits says so in a flag and checks again after a full barrier; the other side
  * signals only when it sees the flag (both store, then barrier, then load: at least one of them sees the other). */
 #include "xenos_raster_queue.h"
+#include "xenos_same_words.h"
 #include <pthread.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -93,18 +94,20 @@ static void playedKeep(Q *q, const Head *h) {
 }
 
 /* r51a: whether a drawing's inputs equal the last drawing queued in full on this queue (bytes compared; a float of another bit
-   pattern, -0 against 0, counts as different: then it is queued in full, which is always right) */
+   pattern, -0 against 0, counts as different: then it is queued in full, which is always right). r55a: compared by
+   xenos_same_words (eight words a turn), the same answer as memcmp's == 0 */
 static int sameAsLast(const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *u) {
   const XenosRasterUnit *l = &q->lastUnit;
   if (!xenos_raster_queue_same || !q->lastValid || (u != NULL) != q->lastHasUnit) return 0;
-  if (memcmp(s, &q->lastS, sizeof *s) || memcmp(rs, &q->lastRs, offsetof(XenosGLDRaster, clearDepth)) ||
-      memcmp(&rs->clearDepth, &q->lastRs.clearDepth, sizeof rs->clearDepth)) return 0;
+  if (!xenos_same_words(s, &q->lastS, sizeof *s) || !xenos_same_words(rs, &q->lastRs, offsetof(XenosGLDRaster, clearDepth)) ||
+      !xenos_same_words(&rs->clearDepth, &q->lastRs.clearDepth, sizeof rs->clearDepth)) return 0;
   if (u == NULL) return 1;
   if (u->id != l->id || u->id1 != l->id1 || (u->container == NULL) != (l->container == NULL) ||
       (u->container1 == NULL) != (l->container1 == NULL)) return 0;
-  if (memcmp(&u->unitBias, &l->unitBias, 5 * sizeof(float)) || memcmp(&u->unitBias1, &l->unitBias1, 5 * sizeof(float))) return 0;
-  if (u->container && memcmp(u->container, q->lastC0, kContainerBytes)) return 0;
-  if (u->container1 && memcmp(u->container1, q->lastC1, kContainerBytes)) return 0;
+  if (!xenos_same_words(&u->unitBias, &l->unitBias, 5 * sizeof(float)) ||
+      !xenos_same_words(&u->unitBias1, &l->unitBias1, 5 * sizeof(float))) return 0;
+  if (u->container && !xenos_same_words(u->container, q->lastC0, kContainerBytes)) return 0;
+  if (u->container1 && !xenos_same_words(u->container1, q->lastC1, kContainerBytes)) return 0;
   return 1;
 }
 static void lastKeep(const XenosGLDState *s, const XenosGLDRaster *rs, const XenosRasterUnit *u) {
