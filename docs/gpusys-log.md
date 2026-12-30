@@ -10,6 +10,14 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
+## 2026-12-30, 09:03 to 09:22: row 313, arm A (d15) on the pb3 boot: no stop, the condition not reached
+
+The owner's "Yes start the test. I am at the xbox" (09:02:49, at the console), the lead's word of 09:03; the pb3 boot
+of 08:58:50; kit gpu-work/gpusys-ov1-frozen3. O1 to O5 PASS. Three sessions of 300 s, no stop: V1, V2 and V4 PASS, V3
+FAIL. Flips inside B's window were 83.6, 88.7 and 86.5 % of the frames (at least 90 % wanted). S1 waited for the drained
+ring 13,266 times in 615,012 submits (3.0 a frame). S2's and S3's drain lines were written by the kernel, but the kit
+kept only the first 12 matching lines (`head -12`, ov1-run.sh line 166) and lost them: a fault of the kit.
+
 ## 2026-12-29 20:57 to 2026-12-30 05:00: row 311, the candidate's night on dc2: PASS recomputed; Tiger's check of XFP0 and XFP1; fs-test copied
 
 Row 311 (the owner's "Yes, run it", 16:24:27 on 12-29; the second start on the lead's word of 20:55:18): `dn2-night.sh`
@@ -3084,6 +3092,8 @@ Main is `90a9960f` (0.0.6d15 merged on the owner's "Yes, merge it", 08:12:50 on 
    arm A (`d15`) on a pb3 boot after row 315; arms B and C on `XFP0.MKE` and `XFP1.MKE` (gpu-work/gpusys-fi2; Tiger's
    check PASS at 04:59 on 12-30) after the lead's staging; XFI0 and XFI1 are not staged. Runner:
    gpu-work/gpusys-ov1-frozen3 (11b232b7).
+   Arm A ran on 12-30 09:04 on pb3: no stop, V3 not reached (flips in B's window under 90 %). Before any
+   further arm: the record's `head -12` fixed and a way to reach 90 %, on the lead's word.
 6a. **Row 315's program** is on the Xbox: `~/osx360-gpusys/hold/fs-test` (6e28459e); platform runs it as
    `sudo osx360-gpusys/hold/fs-test hold 20` in its sitting.
 7. **Open, not started:** the per-submit map (K6); the full-screen refusal line's end mark during the way back (log only); K9 (the zeroing window, on the lead's word); the fence number's wrap at 2^32; the lead's
