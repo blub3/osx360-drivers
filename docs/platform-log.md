@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**01:13 (2026-12-30): a panic has most likely never reached our panic screen: the kernel's panic buffer is not made on this system** (entry below). Next, on the lead's word: one read-only look at two kernel words (`debug_buf_size`, `panic_caller`), then a XenonPlatform key, off by default, that makes the buffer. o1n (row 246) is unchanged.
+
 **19:46 (2026-12-28): the hang reading list is done (entry below): the handbook's L2 and NCU parts, the rest of Linux's Xenon patch and the observer's real-mode stores. Three points for o1n: a PASS does not separate B from the observer's flushes and syncs; the shared NCU queue is a mechanism candidate for A; Linux adds no rule. Next: o1n (row 246) on the night of 12-29, as planned, with the owner's own words for its five processors. After a PASS, a quiet-observer key (reads only, no drawing) for the following run; after a HANG, observer slots for all six threads. Both are host-lane code for later, not built.** **17:16 (2026-12-28): the owner decided the night at 17:15:03 ("Yes, leave the Xbox on fo11 overnight", desk log; for gpu's demo rounds): no hang run tonight, row 245 not run. o1n (row 246) is ready to stage: Tiger's checks PASS 1 to 5 (15:29), `stick-o1n.sh` rehearsed by the lead (15:29). It is planned for the night of 12-29, with the owner's own words for its five processors asked then. Host lane after the usage window's reset at 19:20, kept lean: the reading list for the hang (the handbook's L2 snoop and NCU parts, the unread part of the Linux Xenon patch, the observer's real-mode stores), written here with what each source says about `tlbie`, `tlbsync` and `ptesync` across a core's two threads.** **14:56 (2026-12-28): the owner's power cycle confirmed ("xbox is up", desk log 14:53:46). The lead cleared platform's quiet claim on the owner's words at 14:53:46 and holds the desk for the evening (h13, pp2, fo11); the stick's default is h13. Next for platform: `o1n-tiger-check.sh` (about 2 min, loads nothing) under a claim when the lead frees the desk in a gap; then the lead's rehearsal of `stick-o1n.sh`. o1n (row 246) is tomorrow's run; tonight's is the owner's choice (row 245 or back to `l3t`).** **14:39 (2026-12-28): o1n built (entry below): `XO1N.MKE` `aa9a6d50`, next20.sh `95aed059`, dry runs 13 of 13, `o1n.MD5SUMS` `f7b1548b`, queue row 246 proposed.** Open: the lead's verification and `stick-o1n.sh`; Tiger's checks of `XO1N.MKE` under a claim on a running boot (`o1n-tiger-check.sh`); the stick sitting; the owner's words. The Xbox still hangs: nothing on it until the owner's photos and power cycle. **12:41 (2026-12-28): the lead's pairs reading checked (entry below): it fits with the marks, but a Tiger-thread count and a core-0 reading fit too; `o1n` (o1p without the observer) proposed as the separating run, after row 242's photo.** **12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
 
 **09:02 (2026-12-28): ks1's Tiger checks PASS 1 to 4, and its run script `next17.sh` dry-run 8 of 8** (entry below; the desk released 08:51:55). Next: o1p (row 242) on the owner's own words; row 243 (ks1) only on the owner's own words for five as PIR 0, 1, 2, 3, 5, which the lead asks after o1p's night.
@@ -734,6 +736,48 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-30: what a panic does on this system, the TLB lock's places in the source, and kernel debugging over Ethernet (host only; written 01:13 by `date`; the lead's order of 01:01)
+
+No build, no kext change, no look at the Xbox. Marks: [source] = Apple's published xnu-792.24.17 and IONetworkingFamily-42; [measured]; [inferred]; [unknown]. Addresses are those of our copy of the Xbox's kernel (`def99c6e…`).
+
+**1. A panic has most likely never reached our panic screen.**
+- `Debugger()` calls `PESavePanicInfo` only if `debug_buf_size` is above 0 (`model_dep.c` 565) [source].
+- Only `debug_log_init` sets it, and its only caller is `kdp_register_send_receive` (`kdp_udp.c` 146) [source]. The network family calls that only for a driver that attached a debugger client (`IOKernelDebugger.cpp` 562) [source]. XenonEthernet attaches none, on any branch.
+- [measured] On 2026-11-25 `debug_buf_ptr` was 0 on the running Xbox (`docs/audio-interrupt.md`); `debug_log_init` would have set it.
+- [measured] On 2026-11-24 a real panic on PIR 2 logged "No debugger configured - dumping debug information", the grey screen came and processor 0 ran on (entry below). The kernel prints that line only when it did not halt (`model_dep.c` 630) [source].
+- **So a panic today** [inferred for our system]:
+  - the text is lost; `XenonPE::savePanicInfo` is not called, so there is no panic screen, no record at 0x08100000 and no sink;
+  - the other processors are not stopped;
+  - the grey dialog goes into the linear framebuffer only;
+  - the panicking processor spins for ever with interrupts off, and `panicstr` goes back to 0.
+- **What does not fit yet** [unknown]: the 12-05 record says the panic text was on the screen twice (no photo; it may have been the grey dialog), and on 2026-11-25 `panic_caller` was 0 although the grey screen was seen.
+
+**2. Corrections to older entries.**
+- 2026-12-09 (`hw14`) and 2026-12-10 (R3): "a panic draws our panic screen before Tiger stops the others" is wrong here. R3's conclusion stands for another reason: a panic would have stopped one processor, not three at once. `hw14`'s guess that a panic's stop signal stopped four processors falls.
+- **"No panic text" does not speak against a panic** in any run since 2026-11-25, and neither does the watch's `P0 D-`. What does: the word at 0x5180 that stays taken, and all processors stopping together. Without either, a panic stays open: K1, the three trials of 12-07 and 12-08, the stall of 12-14.
+
+**3. The TLB lock's places, read in `hw_vm.s`.**
+- Place 8 is the 64-bit half of `mapInvPte64` (8336 to 8386), the unnamed subroutine at 0xa2d40 of my 12-11 entry. The release follows its `ptesync` directly.
+- Read now, inferred before: `mapSetUp` turns interrupts and translation off for `hw_rem_map`, `hw_walk_phys` and `hw_protect` (5659 to 5690); nothing on `handlePF`'s path turns them on; the lock taken before place 8 is the page-table group's (`mapLockPteg`).
+- A place-8 holder also holds that group's lock, and from `hw_protect` the pmap's search lock (shared), from `hw_walk_phys` the physical page's lock. So a processor can stand on those without showing at 0x5180.
+- None of these waits has a time limit. So such a hang never ends in a lock-timeout panic.
+- Still [unknown]: which caller it was, and why the `ptesync` does not end.
+
+**4. What a hang leaves.** For the next boot nothing: a hang needs the power cycle, and RAM was gone after a power-off [measured, `docs/gpu-dev-profile.md`]. During the hang: the observer's screen, or a second machine.
+
+**5. Kernel debugging over Ethernet** (KDP is in the RELEASE configuration [source]).
+- Registering needs no boot-arg. It also creates the panic buffer of point 1.
+- XenonEthernet would need `attachDebuggerClient`, a polled `sendPacket` and `receivePacket`, `enable`/`disable` for the client, and the debugger lock around its rings [source]. The family accepts only a client marked as the primary debug port, which it takes from "built-in"; our Ethernet node has no such property [measured 12-05]. The driver is `network`'s.
+- It can be entered only by a processor that still runs; that one waits at most 0.25 s for the others and goes on [source]. If all spin with interrupts off, nothing can enter [source, inferred]: every interrupt from outside is masked for such a thread (CBE handbook 9.5, 10.8; the Xenon alike [inferred]).
+- So it is a weak tool for rule 12's hang and a strong one for panics and for stalls with a processor alive.
+
+**Proposed, not built:**
+1. One look without a change: `debug_buf_size` (0x361238) and `panic_caller` (0x3de210) through `/dev/kmem`; expected 0 and 0.
+2. A XenonPlatform key, off by default, that calls `debug_log_init` once at the start by resolved symbol (no new import). Proof: `debug_buf_size` 4,096, then one deliberate panic with the owner there (`XenonPanicTest`).
+3. Later, with `network`: the debugger client attached only, no entry.
+
+**Sources** (text only, saved outside the repository, never run): `raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-792.24.17/` and `…/IONetworkingFamily/IONetworkingFamily-42/`.
 
 ## 2026-12-28: the hang reading list: `tlbie`, `tlbsync` and `ptesync` across a core's two threads and across cores (host only; written 19:46 by `date`; the lead's word of 19:36)
 
