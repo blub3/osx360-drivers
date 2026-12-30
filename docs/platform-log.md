@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**01:40 (2026-12-30): the panic buffer's key is built, not run: XenonPlatform 0.0.5d33 (`XenonPanicBuffer`, off by default), `XPB1.MKE` `fb91434c…`, queue row 314 proposed** (entry below, with a correction to the 01:13 entry: a panic's grey dialog should be visible on the desktop). Next: the one look at about 05:20; then, on the lead's word, Tiger's checks of `XPB1.MKE` under a claim; the boot and the deliberate panic only on the owner's own words.
+
 **01:13 (2026-12-30): a panic has most likely never reached our panic screen: the kernel's panic buffer is not made on this system** (entry below). Next, on the lead's word: one read-only look at two kernel words (`debug_buf_size`, `panic_caller`), then a XenonPlatform key, off by default, that makes the buffer. o1n (row 246) is unchanged.
 
 **19:46 (2026-12-28): the hang reading list is done (entry below): the handbook's L2 and NCU parts, the rest of Linux's Xenon patch and the observer's real-mode stores. Three points for o1n: a PASS does not separate B from the observer's flushes and syncs; the shared NCU queue is a mechanism candidate for A; Linux adds no rule. Next: o1n (row 246) on the night of 12-29, as planned, with the owner's own words for its five processors. After a PASS, a quiet-observer key (reads only, no drawing) for the following run; after a HANG, observer slots for all six threads. Both are host-lane code for later, not built.** **17:16 (2026-12-28): the owner decided the night at 17:15:03 ("Yes, leave the Xbox on fo11 overnight", desk log; for gpu's demo rounds): no hang run tonight, row 245 not run. o1n (row 246) is ready to stage: Tiger's checks PASS 1 to 5 (15:29), `stick-o1n.sh` rehearsed by the lead (15:29). It is planned for the night of 12-29, with the owner's own words for its five processors asked then. Host lane after the usage window's reset at 19:20, kept lean: the reading list for the hang (the handbook's L2 snoop and NCU parts, the unread part of the Linux Xenon patch, the observer's real-mode stores), written here with what each source says about `tlbie`, `tlbsync` and `ptesync` across a core's two threads.** **14:56 (2026-12-28): the owner's power cycle confirmed ("xbox is up", desk log 14:53:46). The lead cleared platform's quiet claim on the owner's words at 14:53:46 and holds the desk for the evening (h13, pp2, fo11); the stick's default is h13. Next for platform: `o1n-tiger-check.sh` (about 2 min, loads nothing) under a claim when the lead frees the desk in a gap; then the lead's rehearsal of `stick-o1n.sh`. o1n (row 246) is tomorrow's run; tonight's is the owner's choice (row 245 or back to `l3t`).** **14:39 (2026-12-28): o1n built (entry below): `XO1N.MKE` `aa9a6d50`, next20.sh `95aed059`, dry runs 13 of 13, `o1n.MD5SUMS` `f7b1548b`, queue row 246 proposed.** Open: the lead's verification and `stick-o1n.sh`; Tiger's checks of `XO1N.MKE` under a claim on a running boot (`o1n-tiger-check.sh`); the stick sitting; the owner's words. The Xbox still hangs: nothing on it until the owner's photos and power cycle. **12:41 (2026-12-28): the lead's pairs reading checked (entry below): it fits with the marks, but a Tiger-thread count and a core-0 reading fit too; `o1n` (o1p without the observer) proposed as the separating run, after row 242's photo.** **12:28 (2026-12-28): o1p (row 242) HUNG after 80.0 min from five up (the last ping 12:26:01; void as written, evidence only)** (entry below). Nothing on the Xbox until the owner's two photos and the power cycle; platform's claim stays quiet until then. Next: read the photos (the holder by this boot's PerProcTable) into rows 242 and 245 and this log; then, with the owner's go, the way back (the stick's default is o1p). Both follow-up kits are ready (o1p2, ks1b).
@@ -737,6 +739,50 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
 
+## 2026-12-30: the panic buffer's key: XenonPlatform 0.0.5d33 and `XPB1.MKE`, built and checked, not run; a correction to the entry below (host and G5 only; 01:17 to 01:40 by `date`; the lead's order of about 01:20)
+
+**A correction to the entry below** [source, our own]. XenonPE replaces the kernel's `Debugger()` with `wrapDebugger` (`XenonPE_Patcher.cpp` 664 and 829, since the first commit). It runs Tiger's function; when that returns, it copies the whole linear framebuffer to the screen. I had missed it.
+- Without the panic buffer `Debugger()` does return. So a panic on the desktop should show Tiger's grey dialog [inferred]. That fits the grey screens of 11-24 and 11-25, and probably the "panic text" of 12-05.
+- So "no panic text does not speak against a panic" was too strong. **A photo of the desktop or the screen saver without the grey dialog speaks against a panic**, unless something drew over it. It stays open where a full-screen program owned the display, or where nobody saw the screen.
+- The rest stands: the text is lost, our panic screen and the record never run, the other processors are not stopped.
+
+**The key** (`platform/pb1-panic-buffer` `8af2e5b0`, from `main` `90a9960f`; `XenonPE_Panic.cpp`, `setupPanicBuffer`). With `XenonPanicBuffer` true and the panic screen armed, XenonPE calls the kernel's `debug_log_init` once at its start.
+- It finds the function and `debug_buf_size` by name, and calls only if the function's first eight words are Tiger 10.4.11's and name the same address.
+- It publishes `XenonPanicBufferSize` (read back from the kernel) and `XenonPanicBufferResult` (0 = made; 1 to 5 = the check that refused), because early start lines can be lost.
+- Without the key: one more property read.
+
+**Which patches touch the path** [source, ours and the firmware's]:
+- the firmware changes `consdebug_putc` (`xnu.c` 58, 864 to 898): only its later call of `PE_kputc` is skipped. The panic buffer is filled before that, so the text reaches it. It also turns `PE_find_scc` off (the serial port); no effect here;
+- XenonPE's `wrapDebugger`: with the buffer the kernel stops inside `Debugger()`, so the copy after it is not reached and our text stays;
+- `wrapPmapEnter` passes the buffer's one page through (kernel map);
+- `XenonSMPIdle` replaces the idle loop only; it does not touch the stop signal.
+
+**What the key changes:**
+- for a panic [source, not yet measured]: the text on the screen, the record at 0x08100000, the other processors stopped, and the Xbox off the network at once. Today the others run on, so a logger could still write after a panic; with the key it cannot;
+- **for a hang: nothing.** The kernel reads the buffer only when it prints panic text and in `Debugger()`. The gain is in telling the two apart;
+- with a full-screen program: the text is drawn into the desktop's two buffers. If the display shows the program's own buffer at that moment, it stays hidden. A second key that first points the display at the desktop's buffer is proposed to the lead, not built.
+
+**The build** [measured]:
+- two clean G5 builds: `0e10ca1ceccf6709f48f365edcf3f01c`, 149,164 bytes, 0 warnings;
+- 501 imports, exactly `main`'s; no 64-bit division;
+- the control: `main` itself built the same way gives `76eaaaf7…`, the executable that ran as `fsw1`. So against the candidate `dc2` (`b8b590fa…`) the source differs in two things: `main`'s `XenonFBSwitchFirst` (its key is not set) and this key.
+
+**`XPB1.MKE` `fb91434c93ba97ac53c4e8052c9bc30a`**, 513,376 bytes (`XDC2.MKE` `4b0ddf8b…`: 512,512), in `session-baseline/2026-12-30-pb1/` and the G5's `~/osx360-build/platform/pb1-mkext/`:
+- only XenonPlatform replaced; the 9 others identical in plist, executable and stored bytes; two repacks equal; the header's length and checksum right;
+- the plist is XDC2's (`d4c5bd18…`) plus `XenonPanicBuffer` true (`21fac948…`). Every key of all ten kexts compared (decision 34): this one differs. The plist's version stays 0.0.5, as in the earlier test archives; `kextstat` shows the executable's 0.0.5d33;
+- the G5's `mkextunpack` agrees: 20 files each, 2 differ, both XenonPlatform's.
+
+**The scripts** (same folder, `MD5SUMS`), 24 of 24 dry cases as wanted: `pb1-tiger-check.sh` (unpack, validity, no-load link, with XDC2 as the control), `pb1-boot-check.sh` (B1), `pb1-panic.sh` (P3, P4), `look-a.sh` (the look). The first dry run stopped at its 18th case: a leftover of the fakes held the output open; changed, all run again.
+
+**Pass criteria, written before any run** (queue row 314):
+- **T:** Tiger's checks: 5 of 5.
+- **B1:** `XenonPanicBufferResult` 0, `XenonPanicBufferSize` 4096, the kernel's own word at 0x361238 0x00001000; three processors, nine project drivers, XenonPlatform 0.0.5d33, no `panic.log`.
+- **B2:** the health check PASS at 10 minutes or more after the boot: SSH, the desktop's four processes, no new crash log, 8 MiB over Ethernet, sound.
+- **P3 (the owner's photos):** within 10 s of the load the panic screen with its title and "XenonPanicTest: panic provoked on purpose"; the same picture 5 minutes later, without the grey dialog over it, and the pointer does not follow the mouse.
+- **P4:** three busy heartbeats and a ping, each every 0.2 s, all end within 10 s of the load; nothing answers for 300 s.
+- **W:** after the power cycle, the default's own boot passes the health check.
+- No panic is provoked unless B1 and B2 passed on that boot. If a heartbeat or the ping does not run before the panic, the script stops before it.
+
 ## 2026-12-30: what a panic does on this system, the TLB lock's places in the source, and kernel debugging over Ethernet (host only; written 01:13 by `date`; the lead's order of 01:01)
 
 No build, no kext change, no look at the Xbox. Marks: [source] = Apple's published xnu-792.24.17 and IONetworkingFamily-42; [measured]; [inferred]; [unknown]. Addresses are those of our copy of the Xbox's kernel (`def99c6e…`).
@@ -755,7 +801,7 @@ No build, no kext change, no look at the Xbox. Marks: [source] = Apple's publish
 
 **2. Corrections to older entries.**
 - 2026-12-09 (`hw14`) and 2026-12-10 (R3): "a panic draws our panic screen before Tiger stops the others" is wrong here. R3's conclusion stands for another reason: a panic would have stopped one processor, not three at once. `hw14`'s guess that a panic's stop signal stopped four processors falls.
-- **"No panic text" does not speak against a panic** in any run since 2026-11-25, and neither does the watch's `P0 D-`. What does: the word at 0x5180 that stays taken, and all processors stopping together. Without either, a panic stays open: K1, the three trials of 12-07 and 12-08, the stall of 12-14.
+- (Too strong, corrected in the entry above: on the desktop the grey dialog should be visible.) **"No panic text" does not speak against a panic** in any run since 2026-11-25, and neither does the watch's `P0 D-`. What does: the word at 0x5180 that stays taken, and all processors stopping together. Without either, a panic stays open: K1, the three trials of 12-07 and 12-08, the stall of 12-14.
 
 **3. The TLB lock's places, read in `hw_vm.s`.**
 - Place 8 is the 64-bit half of `mapInvPte64` (8336 to 8386), the unnamed subroutine at 0xa2d40 of my 12-11 entry. The release follows its `ptesync` directly.
