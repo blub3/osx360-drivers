@@ -71,6 +71,12 @@ case ${Q3_DEMO_QUEUE:-} in "") ;; same) CONF="$CONF;queue same";; full) CONF="$C
 # Q3_DEMO_DEPTHFREE=1 (GLD r53e): the conf word `depthfree on`: a depth test no stored depth fails (writes off; GL_ALWAYS, or
 # GL_LEQUAL at window depth 0) is dropped where the frame has no depth clear, instead of refusing the frame
 case ${Q3_DEMO_DEPTHFREE:-0} in 0) ;; 1) CONF="$CONF;depthfree on";; *) echo "Q3_DEMO_DEPTHFREE 0 or 1"; exit 2;; esac
+# Q3_DEMO_INFLIGHT=2 (2026-12-29, GLD r56): the conf's `inflight 2`, a frame on the whole screen built while the frame before
+# is in flight (an AppG before r56 takes the word as a bad line: give it only with r56 or later)
+case ${Q3_DEMO_INFLIGHT:-1} in 1) ;; 2) CONF="$CONF;inflight 2";; *) echo "Q3_DEMO_INFLIGHT 1 or 2"; exit 2;; esac
+# Q3_DEMO_PROBE=N (2026-12-30, GLD r56c only, decision 135 (4)): the conf's test word `probe N` (1 to 8): N small submissions
+# right after each frame handed over, to force a submit over a busy ring. It looks for a stop: only with the owner there.
+case ${Q3_DEMO_PROBE:-0} in 0) ;; [1-8]) CONF="$CONF;probe $Q3_DEMO_PROBE";; *) echo "Q3_DEMO_PROBE 0 to 8"; exit 2;; esac
 # Q3_DEMO_SPLIT=N (r50f, the lead's order received after 05:55): the conf word `split N` (500 to 7680 words; off by default).
 case ${Q3_DEMO_SPLIT:-0} in 0) ;; [5-9][0-9][0-9]|[1-7][0-9][0-9][0-9]) CONF="$CONF;split $Q3_DEMO_SPLIT";; *) echo "Q3_DEMO_SPLIT 500 to 7999"; exit 2;; esac
 # Q3_DEMO_TIMES=1 (row 230, decision 81): the conf word `times on` (the GLD's game-thread times a frame) and the game's

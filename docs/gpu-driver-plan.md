@@ -133,6 +133,19 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 21:32 to 21:34: the forced-overlap row prepared (row 320, not run)
+
+- **Row 320** asks whether a submit over a busy ring stops the Xbox in the real driver, and whether two frames in flight are
+  needed for it. GLD r56c with `probe 8`; one demo without the probe, then two arms (one frame in flight, then two), each a
+  demo and two live maps. The condition: at least 1,000 waits for the drained ring an arm. The criteria are in the queue.
+- It looks for a stop, so it runs only with the owner at the console and on the owner's words. About 28 minutes.
+- **Its runner** was tested behind fakes: a whole run, too few waits, a refused probe, unequal pictures, a stop, a missing
+  panic key and another boot each end as designed.
+- `tools/gpu/q3-demo-run.sh`: the settings `Q3_DEMO_INFLIGHT` (r56 on; in the kits since 2026-12-29) and `Q3_DEMO_PROBE`
+  (r56c only); without them the conf is as before.
+
+Next step: row 320 when the owner gives it, then the game thread's own 27.7 ms.
+
 ### 2026-12-30 17:01 to 20:53: r55c alone 38 maps without a stop (row 319), merged; r57a misses its mark in live play (row 318)
 
 - **Row 319 PASS:** r55c alone, one frame in flight, 38 of 38 live maps without a stop or a fault on the `dm3` boot, to an
