@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**08:37 (2026-12-30): row 314 PASSED: with `XenonPanicBuffer` a panic on the desktop shows its text and stops every processor** (entry below). Next: row 315 on `pb3`, on the lead's line and the owner's own words. For later: the panic text loses its last few characters.
+
 **05:22 (2026-12-30): the one look and Tiger's checks are done, both as wanted** (entry below). Rows 314 (`pb2`) and 315 (`pb3`) wait for the sitting: the lead stages, the owner's own words for each start and each panic. Nothing of mine is on the Xbox but the older folders; nothing is loaded.
 
 **01:49 (2026-12-30): both panic archives stand: `XPB2.MKE` `e6eb21e0…` (the buffer) and `XPB3.MKE` `47cca0a9…` (the buffer and the panic screen to the front), XenonPlatform 0.0.5d34, queue rows 314 and 315 proposed, not run** (entry below; `XPB1.MKE` is superseded, never staged). Next: the one look at about 05:20; Tiger's checks on the lead's word; the starts and the panics only on the owner's own words. Mended at 02:21: the start check B1 (entry below).
@@ -742,6 +744,23 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-30: row 314, `pb2`: ONE deliberate panic on the desktop: PASS (XenonPlatform 0.0.5d34 with `XenonPanicBuffer`; the boot of 08:16:16; records in `session-baseline/2026-12-30-pb2/`)
+
+| Criterion | Result |
+| --- | --- |
+| B1 (08:18:38) | PASS, all 13 points; the kernel's own `debug_buf_size` is 0x00001000 |
+| B2 (08:26:21 to 08:26:56) | HEALTH PASS, 31 GPU runs, 0 failed |
+| P3 | PASS. Two photos (the lead's transcription), the second after the 300 s: the same text line for line, no grey dialog. The owner at 08:29:59: "No the pointer does not move" |
+| P4 | PASS. The load at 08:27:23; the three heartbeats ended 3.3 s after it, the ping 3.1 s; before that no gap above 0.26 s; nothing answered for 300 s |
+| W (the boot of 08:34:43) | HEALTH PASS |
+
+- The owner's words for the panic: "Yes, run the panic" (08:20:05).
+- On the screen: the title, the message with its file and line, ten backtrace addresses, the two kexts of the backtrace with their addresses, the exception state, the kernel's version.
+- **The script's own verdict was "P4 FAIL"**, and that was the script's fault. It counted `kextload` coming back as a failure; the test driver sleeps 2 s before it panics, so `kextload` returns first. Row 314 has no such criterion. Corrected to a note; the script as it ran is kept (`pb2-panic/pb-panic.as-run.sh`); 39 of 39 dry cases.
+- **A small fault seen:** the kernel's version line ends at "RELEASE_" where the full name ends in "RELEASE_PPC". So the last few characters of a panic's text are missing. Cause not looked at.
+- The title is yellow in the source (0xFFD040). On the first photo it reads white, on the second a little yellow. The owner's word on it is not known.
+- Not shown by one run: a panic with a full screen (row 315), a panic on another processor than 0, a hang (the buffer changes nothing there).
 
 ## 2026-12-30: the look at the running kernel, and Tiger's checks of `XPB2.MKE` and `XPB3.MKE`: PASS (`dc2`'s boot of 12-29 15:39:42; 05:21:05 to 05:21:41 by `date`)
 
