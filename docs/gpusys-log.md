@@ -10,7 +10,7 @@ and `xenos_types.h`, the archive's plist keys of the two Xenos kexts, and `docs/
 
 Newest first. Clock times from `date`.
 
-## 2026-12-30, 01:52 to 02:20: decision 138's host work: row 315's program, row 313 on pb3, XFP0 and XFP1 (nothing on the Xbox)
+## 2026-12-30, 01:52 to 02:16: decision 138's host work: row 315's program, row 313 on pb3, XFP0 and XFP1 (nothing on the Xbox)
 
 The lead (01:51): platform's panic buffer (XenonPlatform 0.0.5d34, `XPB2.MKE` and `XPB3.MKE`, rows 314 and 315);
 the sitting's order pb2, pb3, then row 313's first arm on the pb3 boot. Row 311's night ran on meanwhile, untouched.
