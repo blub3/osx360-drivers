@@ -133,6 +133,32 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 09:26 to 13:20: row 316, the live map with r56b 38 times on `dm3`: no stop
+
+State: test entry `dm3` (366 MiB, `dm1`'s memory layout, `pb3`'s drivers with the two panic keys), booted 09:31:54,
+three processors, GLD r56b (AppG `ac001c2d`, `inflight 2`), the lead's logger running through the whole run.
+
+- **The question (decision 139):** does the stop of 2026-12-29 15:23:28 come back on `dm1`'s memory layout, and is it
+  a panic or a hang? The criteria and N were written into the row before the run; all 13 start checks passed.
+- **Result: 38 maps from 09:42:10 to 13:18:19, no stop.** Each map exit 0, one attach ended by its client, 0 build
+  failures, 0 watchdog lines, q3config equal, the AppG removed, HEALTH PASS. So panic or hang stays unanswered.
+- **Speed:** R 34.57 to 36.21, mean 35.69 (sd 0.32). `dm1` had 35.41 over five r56b maps, `dc2` 34.56 over 49.
+- **The drained-ring waits are back at `dm1`'s level:** 22 of 38 attaches had at least one (36 waits, the longest
+  1,751 us, 0 busy). `dm1` had them in 4 of 7 two-frame attaches, `dc2` in 2 of 49 (`dm3` against `dc2`, one-sided
+  Fisher 1.6e-8). The kernel's total is 37: one wait lies outside the attach lines (between maps 21 and 30).
+- **What it shows:** at one stop in 13 maps, 38 whole maps have a chance of 4.8 %; at one in 6, 0.1 %. The waits
+  alone do not stop the Xbox here (36 of them without one), which agrees with row 313's arm A.
+- **What it does not show:** that r56b is safe, or that the panic keys' archive behaves as `dm1`'s own did (1 stop in
+  13 maps against 0 in 38 is not separated: 25 %). **The boot's age was not covered:** the stop came 5 h 14 min after
+  `dm1`'s start, and this run ended 3 h 46 min after `dm3`'s.
+- **A correction:** the stop came in the 13th live map of any build on `dm1`'s second start, the 6th with r56b (not
+  "the 13th r56b session").
+- **The kit** (dsoak4, not in git): the runner pings once a second, halts the map's processes after 15 s of silence and
+  after 60 s sends nothing more and keeps the claim. Ten cases passed behind fakes; no stop has tested it for real.
+
+Next step: the lead's choice; proposed: the same maps go on, on the same boot, past 5 h 14 min of age, before
+`dm3` is given up. r56b stays where it is (decision 133).
+
 ### 2026-12-30 01:20 to 02:05: r56c's full check passed on the G5; OpenGL Profiler rehearsed there with Quake 3
 
 - **r56cm (decision 129 (2)), GLD r56c `dc01dd0a` on the G5, 22:50:03 to 02:01:36:** make-gld exit 0 after 11,495 s,
