@@ -103,10 +103,14 @@ fi
 KILLS=${Q3_DEMO_KILLS:-0}; case $KILLS in 0) ;; [1-8]) [ -n "$MAP" ] && [ "$WQ" != 0 ] || { echo "Q3_DEMO_KILLS needs Q3_DEMO_MAP and Q3_DEMO_MAP_QUIT"; exit 2; }
   EXTRA=${EXTRA% +wait $WQ +quit}; EXTRA="+set g_forcerespawn 2 $EXTRA"; k=0; while [ $k -lt $KILLS ]; do EXTRA="$EXTRA +wait $((WQ / (KILLS + 1))) +kill"; k=$((k + 1)); done
   EXTRA="$EXTRA +wait $((WQ / (KILLS + 1))) +quit";; *) echo "Q3_DEMO_KILLS 0 to 8"; exit 2;; esac
-# Q3_DEMO_BOTS=N (2026-12-30, after row 321: a play spends 28 ms between its frames, a scripted map 7): the game's own
-# `+set bot_minplayers N` (2 to 8), so it fills a scripted map with computer players up to N, one every few seconds. Only
-# with Q3_DEMO_MAP. A command-line word: no file of the game is changed (q3config is put back as always).
-BOTS=${Q3_DEMO_BOTS:-0}; case $BOTS in 0) ;; [2-8]) [ -n "$MAP" ] || { echo "Q3_DEMO_BOTS needs Q3_DEMO_MAP"; exit 2; }; EXTRA="+set bot_minplayers $BOTS $EXTRA";; *) echo "Q3_DEMO_BOTS 0 or 2 to 8"; exit 2;; esac
+# Q3_DEMO_BOTS=N (2026-12-30, after row 321: a play spends 28 ms between its frames, a scripted map 7): N computer players (1 to
+# 5) by the game's own `addbot NAME 3`, right after `map`. Not `bot_minplayers`: the game appends its own addbot commands
+# behind this line's `wait`, so in row 322 they ran only just before `quit`. No frag or time limit (the map would end), and
+# the dead player comes back after 2 s. Only with Q3_DEMO_MAP. Command-line words: q3config is put back as always.
+BOTS=${Q3_DEMO_BOTS:-0}; case $BOTS in 0) ;; [1-5]) [ -n "$MAP" ] || { echo "Q3_DEMO_BOTS needs Q3_DEMO_MAP"; exit 2; }
+  k=0; add=; for b in sarge grunt major visor doom; do [ $k -lt $BOTS ] && add="$add +addbot $b 3"; k=$((k + 1)); done
+  case $EXTRA in *"+map $MAP "*) EXTRA="${EXTRA%%+map $MAP *}+map $MAP +wait 100$add ${EXTRA#*+map $MAP }";; *) EXTRA="$EXTRA +wait 100$add";; esac
+  EXTRA="+set fraglimit 0 +set timelimit 0 $EXTRA"; [ "$KILLS" != 0 ] || EXTRA="+set g_forcerespawn 2 $EXTRA";; *) echo "Q3_DEMO_BOTS 0 to 5"; exit 2;; esac
 # Q3_DEMO_PRIMITIVES=0..3 (the lead's question of 18:2x on 12-27): the game's `+set r_primitives N` for this run, which
 # decides how a surface reaches GL (in id's GPL renderer, R_DrawElements: 1 triangle strips by glArrayElement, 2 one
 # glDrawElements per surface, 0 2 with compiled vertex arrays, else 1). The cvar is archived, so the game writes it into
