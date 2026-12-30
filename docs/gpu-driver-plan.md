@@ -133,6 +133,24 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 13:54 to 17:02: r57a's full check passed; row 317 cut by the host computer after 28 whole maps; row 319 started
+
+- **r57a's full check on the G5 passed** at 17:01:41: make-gld exit 0 after 11,298 s, 47 PASS, 0 FAIL, test-raster PASS
+  three times, AppG `836c1f54`: the quick build's md5. So row 318 counts when it runs.
+- **Row 317** (row 316's map with r56b on the same `dm3` boot, for the boot's age): the host computer ran out of memory at
+  16:07:03 (another job of 36 GiB) and the runner died with it; the Xbox went on. **28 maps whole, no stop**; the 29th
+  played to its own end, its checks were cut. R 34.58 to 36.17, mean 35.64 (sd 0.43); waits in 14 of 28 attaches (23, the
+  longest 2,101 us). Maps 16 to 28 ran after 5 h 14 min, the age at the stop of 2026-12-29: the age alone does not bring it.
+  With row 316: 66 whole r56b maps and one played on this boot, to an age of 6 h 32 min. r56b is not cleared.
+- **Clean-up by hand:** the settings file put back (equal by md5), the plug-in's conf and the staged files removed, HEALTH
+  PASS.
+- **Changed for later runs:** the runner starts in a unit of its own (`systemd-run --user`, 8 GiB at most), outside the
+  app's process group, and a file ends it cleanly between two maps.
+- **Row 319 started 17:01** (decision 141): r55c alone, one frame in flight, up to 38 maps on the same boot. It is the
+  careful step before `gpu/main-r55` is put to the owner.
+
+Next step: row 319's end (about 20:40), then row 318 (r57a against r55c).
+
 ### 2026-12-30 13:20 to 13:54: the merge branch `gpu/main-r55`; GLD r57a, a texture setup kept over equal drawings
 
 State: row 317 (row 316's map again on the same `dm3` boot) runs by itself since 13:20; host work beside it.
