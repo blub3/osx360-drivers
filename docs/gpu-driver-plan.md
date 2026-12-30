@@ -133,6 +133,32 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 21:47 to 22:28: the forced overlap does not stop the Xbox (row 320); the owner's play with r56b (row 321)
+
+- **Row 320 PASS, no stop.** GLD r56c with `probe 8`, on the `dm3` boot, the owner at the console: 7 of 7 steps whole.
+  - Waits for the drained ring: one frame in flight 9,529, two frames in flight 9,719 (1,000 wanted each; the stop of
+    2026-12-29 came after 5). 0 busy, no probe refused, the pictures equal.
+  - So this overlap is not the cause at that rate (below 1 stop in 3,100 waits, 95 %, in each arm). The stop has no known
+    cause, and r56b is not shown safe by this.
+- **Row 321, the owner's own play with r56b** (decision 142 lifts decision 133 for this play only): whole, no stop, 22:21:14
+  to 22:25:34, q3dm2, HEALTH PASS. 24.69 frames a second in the map (row 278 by the same measure 22.84, on q3dm1).
+  - **P4 not met:** one late refusal for the depth range, then 0.96 s to the next frame. Rows 270 and 278 had one each.
+    r54z (`gpu/late-z`) logs the refused z: it belongs in the next build that a play uses.
+- **Real play has another limit than the scripted maps.** Medians of a frame:
+
+  | | the drawing calls' span | between frames | the period |
+  | --- | --- | --- | --- |
+  | row 321, the play, r56b | 11.0 ms | 28.4 ms | 39.9 ms |
+  | row 278, the play, r53h | 14.7 | 27.9 | 42.7 |
+  | row 317, a scripted map, r56b | 18.9 | 6.8 | 26.5 |
+  | row 318, a scripted map, r55c | 18.7 | 7.3 | 30.9 |
+
+  So the drawing side is no longer what bounds a play, and a gain in the scripted maps does not carry over.
+- **Row 322 written, not run:** the scripted map with and without computer players, one sampled, to see what fills the 28 ms.
+  `tools/gpu/q3-demo-run.sh`: `Q3_DEMO_BOTS` (the game's `bot_minplayers`).
+
+Next step: row 322 on the lead's word; r54z's log line into the next play's build.
+
 ### 2026-12-30 21:32 to 21:34: the forced-overlap row prepared (row 320, not run)
 
 - **Row 320** asks whether a submit over a busy ring stops the Xbox in the real driver, and whether two frames in flight are

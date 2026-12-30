@@ -97,6 +97,10 @@ if [ "$WA" != 0 ] || [ "$WQ" != 0 ]; then
   [ "$WA" -ge 30 ] && [ "$WA" -le 3000 ] && [ "$WQ" -ge 100 ] && [ "$WQ" -le 20000 ] || { echo "Q3_DEMO_MAP_AFTER 30 to 3000, Q3_DEMO_MAP_QUIT 100 to 20000"; exit 2; }
   EXTRA="+wait $WA $EXTRA +wait $WQ +quit"
 fi
+# Q3_DEMO_BOTS=N (2026-12-30, after row 321: a play spends 28 ms between its frames, a scripted map 7): the game's own
+# `+set bot_minplayers N` (2 to 8), so it fills a scripted map with computer players up to N, one every few seconds. Only
+# with Q3_DEMO_MAP. A command-line word: no file of the game is changed (q3config is put back as always).
+BOTS=${Q3_DEMO_BOTS:-0}; case $BOTS in 0) ;; [2-8]) [ -n "$MAP" ] || { echo "Q3_DEMO_BOTS needs Q3_DEMO_MAP"; exit 2; }; EXTRA="+set bot_minplayers $BOTS $EXTRA";; *) echo "Q3_DEMO_BOTS 0 or 2 to 8"; exit 2;; esac
 # Q3_DEMO_PRIMITIVES=0..3 (the lead's question of 18:2x on 12-27): the game's `+set r_primitives N` for this run, which
 # decides how a surface reaches GL (in id's GPL renderer, R_DrawElements: 1 triangle strips by glArrayElement, 2 one
 # glDrawElements per surface, 0 2 with compiled vertex arrays, else 1). The cvar is archived, so the game writes it into
