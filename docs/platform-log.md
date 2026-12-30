@@ -4,6 +4,8 @@ Non-GPU platform work on Mac OS X 10.4.11 for the Xbox 360 Slim. GPU results sta
 
 ## Next step
 
+**01:49 (2026-12-30): both panic archives stand: `XPB2.MKE` `e6eb21e0…` (the buffer) and `XPB3.MKE` `47cca0a9…` (the buffer and the panic screen to the front), XenonPlatform 0.0.5d34, queue rows 314 and 315 proposed, not run** (entry below; `XPB1.MKE` is superseded, never staged). Next: the one look at about 05:20; Tiger's checks on the lead's word; the starts and the panics only on the owner's own words; gpusys's full-screen program for row 315.
+
 **01:40 (2026-12-30): the panic buffer's key is built, not run: XenonPlatform 0.0.5d33 (`XenonPanicBuffer`, off by default), `XPB1.MKE` `fb91434c…`, queue row 314 proposed** (entry below, with a correction to the 01:13 entry: a panic's grey dialog should be visible on the desktop). Next: the one look at about 05:20; then, on the lead's word, Tiger's checks of `XPB1.MKE` under a claim; the boot and the deliberate panic only on the owner's own words.
 
 **01:13 (2026-12-30): a panic has most likely never reached our panic screen: the kernel's panic buffer is not made on this system** (entry below). Next, on the lead's word: one read-only look at two kernel words (`debug_buf_size`, `panic_caller`), then a XenonPlatform key, off by default, that makes the buffer. o1n (row 246) is unchanged.
@@ -738,6 +740,41 @@ make -C XenonPlatform OSX_VERSION=tiger DARLING_SHELL= AS=/usr/bin/as \
 ```
 
 - Firmware passes no boot-args and the console has no working NVRAM. Test builds enable a feature with a personality property in the test mkext, for example `XenonPmapStats`.
+
+## 2026-12-30: the second key, the panic screen to the front: XenonPlatform 0.0.5d34, `XPB2.MKE` and `XPB3.MKE`, built and checked, not run (host and G5 only; 01:41 to 01:49 by `date`; the lead's decision 137)
+
+**Why.** Our panic text is drawn into the desktop's two buffers. A full-screen program is shown from 0x0F800000 and from the desktop's scanout buffer in turn, so about half the time the text would stay hidden.
+
+**The key** `XenonPanicScreenFront` (`platform/pb1-panic-buffer` `bf5ac3d6`, off by default; it publishes `XenonPanicScreenFrontArmed`). It points the display at the desktop's scanout buffer with XenonPE's own six writes of every start (`switchScanout`): 0x6144 = 1, 0x6110 = the address, 0x6144 = 0, 0x65CC = 1, 0x2840 = the address, 0x65CC = 0. Nothing else is written, nothing to RBBM_SOFT_RESET.
+- First in `savePanicInfo`, before the text is drawn.
+- Again, with the text drawn again, in `haltRestart(kPEHangCPU)`: by then the kernel has stopped the other processors, so none can flip or submit any more. The kernel's only call with that value is the one after a panic (`model_dep.c` 617).
+
+**If the panic comes during XenosGPU's work** [source, inferred; not measured]:
+- *The panicking processor itself is inside a flip's interrupts-off window:* the registers may be half written. Ours writes both addresses whole.
+- *Another processor is inside that window:* it takes the kernel's stop signal when it turns interrupts on again. The window is a few register accesses long; the kernel waits up to 0.25 s. If its flip lands after our first pointing, the second one repairs it.
+- *Somebody holds XenosGPU's gate:* it does not matter. The panic path calls nothing of XenosGPU and takes no lock.
+- *XenosGPU's timer runs once more before the stop:* it sees that the display changed and points it at the same desktop buffer itself (`fullScreenTick`, `flipOff`).
+- *A frame still queued for the desktop's buffer:* the second drawing covers it, unless the GPU ends it later than that drawing.
+- The pointing waits for nothing. The drawing keeps its older wait for the GPU's ring, at most about 100 ms each time, so 0.2 s in all with a stuck GPU. I did not change it.
+
+**The build** [measured]: two clean G5 builds `4c47b1f62a1e4ea4156815d44923ff2e`, 150,116 bytes, 0 warnings; 500 imports, all among `main`'s 501.
+
+**The archives** (`session-baseline/2026-12-30-pb2/`, the G5's `~/osx360-build/platform/pb2-mkext/`), each `XDC2.MKE` `4b0ddf8b…` with only XenonPlatform replaced, the 9 others identical in plist, executable and stored bytes:
+
+| Archive | MD5 | Bytes | Keys added to XDC2's plist | Plist |
+| --- | --- | --- | --- | --- |
+| `XPB2.MKE` | `e6eb21e0c656178049cd3abcf3e33d67` | 513,632 | `XenonPanicBuffer` | `21fac948…` |
+| `XPB3.MKE` | `47cca0a9d5efdb7460740af7e8690d0e` | 513,664 | `XenonPanicBuffer`, `XenonPanicScreenFront` | `c376133f…` |
+
+- Every key of all ten kexts compared (decision 34): only these differ. Against each other the two differ in one file, XenonPlatform's plist. The G5's `mkextunpack` agrees.
+- Both carry the same executable, so `XPB1.MKE` (0.0.5d33, the entry below) is superseded. It was never staged.
+
+**The scripts** (same folder): `pb-tiger-check.sh` (both archives, XDC2 the control), `pb-boot-check.sh pb2|pb3`, `pb-panic.sh pb2|pb3`; 33 of 33 dry cases as wanted.
+
+**Pass criteria, written before any run:** rows 314 (`pb2`, a panic on the desktop) and 315 (`pb3`, under a full-screen program). T, B1, B2, P3, P4 and W are those of the entry below. New in row 315:
+- the program must hold a picture shown from 0x0F800000 without flipping. Then the text would certainly be hidden without the key, and one run decides. With a flipping program a visible text would mean little: half of them show it anyway;
+- **F1:** it prints `HOLD 0x0f800000` within 10 s, else no panic;
+- **P3:** the panic screen stands in place of its picture, whole. The picture still there while P4 passes means that the key does not work.
 
 ## 2026-12-30: the panic buffer's key: XenonPlatform 0.0.5d33 and `XPB1.MKE`, built and checked, not run; a correction to the entry below (host and G5 only; 01:17 to 01:40 by `date`; the lead's order of about 01:20)
 
