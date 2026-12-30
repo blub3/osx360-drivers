@@ -133,6 +133,28 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-30 13:20 to 13:54: the merge branch `gpu/main-r55`; GLD r57a, a texture setup kept over equal drawings
+
+State: row 317 (row 316's map again on the same `dm3` boot) runs by itself since 13:20; host work beside it.
+
+- **`gpu/main-r55` `e741a4b3`** on main 90a9960f, for the lead to check: r55a, r55p, r55q (together r55c) and the run
+  scripts of the live maps; r56b is not in it. Its plug-in sources equal the ones the G5 checked in full (r55cm: 47 PASS).
+  Of the 21 built plug-ins only the two for programs differ from main's.
+- **Correction:** that commit's message counts rows 312 and 316 as 87 maps; they are 77 (39 and 38).
+- **GLD r57a** (`gpu/setup-kept` `537ca8d5`, on r55c's sources): with `queue same`, a drawing with the last one's state
+  and textures takes the last one's texture setup in the same frame, instead of reading and checking it again. Row 305's
+  profile named that work in both drawing threads; about 94 % of the drawings are equal ones.
+  - This computer: 24 replays of 8 frames recorded on the Xbox, every answer and hash equal to r55c's; a deliberately
+    stale setup is seen in 4 of the 8 frames; test-raster three passes, 0 failures.
+  - The G5 (quick build, 44 PASS, 0 FAIL, AppG `836c1f54`): the drawing thread's calls of two whole demo frames take
+    25.4 ms against 35.5 (0.72), three times each, the same hashes.
+  - Not run on the Xbox. Row 318 (three demos, two live maps against r55c) is written and waits.
+- **The first full check of r57a failed after 63 s** in test-gld-ws (2 of 85 checks): the quick build ran the same test
+  at the same time, and the test uses one fixed file in `/tmp`. Alone it passes three times of three. The full check
+  runs again since 13:53, alone. Two builds must not start together until the test's file name holds its process id.
+
+Next step: row 317's end; r57a's full check (about 3 h 15 min); then row 318 on the lead's order.
+
 ### 2026-12-30 09:26 to 13:20: row 316, the live map with r56b 38 times on `dm3`: no stop
 
 State: test entry `dm3` (366 MiB, `dm1`'s memory layout, `pb3`'s drivers with the two panic keys), booted 09:31:54,
