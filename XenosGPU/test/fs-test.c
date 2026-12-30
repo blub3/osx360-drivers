@@ -31,6 +31,11 @@
  *                             the far shape drawn with the depth test by the next, FRAMES frames (600) between two
  *                             controls; see depthMode
  *
+ *   fs-test hold SECONDS      (row 315, decision 137) one frame of one colour (green, fs-hold.h) into the attach's first
+ *                             back buffer, one present, then no present for SECONDS (1 to 60, at least 2 s inside the
+ *                             watchdog), then the detach; "HOLD 0x0f800000" (the buffer shown) once the kernel says it
+ *                             is shown; its output unbuffered; see holdMode
+ *
  *   fs-test wide [FRAMES]     (0.0.6d11) the attached full-screen client's limit under XenosGPUSubmitWordsFullScreenOnly:
  *                             FRAMES frames (300) each padded with NOPs to XenosGPUSubmitWordsFullScreen, and the limits
  *                             of this client before and after its attach and of a second client; see wideMode
@@ -67,6 +72,7 @@
 #include "fs-frame.h"
 #include "fs-span.h"
 #include "fs-depth.h"
+#include "fs-hold.h"
 
 /* The limits (the queue row's criteria). */
 #define kDetachLimitMS   50.0    /* short and long: the desktop back after the detach */
@@ -441,6 +447,78 @@ static int killMode(const char *self, uint32_t rounds) {
   printf("kill: %u of %u rounds with the desktop back within %.0f ms; the longest %.1f ms\n", good, rounds, kKillLimitMS,
          worst * 1e3);
   return verdict("kill", good == rounds);
+}
+
+/* hold (row 315, decision 137; platform's request of 2026-12-30 01:49): one frame of one colour (fs-hold.h) into the
+   attach's first back buffer, one present, then no present for SECONDS, then the detach. The line "HOLD 0x%08x" (the
+   buffer shown) only when fs_hold_shown says so; while held the status is read once a second (a status call presents
+   nothing). Output unbuffered (main). 0: held and the desktop back; 1: a call failed or the frame not shown (no HOLD). */
+static int holdMode(uint32_t seconds) {
+  XenosClient client;
+  XenosBuffer buffer;
+  XenosCmd cmd;
+  Xenos2DSurface dst;
+  uint32_t back = 0, next = 0, sequence = 0, reason = 0, word = 0, detail = 0, status = 9, shown = 0, s, held = 0;
+  int ok = 0;
+  double t0 = 0, p0, lostAt = -1, toDesktop;
+  kern_return_t kr;
+  if (xenos_open(&client) != KERN_SUCCESS) return verdict("hold", 0);
+  if (xenos_alloc(&client, kAllocBytes, &buffer) != KERN_SUCCESS) {
+    printf("hold: the allocation failed\n");
+    xenos_close(&client);
+    return verdict("hold", 0);
+  }
+  kr = xenos_fullscreen_attach(&client, 0, &back);
+  printf("hold: attach 0x%08x, the first buffer 0x%08x\n", kr, back);
+  if (kr != KERN_SUCCESS) {
+    xenos_close(&client);
+    return verdict("hold", 0);
+  }
+  {
+    const Xenos2DScratch scratch = { buffer.gpu + kCommands, buffer.cpu + kCommands / 4 };
+    fs_surface(&dst, back);
+    xenos_cmd_init(&cmd, (uint32_t *)buffer.cpu, xenos_submit_words(&client));
+    if (!fs_record_fill(&cmd, &dst, &scratch, kFsHoldColor)) {
+      printf("hold: the frame does not fit\n");
+      kr = KERN_FAILURE;
+    } else {
+      kr = xenos_submit(&client, &buffer, 0, cmd.count, &sequence, &reason, &word);
+      if (kr != KERN_SUCCESS) {
+        xenos_last_refusal(&client, &reason, &word, &detail);
+        printf("hold: submit 0x%08x (reason %u, word %u, detail 0x%08x)\n", kr, reason, word, detail);
+      }
+    }
+  }
+  if (kr == KERN_SUCCESS) {
+    p0 = now();
+    kr = xenos_fullscreen_present(&client, sequence, &next);
+    status = screenStatus(&client);
+    printf("hold: %u words of colour 0x%08x, present 0x%08x after %.1f ms, the next buffer 0x%08x, status %u\n", cmd.count,
+           kFsHoldColor, kr, (now() - p0) * 1e3, next, status);
+    if (fs_hold_shown(kr == KERN_SUCCESS, status, back, next, &shown)) {
+      printf("HOLD 0x%08x\n", shown);
+      t0 = now();
+      for (s = 0; s < seconds; s++) {
+        usleep(1000000);
+        status = screenStatus(&client);
+        if (status == 2) held++;
+        else if (lostAt < 0) lostAt = now() - t0;
+      }
+      printf("hold: %.1f s without a present; the status 2 at %u of %u reads%s", now() - t0, held, seconds,
+             lostAt < 0 ? "\n" : "");
+      if (lostAt >= 0) printf(", first not 2 after %.1f s (status %u)\n", lostAt, status);
+      ok = held == seconds;
+    } else {
+      printf("hold: NOT SHOWN, no HOLD line: the present 0x%08x, status %u, the buffers 0x%08x and 0x%08x\n", kr, status,
+             back, next);
+    }
+  }
+  kr = xenos_fullscreen_detach(&client);
+  p0 = now();
+  toDesktop = untilDesktop(&client, p0, 1.0);
+  printf("hold: detach 0x%08x, the desktop back after %.1f ms (limit %.0f)\n", kr, toDesktop * 1e3, kDetachLimitMS);
+  xenos_close(&client);
+  return verdict("hold", ok && kr == KERN_SUCCESS && toDesktop >= 0 && toDesktop * 1e3 <= kDetachLimitMS);
 }
 
 static int stallMode(const char *self) {
@@ -994,6 +1072,7 @@ int main(int argc, char **argv) {
   int full, screen;
   uint32_t value = 0;
   if (strcmp(mode, "--child") == 0 && argc == 4) return childMain(argv[2], atoi(argv[3]));
+  if (strcmp(mode, "hold") == 0) setvbuf(stdout, NULL, _IONBF, 0);   /* row 315: its lines at once through ssh's pipe */
   full = property("XenosGPUFullScreenTest", NULL);
   screen = property("XenosGPUScreenTest", NULL);
   if (strcmp(mode, "--property") == 0) {
@@ -1007,10 +1086,10 @@ int main(int argc, char **argv) {
   if (strcmp(mode, "short") != 0 && strcmp(mode, "long") != 0 && strcmp(mode, "compare") != 0 &&
       strcmp(mode, "kill") != 0 && strcmp(mode, "stall") != 0 && strcmp(mode, "copy") != 0 && strcmp(mode, "scaled") != 0 &&
       strcmp(mode, "memcpy") != 0 && strcmp(mode, "again") != 0 && strcmp(mode, "user") != 0 && strcmp(mode, "span") != 0 &&
-      strcmp(mode, "depth") != 0 && strcmp(mode, "wide") != 0) {
+      strcmp(mode, "depth") != 0 && strcmp(mode, "wide") != 0 && strcmp(mode, "hold") != 0) {
     printf("usage: fs-test --property | short [FRAMES] | long SECONDS | compare [FRAMES] | kill [ROUNDS] | stall | "
            "copy [FRAMES] | scaled [FRAMES] | memcpy [FRAMES] [1920|960] | again [FRAMES] | user [FRAMES] (not as root) | "
-           "span [FRAMES] | depth [FRAMES] | wide [FRAMES]\n");
+           "span [FRAMES] | depth [FRAMES] | wide [FRAMES] | hold SECONDS\n");
     return 2;
   }
   {
@@ -1029,6 +1108,8 @@ int main(int argc, char **argv) {
       else if (wide <= plain || wide > (kAllocBytes - XENOS_2D_SCRATCH) / 4 - 1)
         refusal = "XenosGPUSubmitWordsFullScreen not above XenosGPUSubmitWords, or over this tool's buffer";
     }
+    if (refusal == NULL && strcmp(mode, "hold") == 0)   /* row 315: SECONDS, and inside the watchdog */
+      refusal = fs_hold_refusal(argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 0, watchdogMS());
     if (refusal == NULL) {
       if (xenos_open(&client) != KERN_SUCCESS) refusal = "the GPU client did not open";
       else {
@@ -1058,6 +1139,7 @@ int main(int argc, char **argv) {
     }
     return strcmp(mode, "span") == 0 ? spanMode(frames) : depthMode(frames);
   }
+  if (strcmp(mode, "hold") == 0) return holdMode((uint32_t)strtoul(argv[2], NULL, 10));   /* argv[2] checked above */
   if (strcmp(mode, "wide") == 0) {
     const uint32_t frames = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 300;
     if (frames < 1 || frames > 36000) {
