@@ -1,6 +1,6 @@
 # queue same's compare: the design (decision 124 (2), r55a)
 
-Written 2026-12-29 by `gpu`, host only. Branch `gpu/same-words` from `main` 90a9960f. Nothing here has run on the Xbox.
+Written 2026-12-29 by `gpu`, host only. Branch `gpu/same-words` from `main` 90a9960f. The design was written before any run on the Xbox; the results are at the end.
 
 ## What is slow
 
@@ -102,3 +102,13 @@ A demo round on the boot that stands then: A main's AppG, S the r55a AppG, the s
 - The rate reported, with a pass only for "at least 0.95 of A".
 
 Then, on the owner's words, a profiled live map as row 277, to read memcmp's new share.
+
+## Results on the Xbox (added 2026-12-30)
+
+Tested on Xbox 360 Slim running Mac OS X 10.4.11 (a test entry with the full-screen path on, three processors):
+
+- Row 299, Quake 3's demo, `queue same`: the pictures equal to `main`'s plug-in's; 30.8 and 30.4 frames a second against
+  30.0. The gain is near the demo's spread.
+- Row 304, a live map by script, together with the 1,024-entry texture table (r55q) and two settings of the session
+  (`enter 1`, the game's `r_primitives 2`): 29.32 frames a second against 27.36 with `main`'s plug-in (row 303). The row
+  measures the sum and names no single cause.
