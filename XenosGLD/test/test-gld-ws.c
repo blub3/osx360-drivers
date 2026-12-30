@@ -3,7 +3,15 @@
  * stand-ins (GPU plan step 4.3, g3-0). Runs on the G5. The guard: a start of the limits file is used before anything is taken,
  * none is taken without one; only the compositor takes; the picture begins as the screen.
  */
-#define XENOS_GLD_LIMIT_FILE "/tmp/xenos-gld-ws-test-limit"
+#include <stdio.h>
+#include <unistd.h>
+/* one file a process: two builds at once on the G5 failed on a shared one (2026-12-30, r57a's first check) */
+static const char *limitFile(void) {
+  static char path[64];
+  if (!path[0]) snprintf(path, sizeof path, "/tmp/xenos-gld-ws-test-limit.%d", (int)getpid());
+  return path;
+}
+#define XENOS_GLD_LIMIT_FILE limitFile()
 #include "../src/xenos_gld_display.c"
 #include "../src/xenos_gld_state.c"
 
