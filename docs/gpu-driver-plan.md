@@ -133,6 +133,24 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-31 (05:20): row 328, the night run of r58b with the cover: 20 of 38 maps, no stop, ended by the kit's own check; the three full G5 checks passed
+
+- **The run** (row 327's CW map: walking player, three opponents, two frames in flight, `hide cover`, the `dm3` boot of 12-30
+  09:31:54): 20 maps from 00:31 to 02:25 without a stop. Then the runner ended by itself: its listing of the game's folder had
+  changed. **The first criterion (38 maps) is not met.** 20 maps say: below 1 stop in 7 maps (95 %).
+- **Why the listing changed:** it held the files' change times. During map 20 that time moved alone on one 8-byte file of
+  Quake3.app; size, modification time and content are as before. In the ten minutes from 02:23 the same happened to small files
+  all over the disk, in steps of 30 s. That fits Tiger's move of often-read files to the disk's fast zone (an inference). `q3.sh` now
+  lists size, modification time, mode and file number instead.
+- **The rest passed:** 0 late refusals in 20 maps, where the clamp stepped in 17 times, in 8 maps; 39.96 to 56.81 frames a second,
+  median 49.0; between frames 8.9 to 12.6 ms, median 10.0; the cover and the four players in every map; health and the
+  settings file every time.
+- **Full G5 checks, 0 FAIL each:** r58p 01eaf382 (11,908 s, 48 PASS), r58a 0bfa38da (11,891 s, 47 PASS), r58b 265c369b (11,366 s,
+  48 PASS). r58p and r58b gave the same AppG as their quick builds, so rows 325 to 328 count.
+
+**Next step:** the lead decides on a second run of 38 maps with the mended check. r58b is ready for the owner's play on the owner's
+own words (decision 133 on two frames in flight stands; the lead rules on it for that play). r58a is ready to be proposed for `main`.
+
 ### 2026-12-30 23:51 to 2026-12-31 00:24: `hide cover` gives a play the scripted maps' speed, and a click stays with the game (row 327)
 
 - **GLD r58b** (`gpu/hide-cover` 7b1c72a7, AppG 265c369b), q3dm1 on the `dm3` boot, no stop, HEALTH PASS four times:

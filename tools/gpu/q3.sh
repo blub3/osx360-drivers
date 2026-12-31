@@ -54,7 +54,8 @@ FLUSH=${Q3_FLUSH:-}; FLUSH_MD5=${Q3_FLUSH_MD5:-}; [ -n "$FLUSH" ] && [ -z "$FLUS
 # Q3_NATIVE_CGAME_MD5 / Q3_NATIVE_QAGAME_MD5) into /tmp/q3/native/<m>.bundle/Contents/MacOS/<m>, and the wrapper starts the
 # game from that folder (cd), where the game's Sys_LoadDll looks first. Nothing in the game's folder changes; /tmp/q3/native
 # is removed before every run and after the game. Every run (native or not) counts the game folder's files and the md5 of
-# their listing (path, size, change time) before and after.
+# their listing (path, size, modification time, mode, file number) before and after. Not the change time: on 2026-12-31 it moved
+# alone on small files all over the disk, every 30 s, and ended row 328 for nothing (probably Tiger's move of often-read files).
 NATIVE=${Q3_NATIVE:-}; NATIVE_DIR=${Q3_NATIVE_DIR:-osx360-build/gpu/q3native/out}; CDL=
 case $NATIVE in "") ;; cgame|"cgame qagame") CDL='cd /tmp/q3/native || exit 1\n';; *) echo "q3: Q3_NATIVE cgame or \"cgame qagame\""; exit 2;; esac
 for m in $NATIVE; do
@@ -104,7 +105,7 @@ for m in $NATIVE; do
     echo "native $m staged: $nm5" | tee -a "$out/steps.txt"
   fi
 done
-gamelist() { xbox "cd \"$GAMEDIR\" && echo \"game folder $1: \$(find . -type f | wc -l | tr -d ' ') files, listing \$(find . -type f -print0 | xargs -0 stat -f '%N %z %c' | sort | md5)\""; }
+gamelist() { xbox "cd \"$GAMEDIR\" && echo \"game folder $1: \$(find . -type f | wc -l | tr -d ' ') files, listing \$(find . -type f -print0 | xargs -0 stat -f '%N %z %m %p %i' | sort | md5)\""; }
 gamelist before | tee -a "$out/steps.txt"
 if [ -n "$SWAP" ]; then if [ $DRY = 1 ]; then echo "DRY copy g5:$SWAP to xbox:/tmp/q3/swap-finish.dylib ($SWAP_MD5)"; else
   (set -o pipefail; timeout 60 ssh $S -n g5 "cat $SWAP" | timeout 60 ssh $S xbox "rm -f /tmp/q3/swaps.txt; cat > /tmp/q3/swap-finish.dylib && [ \$(md5 -q /tmp/q3/swap-finish.dylib) = $SWAP_MD5 ]") || { echo "q3: swap helper copy"; exit 1; }
