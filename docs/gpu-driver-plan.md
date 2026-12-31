@@ -133,6 +133,31 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-31 (09:20): row 330, r58b with the cover for 38 maps: PASS; everything stopped for the owner's shutdown; the next task proposed
+
+- **Row 330** (05:43 to 09:20, the `dm3` boot of 12-30 09:31:54): 38 of 38 maps, no stop, no fault. 0 late refusals, 19 clamped
+  frames in 12 maps. 43.56 to 59.17 frames a second, median 51.3; between frames median 10.4 ms. Health and the settings file 38 of
+  38. With row 328 that is 58 maps of r58b on this boot: below 1 stop in 19 maps (95 %). It does not explain the stop of 12-29, so
+  decision 133 (two frames in flight not in `main`) stands.
+- **`main` is 29c2b074:** r58a, the polygon offset's clamp, merged 08:15 on the owner's words. This branch has it.
+- **State for the shutdown:** nothing of this thread runs on the PC or the G5; nothing installed on the Xbox. The owner plays next
+  week. The play kit is ready: `gpu-work/frozen/dplay5` with r58b 265c369b. It was made for the `dm3` boot; the stick's default is
+  `dc2`, so its start check and the choice of the boot come first. Helper tools: `gpu-work/frozen/helpers-1231`.
+
+**Next step, proposed to the lead: the cover ALONE toward `main` (GLD r59a = `main` and conf `hide cover`, one frame in flight).**
+
+- **Why this first:** the window in sight costs the most in a play (row 326 against 325: 29.1 against 11.1 ms between frames, 27.2 against
+  44.9 frames a second), and the cover removes it without two frames in flight. So it needs no answer to the stop of 12-29. The cover's
+  commit 7b1c72a7 applies to 29c2b074 without a conflict (tried with `git merge-tree`, not built).
+- **Steps:** (1) branch from `main`, the commit, the host tests, a quick G5 build. (2) The full G5 check, about 3 h 15 min, no session needed.
+  (3) One row, about 35 minutes: demo pictures equal r58a's; the map with the window in sight, with the cover and with one frame in
+  flight; row 327's clicks and pointer, and new: a click with the pointer over the Dock and over the menu bar, which lie above the
+  cover. (4) A night of 38 maps.
+- **From the owner:** the Xbox and the G5 switched on, the boot named (the default `dc2` would be the right one for a merge), later the OK for
+  `main`. No eyes needed before that.
+- **After it:** the second game's missing graphics features, one at a time, each with Quake 3's pictures as the regression test; and the stop of
+  12-29, for which `gpusys` has the submission side.
+
 ### 2026-12-31 (05:43): row 329, the hitch's mend alone on `main`'s line (GLD r58a) against r55c: PASS
 
 - **Why:** the offset's clamp had run on the Xbox only inside builds that also hold two frames in flight. r58a (`gpu/offset-clamp`
