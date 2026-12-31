@@ -8,6 +8,8 @@ int xenos_raster_depth_part;                    /* r49 */
 int xenos_raster_shared_streams;               /* r50d */
 enum { kRegIndexOffset = 0x2102 };             /* r50d: VGT_INDX_OFFSET (the command checker's plain registers) */
 float xenos_raster_refused_z, xenos_raster_refused_w;
+XenosRasterRefusedDepth xenos_raster_refused_depth;   /* r54z */
+
 static uint32_t noClearSite;                   /* r53d: the site of the last XR_NO_CLEAR returned, for refuse() */
 int xenos_raster_homogeneous;
 int xenos_raster_depth_free;                   /* r53e: conf `depthfree on` */
@@ -20,6 +22,21 @@ double xenos_raster_nearest_offset = 0;   /* A1b: texels added to s and t of NEA
 #include <string.h>
 
 const float xenos_raster_depth_unit = 1.0f / 16777216.0f;
+
+/* r54z: the depth state of a refusal for its depth range */
+static void refusedDepth(uint32_t site, const XenosGLDState *s, const XenosGLDRaster *rs) {
+  XenosRasterRefusedDepth *d = &xenos_raster_refused_depth;
+  memset(d, 0, sizeof *d);
+  d->site = site;
+  d->depthTest = s->depthTest;
+  d->depthFunc = rs->depthFunc;
+  d->depthMask = rs->depthMask;
+  d->offsetFill = rs->offsetFill;
+  d->depthNear = rs->depthNear;
+  d->depthFar = rs->depthFar;
+  d->offsetFactor = rs->offsetFactor;
+  d->offsetUnits = rs->offsetUnits;
+}
 
 static const char *const names[XR_REASONS] = {
   "ok", "slot", "vertices", "perspective", "texture", "alpha test", "fog", "logic operation", "stencil", "polygon mode",
@@ -115,6 +132,7 @@ void xenos_raster_begin(XenosRaster *r, uint32_t width, uint32_t height) {
   r->clearColor = 0;
   r->clearDepth = 1;
   r->vertices = r->batches = 0;
+  r->offsetClamps = 0;                           /* r58a */
   r->textures = r->textureBytes = 0;
   r->textureReason = XT_OK;
   memset(r->levelsWhere, 0, sizeof r->levelsWhere);   /* r55p */
@@ -392,7 +410,7 @@ static XenosRasterReason stateOf(XenosRaster *r, const XenosGLDState *s, const X
   r->depthNeed = XR_DN_NONE;
   if (s->depthTest) {
     uint32_t site = 0;
-    if (rs->depthFunc < 0x200 || rs->depthFunc > 0x207) return XR_DEPTH_RANGE;
+    if (rs->depthFunc < 0x200 || rs->depthFunc > 0x207) { refusedDepth(2, s, rs); return XR_DEPTH_RANGE; }
     if (!r->clearedDepth) site = XR_NC_DEPTH;
     else if (r->depthLeft != 0 || r->depthTop != 0 || r->depthRight != r->width || r->depthBottom != r->height) {
       uint32_t l, t, rt, b;                     /* r49: a part's depth only: the drawing's scissor inside it */
@@ -764,8 +782,26 @@ static XenosRasterReason drawOne(XenosRaster *r, uint32_t slot, const uint8_t *c
     for (j = 0; j < 3; j++) {
       XenosRasterVertex *out = &r->vertex[r->vertices + t * 3 + j];
       const XenosRasterVertex *in = &v[k[j]];
-      const double z = in->z * xenos_raster_z_scale + offset;
-      if (z < -1e-6 || z > 1 + 1e-6) { xenos_raster_refused_z = (float)z; return refuse(r, XR_DEPTH_RANGE); }
+      const double before = in->z * xenos_raster_z_scale;
+      double z = before + offset;
+      /* r58a (row 321's hitch; rows 270 and 278 had it too): an offset that takes a depth out of [0, 1] is no refusal. GL 1.5
+         and 2.1, 3.5.5: depths are limited to [0, 1] after the offset "or by clamping the vertex values". A steep triangle (a
+         mark on a wall seen from its side) has a large slope and so a large offset. A vertex that is itself outside is judged
+         by its sum, as before (GLEngine has clipped, so it does not come); a depth that is not a number is refused. */
+      if (rs->offsetFill && before >= -1e-6 && before <= 1 + 1e-6) {
+        if (z < 0) { z = 0; r->offsetClamps++; } else if (z > 1) { z = 1; r->offsetClamps++; }
+      }
+      if (!(z >= -1e-6 && z <= 1 + 1e-6)) {
+        xenos_raster_refused_z = (float)z;
+        refusedDepth(1, s, rs);                /* r54z */
+        xenos_raster_refused_depth.z = (float)z;
+        xenos_raster_refused_depth.vertexZ = in->z;
+        xenos_raster_refused_depth.offset = (float)offset;
+        xenos_raster_refused_depth.slot = slot;
+        xenos_raster_refused_depth.count = count;
+        xenos_raster_refused_depth.vertex = t * 3 + (uint32_t)j;
+        return refuse(r, XR_DEPTH_RANGE);
+      }
       if (r->depthNeed == XR_DN_ZERO && z != 0.0) {   /* r53e: LEQUAL passes everywhere only at depth 0 */
         xenos_raster_refused_z = (float)z;
         noClearSite = r->depthNeedSite;
