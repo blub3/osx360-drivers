@@ -133,6 +133,20 @@ The tasks of `docs/GPU-DRIVER-ROADMAP.md`. Update a row exactly as the rows abov
 
 Newest first.
 
+### 2026-12-31 (05:43): row 329, the hitch's mend alone on `main`'s line (GLD r58a) against r55c: PASS
+
+- **Why:** the offset's clamp had run on the Xbox only inside builds that also hold two frames in flight. r58a (`gpu/offset-clamp`
+  5d3567d1, AppG 0bfa38da, full G5 check passed) is `main` and the clamp, one frame in flight.
+- **Pictures:** the demo with r55c and with r58a all equal, 33.6 and 33.4 frames a second, no clamped frame.
+- **The map with three opponents who kill the walking player:** r58a twice (6 deaths each): one clamped frame, 0 late refusals;
+  42.5 and 44.9 frames a second. r55c once (5 deaths): no late refusal either, 43.8 frames a second.
+- **What it does not show:** `main`'s own build did not make the hitch in its one map. That such a frame is refused without the clamp
+  rests on the code, the host test and row 324, where r56b refused one.
+- Health, the settings file and the game's folder: whole five times, the first runs with the new folder check.
+- **Row 330** (r58b, 38 maps) started 05:43, expected end about 09:35.
+
+**Next step:** read row 330; r58a is the lead's to put to the owner for `main`.
+
 ### 2026-12-31 (05:20): row 328, the night run of r58b with the cover: 20 of 38 maps, no stop, ended by the kit's own check; the three full G5 checks passed
 
 - **The run** (row 327's CW map: walking player, three opponents, two frames in flight, `hide cover`, the `dm3` boot of 12-30
