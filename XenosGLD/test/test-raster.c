@@ -619,7 +619,10 @@ static void refDraw(uint32_t width, uint32_t height, uint32_t slot, const In *v,
       memcpy(c[k].c, flat ? v[prov[t]].c : a->c, sizeof c[k].c);
     }
     o = offsetOf(&v[list[t][0]], &v[list[t][1]], &v[list[t][2]], rs);
-    for (int k = 0; k < 3; k++) c[k].z = (float)(c[k].z + o);
+    for (int k = 0; k < 3; k++) {                  /* r58a: 3.5.5: the depths limited to [0, 1] after the offset, here at the vertices */
+      const double z = c[k].z + o;
+      c[k].z = rs->offsetFill && z < 0 ? 0 : rs->offsetFill && z > 1 ? 1 : (float)z;
+    }
     refTriangle(width, height, c, s, rs, use);
   }
 }
@@ -635,7 +638,7 @@ static XenosRaster gRaster;
 static Model gModel;
 static uint32_t (*gEdram)[kTilePixels];
 static uint8_t *gStencilMemory;               /* S1: the model's stencil bytes beside EDRAM */
-static unsigned gFrames, gPixels, gUnsure, gTriangles, gTaken, gDepthFrames, gBands2, gOffsets;
+static unsigned gFrames, gPixels, gUnsure, gTriangles, gTaken, gDepthFrames, gBands2, gOffsets, gOffsetsOut;
 
 typedef struct { uint32_t slot, n; In v[16]; XenosGLDState s; XenosGLDRaster rs; int textured; TexUse use; } Drawing;
 
@@ -879,7 +882,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
         if (rnd(4) != 0) d->v[k].w = d->textured ? (float)(500 + rnd(1501)) / 1000 : (float)(50 + rnd(1951)) / 1000;
       if (d->textured) gTexPerspective++; else gPerspectiveDrawings++;
     }
-    if (offsetLeaves(d)) d->rs.offsetFill = 0;
+    if (offsetLeaves(d) && d->s.depthTest) gOffsetsOut++;     /* r58a: taken and clamped; before, the offset was switched off here */
     if (d->rs.offsetFill && d->s.depthTest) gOffsets++;
     for (uint32_t k = 0; k < d->n; k++) { vertexBytes(bytes[k], &d->v[k]); pointers[k] = bytes[k]; }
     XenosRasterUnit tu;
@@ -905,7 +908,7 @@ static const char *frame(uint32_t width, uint32_t height, uint32_t seed) {
       }
     }
     XenosRasterReason why = xenos_raster_draw(&gRaster, d->slot, pointers, d->n, &d->s, &d->rs, d->textured ? &tu : NULL);
-    if (why == XR_DEPTH_RANGE && d->rs.offsetFill) return "offset left the depth range";   /* rare; reported, not hidden */
+    if (why == XR_DEPTH_RANGE) return "a depth refused, though every vertex was inside before the offset";   /* r58a */
     if (why == XR_TEXTURE && d->textured) {
       /* Refused for a reason G-05 names: the frame goes to Apple's renderer. Only GL_CLAMP with linear filtering. */
       const XenosTextureReason tr = gRaster.textureReason;
@@ -1256,7 +1259,27 @@ static void reasons(void) {
   CASE("too few", (void)0, XR_SLOT_TRIANGLES, 2, XR_VERTICES);
   CASE("strip of 2", (void)0, XR_SLOT_STRIP, 2, XR_VERTICES);
   CASE("empty is fine", (void)0, XR_SLOT_TRIANGLES, 0, XR_OK);
-  CASE("offset out of range", (rs.offsetFill = 1, rs.offsetUnits = 16777216.0f), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
+  /* r58a: an offset out of the range is clamped, a depth out of it before the offset still refused */
+  CASE("offset past 1", (rs.offsetFill = 1, rs.offsetUnits = 16777216.0f), XR_SLOT_TRIANGLES, 3, XR_OK);
+  expect(gRaster.vertex[0].z == 1 && gRaster.vertex[1].z == 1 && gRaster.vertex[2].z == 1 && gRaster.offsetClamps == 3, "offset past 1 clamped", gRaster.offsetClamps, 3);
+  CASE("offset below 0", (rs.offsetFill = 1, rs.offsetUnits = -16777216.0f), XR_SLOT_TRIANGLES, 3, XR_OK);
+  expect(gRaster.vertex[0].z == 0 && gRaster.vertex[1].z == 0 && gRaster.vertex[2].z == 0 && gRaster.offsetClamps == 3, "offset below 0 clamped", gRaster.offsetClamps, 3);
+  CASE("offset inside", (rs.offsetFill = 1, rs.offsetUnits = 4), XR_SLOT_TRIANGLES, 3, XR_OK);
+  expect(gRaster.offsetClamps == 0, "offset inside not clamped", gRaster.offsetClamps, 0);
+  for (int k = 0; k < 4; k++) {               /* the vertex itself outside, 1.5 and -0.5: refused, without an offset and with one that leaves it outside */
+    In q = v[1];
+    q.z = k & 1 ? -0.5f : 1.5f;
+    vertexBytes(bytes[1], &q);
+    CASE("depth outside before the offset", (rs.offsetFill = k >> 1, rs.offsetUnits = 4), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
+  }
+  { In q = v[1]; q.z = NAN; vertexBytes(bytes[1], &q); CASE("depth not a number", (void)0, XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE); }
+  { /* a mark on a wall seen almost from its side: the depth from 0.2 to 0.9 over 1/16 of a pixel, factor -1, units -2 */
+    In m[3] = {{20, 1, 0.2f, 1, {1, 0, 0, 1}, 0, 0}, {20.0625f, 1, 0.9f, 1, {0, 1, 0, 1}, 0, 0}, {20, 40, 0.2f, 1, {0, 0, 1, 1}, 0, 0}};
+    for (int k = 0; k < 3; k++) vertexBytes(bytes[k], &m[k]);
+    CASE("a steep mark", (s.depthTest = 1, rs.offsetFill = 1, rs.offsetFactor = -1, rs.offsetUnits = -2), XR_SLOT_TRIANGLES, 3, XR_OK);
+    expect(gRaster.offsetClamps == 3 && gRaster.vertex[0].z == 0, "a steep mark clamped to the front", gRaster.offsetClamps, 3);
+  }
+  for (int k = 0; k < 4; k++) vertexBytes(bytes[k], &v[k]);
   CASE("bad depth function", (s.depthTest = 1, rs.depthFunc = 0x208), XR_SLOT_TRIANGLES, 3, XR_DEPTH_RANGE);
   {                                     /* perspective: a coloured vertex with w other than 1 is taken; 1/w not above 0 is not */
     In q = v[1];
@@ -1589,6 +1612,8 @@ int main(void) {
   printf("frames %u (taken %u, with depth %u, in two bands or more %u), triangles %u, depth-tested drawings with an offset %u, pixels %u, "
          "not compared (depth too close) %u\n", gFrames, gTaken, gDepthFrames, gBands2, gTriangles, gOffsets, gPixels, gUnsure);
   expect(gOffsets >= 100, "enough offsets", gOffsets, 0);
+  expect(gOffsetsOut >= 30, "enough offsets that leave [0, 1]", gOffsetsOut, 0);   /* r58a */
+  printf("offsets that leave the depth range, clamped: %u drawings\n", gOffsetsOut);
   printf("frames built in parts on purpose %u (most parts in one frame %u)\n", gForcedSplit, gMostParts);
   if (xenos_raster_split_words) {                /* r50f */
     printf("r50f split at %u words: %u pieces ended without a resolve, the longest part %u words\n", xenos_raster_split_words,
